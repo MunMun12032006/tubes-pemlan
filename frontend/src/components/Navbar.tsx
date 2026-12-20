@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Bell, LogOut, Menu, User, X } from "lucide-react";
 import { useAuth } from "@/lib/auth";
+import { BattleHubLogo } from "@/components/BattleHubLogo";
 
 const PRIMARY_LINKS = [
   { href: "/tournaments", label: "Turnamen" },
@@ -37,17 +38,8 @@ export function Navbar() {
         }}
       >
         {/* Brand */}
-        <Link
-          href="/"
-          className="flex shrink-0 items-center gap-2.5 whitespace-nowrap font-semibold tracking-tight text-white"
-        >
-          <span
-            className="inline-flex h-7 w-7 items-center justify-center rounded-full border border-white/[0.2] bg-white/[0.1] font-mono text-[11px] font-semibold tracking-wider text-white backdrop-blur-md"
-            style={{ boxShadow: "inset 0 1px 0 rgba(255,255,255,0.32)" }}
-          >
-            BH
-          </span>
-          <span className="text-[14px]">BattleHub</span>
+        <Link href="/" className="shrink-0">
+          <BattleHubLogo size="sm" />
         </Link>
 
         {/* Center Links */}
