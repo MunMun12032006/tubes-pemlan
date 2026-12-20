@@ -7,10 +7,9 @@
 }
 
 body {
-  background-color: #07080A;
+  background-color: #050608;
   background-image:
-    radial-gradient(ellipse 80% 45% at 50% -10%, rgba(255, 255, 255, 0.055), transparent 70%),
-    radial-gradient(ellipse 35% 25% at 85% 0%, rgba(255, 70, 85, 0.045), transparent 65%);
+    radial-gradient(ellipse 85% 45% at 50% -15%, rgba(255, 255, 255, 0.045), transparent 70%);
   background-repeat: no-repeat;
   color: #F4F6F8;
   font-family: var(--font-sans), ui-sans-serif, system-ui, sans-serif;
@@ -32,6 +31,23 @@ h1, h2, h3, h4 {
   background-size: 28px 28px;
   mask-image: radial-gradient(ellipse 75% 70% at 50% 20%, #000 40%, transparent 100%);
   -webkit-mask-image: radial-gradient(ellipse 75% 70% at 50% 20%, #000 40%, transparent 100%);
+}
+
+.glass-bezel {
+  border-radius: 1rem;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.085) 0%,
+    rgba(16, 19, 27, 0.56) 28%,
+    rgba(9, 11, 16, 0.78) 100%
+  );
+  backdrop-filter: blur(28px) saturate(180%);
+  -webkit-backdrop-filter: blur(28px) saturate(180%);
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.28),
+    inset 0 0 40px rgba(255, 255, 255, 0.025),
+    0 28px 80px -20px rgba(0, 0, 0, 0.85);
 }
 
 .glass-surface,
@@ -104,7 +120,7 @@ h1, h2, h3, h4 {
 }
 
 .input-field {
-  @apply w-full rounded-md border border-white/[0.14] bg-white/[0.04] px-3 py-2 text-sm text-[#F4F6F8] placeholder-[#636A75] backdrop-blur-md transition-colors focus:border-white/35 focus:bg-white/[0.08] focus:outline-none focus:ring-1 focus:ring-white/25;
+  @apply w-full rounded-md border border-white/[0.15] bg-white/[0.045] px-3 py-2 text-sm text-[#F4F6F8] placeholder-[#8C94A2] backdrop-blur-md transition-colors focus:border-white/35 focus:bg-white/[0.08] focus:outline-none focus:ring-1 focus:ring-white/25;
 }
 
 .badge {

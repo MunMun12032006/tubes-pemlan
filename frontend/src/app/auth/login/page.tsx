@@ -69,15 +69,15 @@ export default function LoginPage() {
             </p>
           </div>
 
-          <div className="relative z-10 space-y-2 rounded-lg border border-white/[0.12] bg-white/[0.04] p-3.5 font-mono text-[11px] backdrop-blur-xl">
-            <div className="text-[#636A75]">STATUS KEAMANAN</div>
-            <div className="flex items-center justify-between text-[#D4D8DF]">
+          <div className="relative z-10 space-y-2 rounded-lg border border-white/[0.14] bg-white/[0.045] p-3.5 font-mono text-[11px] backdrop-blur-xl">
+            <div className="font-semibold text-[#A3AAB6]">STATUS KEAMANAN</div>
+            <div className="flex items-center justify-between text-[#E2E8F0]">
               <span>Auth Protocol</span>
               <span className="text-[#34D399]">JWT HS256</span>
             </div>
-            <div className="flex items-center justify-between text-[#D4D8DF]">
+            <div className="flex items-center justify-between text-[#E2E8F0]">
               <span>Password Hash</span>
-              <span className="text-[#F4F6F8]">bcrypt</span>
+              <span className="text-white">bcrypt</span>
             </div>
           </div>
         </div>
@@ -141,9 +141,9 @@ export default function LoginPage() {
 
           {/* 1-Click Demo Account Pills */}
           <div className="space-y-2.5 border-t border-white/[0.07] pt-5">
-            <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-wider text-[#636A75]">
+            <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-wider text-[#A3AAB6]">
               <span>Isi Cepat Akun Demo</span>
-              <span className="text-[#9A9FA8]">pw: {DEMO_PASSWORD}</span>
+              <span className="text-[#CBD2DC]">pw: {DEMO_PASSWORD}</span>
             </div>
             <div className="grid grid-cols-3 gap-2">
               {DEMO_ACCOUNTS.map((acc) => {
@@ -156,13 +156,13 @@ export default function LoginPage() {
                     onClick={() => fillDemo(acc.email)}
                     className={`flex flex-col items-start gap-1 rounded-md border px-2.5 py-2 text-left transition-colors ${
                       active
-                        ? "border-white/30 bg-white/[0.09] text-[#F4F6F8]"
-                        : "border-white/[0.07] bg-white/[0.02] text-[#9A9FA8] hover:border-white/[0.16] hover:text-[#F4F6F8]"
+                        ? "border-white/35 bg-white/[0.1] text-white"
+                        : "border-white/[0.1] bg-white/[0.03] text-[#CBD2DC] hover:border-white/[0.2] hover:text-white"
                     }`}
                   >
                     <Icon className="h-3.5 w-3.5" />
                     <span className="text-xs font-medium">{acc.label}</span>
-                    <span className="font-mono text-[10px] text-[#636A75]">{acc.role}</span>
+                    <span className="font-mono text-[10px] text-[#A3AAB6]">{acc.role}</span>
                   </button>
                 );
               })}

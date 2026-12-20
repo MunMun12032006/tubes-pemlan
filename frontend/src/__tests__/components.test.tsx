@@ -1,7 +1,8 @@
 import { describe, it, expect, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { BracketTree } from "@/components/BracketTree";
 import { GameBadge } from "@/components/GameBadge";
+import { HeroArenaWorkspace } from "@/components/HeroArenaWorkspace";
 import { PublicTournamentBoard } from "@/components/PublicTournamentBoard";
 import { StatusBadge } from "@/components/StatusBadge";
 import { formatTournamentFormat, getGameMonogram, getGameTheme } from "@/lib/format";
@@ -144,5 +145,74 @@ describe("Komponen & Formatter Obsidian Precision", () => {
     expect(screen.getByText("Single Elimination")).toBeInTheDocument();
     expect(screen.getByText("Nova Squad")).toBeInTheDocument();
     expect(screen.getByText("#1")).toBeInTheDocument();
+  });
+
+  it("memfilter turnamen di HeroArenaWorkspace lewat chip filter dan menampilkan podium", () => {
+    const games = [
+      {
+        id: 1,
+        name: "PUBG Mobile",
+        participant_type: "individual",
+        team_size: 1,
+        scoring_type: "battle_royale_points",
+        default_best_of: 1,
+      },
+      {
+        id: 2,
+        name: "EA Sports FC 26",
+        participant_type: "individual",
+        team_size: 1,
+        scoring_type: "win_loss",
+        default_best_of: 1,
+      },
+    ];
+    const tournaments = [
+      {
+        id: 1,
+        name: "PUBG Mobile Solo Showdown",
+        game_id: 1,
+        organizer_id: 2,
+        format: "battle_royale_points",
+        status: "ongoing",
+        max_participants: 16,
+      },
+      {
+        id: 2,
+        name: "EA FC 26 Weekend Open",
+        game_id: 2,
+        organizer_id: 2,
+        format: "single_elimination",
+        status: "open",
+        max_participants: 16,
+      },
+    ];
+
+    render(
+      <HeroArenaWorkspace
+        tournaments={tournaments}
+        games={games}
+        featured={tournaments[0]}
+        leaderboard={[
+          {
+            rank: 1,
+            participant_id: 5,
+            name: "player5",
+            played: 1,
+            wins: 1,
+            draws: 0,
+            losses: 0,
+            points: 20,
+          },
+        ]}
+        posts={[]}
+      />
+    );
+
+    expect(screen.getByText("player5")).toBeInTheDocument();
+    expect(screen.getByText("EA FC 26 Weekend Open")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Battle Royale" }));
+    expect(screen.queryByText("EA FC 26 Weekend Open")).not.toBeInTheDocument();
+    expect(screen.getAllByText("PUBG Mobile Solo Showdown").length).toBeGreaterThanOrEqual(1);
   });
 });

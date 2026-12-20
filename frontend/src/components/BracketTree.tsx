@@ -101,11 +101,11 @@ export function BracketTree({
             const title = getRoundTitle(round.roundNumber, totalRounds, round.matches.length);
             return (
               <div key={round.roundNumber} className="flex w-64 shrink-0 flex-col">
-                <div className="mb-3 flex items-center justify-between border-b border-white/[0.08] pb-2">
-                  <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-[#9A9FA8]">
+                <div className="mb-3 flex items-center justify-between border-b border-white/[0.1] pb-2">
+                  <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-[#CBD2DC]">
                     {title}
                   </span>
-                  <span className="font-mono text-[11px] tabular-nums text-[#636A75]">
+                  <span className="font-mono text-[11px] tabular-nums text-[#9CA3AF]">
                     {round.matches.length} match
                   </span>
                 </div>
@@ -123,8 +123,8 @@ export function BracketTree({
                           }}
                         >
                           {/* Top Metadata */}
-                          <div className="flex items-center justify-between border-b border-white/[0.06] bg-white/[0.015] px-3 py-1.5">
-                            <span className="font-mono text-[11px] tabular-nums text-[#636A75]">
+                          <div className="flex items-center justify-between border-b border-white/[0.08] bg-white/[0.03] px-3 py-1.5">
+                            <span className="font-mono text-[11px] font-medium tabular-nums text-[#9CA3AF]">
                               M#{m.match_number}
                             </span>
                             <StatusBadge status={m.status} />
@@ -132,17 +132,17 @@ export function BracketTree({
 
                           {/* Slot 1 */}
                           <div
-                            className={`flex items-center justify-between border-b border-white/[0.05] px-3 py-2 text-xs ${
+                            className={`flex items-center justify-between border-b border-white/[0.06] px-3 py-2 text-xs ${
                               info.p1Win
-                                ? "border-l-2 border-l-[#34D399] bg-white/[0.03] font-semibold text-[#F4F6F8]"
+                                ? "border-l-2 border-l-[#34D399] bg-white/[0.05] font-semibold text-white"
                                 : info.hasWinner
-                                  ? "text-[#636A75]"
-                                  : "text-[#D4D8DF]"
+                                  ? "text-[#9CA3AF]"
+                                  : "text-[#E2E8F0]"
                             }`}
                           >
                             <span className="truncate font-mono">{info.p1}</span>
                             {info.p1Win ? (
-                              <span className="font-mono text-[10px] uppercase tracking-wider text-[#34D399]">
+                              <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-[#34D399]">
                                 W
                               </span>
                             ) : null}
@@ -152,15 +152,15 @@ export function BracketTree({
                           <div
                             className={`flex items-center justify-between px-3 py-2 text-xs ${
                               info.p2Win
-                                ? "border-l-2 border-l-[#34D399] bg-white/[0.03] font-semibold text-[#F4F6F8]"
+                                ? "border-l-2 border-l-[#34D399] bg-white/[0.05] font-semibold text-white"
                                 : info.hasWinner
-                                  ? "text-[#636A75]"
-                                  : "text-[#D4D8DF]"
+                                  ? "text-[#9CA3AF]"
+                                  : "text-[#E2E8F0]"
                             }`}
                           >
                             <span className="truncate font-mono">{info.p2}</span>
                             {info.p2Win ? (
-                              <span className="font-mono text-[10px] uppercase tracking-wider text-[#34D399]">
+                              <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-[#34D399]">
                                 W
                               </span>
                             ) : null}
@@ -168,11 +168,11 @@ export function BracketTree({
 
                           {/* Inline Actions */}
                           {canInteract ? (
-                            <div className="flex items-center gap-1 border-t border-white/[0.06] bg-white/[0.015] px-2 py-1.5">
+                            <div className="flex items-center gap-1.5 border-t border-white/[0.08] bg-white/[0.025] px-2.5 py-2">
                               <button
                                 type="button"
                                 onClick={() => onSelectReport(m.id)}
-                                className="flex-1 rounded px-2 py-1 text-[11px] font-medium text-[#9A9FA8] transition-colors hover:bg-white/[0.07] hover:text-[#F4F6F8]"
+                                className="flex-1 rounded border border-white/[0.14] bg-white/[0.06] px-2 py-1 text-[11px] font-medium text-[#E2E8F0] transition-colors hover:border-white/[0.24] hover:bg-white/[0.12] hover:text-white"
                               >
                                 Lapor
                               </button>
