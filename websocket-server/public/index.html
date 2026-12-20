@@ -96,15 +96,19 @@
 
     socket.on("init", (d) => {
       $("me").textContent = d.name + (d.authenticated ? " (login)" : " (tamu)");
-      $("online").textContent = d.online;
+      $("online").textContent = `${d.online} (unik: ${d.unique_users ?? 0})`;
       $("messages").replaceChildren();
       d.messages.forEach(showMessage);
     });
-    socket.on("online_count", (d) => { $("online").textContent = d.count; });
+    socket.on("online_count", (d) => {
+      $("online").textContent = `${d.count} (unik: ${d.unique_users ?? 0})`;
+    });
     socket.on("public_message", showMessage);
     socket.on("server_push", (d) => {
       $("lastPush").textContent = fmt(d.timestamp);
-      addLine("pushes", `[${fmt(d.timestamp)}] #${d.sequence} online=${d.data.online} live_matches=${d.data.live_matches} registrasi=${d.data.registrations_today} (simulasi)`, { prepend: true, max: 20 });
+      const mode = d.simulated ? "simulasi" : "live";
+      const regs = d.data.registrations ?? d.data.registrations_today ?? 0;
+      addLine("pushes", `[${fmt(d.timestamp)}] #${d.sequence} online=${d.data.online} unik=${d.data.unique_users ?? 0} live_matches=${d.data.live_matches} registrasi=${regs} (${mode})`, { prepend: true, max: 20 });
     });
     socket.on("notification", (d) => addLine("pushes", `[${fmt(d.timestamp)}] NOTIFIKASI: ${d.message}`, { prepend: true, max: 20 }));
     socket.on("chat_message", showChat);
