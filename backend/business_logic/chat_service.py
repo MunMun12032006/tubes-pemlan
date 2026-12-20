@@ -1,7 +1,12 @@
 from business_logic.exceptions import (
-    BusinessRuleError, InvalidInputError, NotFoundError, PermissionDeniedError, RateLimitError,
+    BusinessRuleError,
+    InvalidInputError,
+    NotFoundError,
+    PermissionDeniedError,
+    RateLimitError,
 )
-from models import ChatMessage
+from models import ChatMessage, ChatRoom
+from retry_fallback.event_log import utc_now_iso
 
 MAX_LENGTH = 500
 RATE_LIMIT = 5              # pesan
@@ -9,11 +14,19 @@ RATE_WINDOW_SECONDS = 10    # per jendela waktu
 
 
 class ChatService:
-    def __init__(self, repo, chat_repo):
-        self.repo = repo              # TournamentRepository (lookup match/turnamen)
-        self.chat_repo = chat_repo
+    """Layanan chat multi-room: match, tournament, dan team."""
 
-    def _participants(self, tournament, match) -> set[int]:
+    def __init__(self, repo, chat_repo, publisher=None):
+        self.repo = repo              # TournamentRepository (lookup match/turnamen/tim)
+        self.chat_repo = chat_repo
+        self.publisher = publisher
+
+    # ---------- participant & access helpers ----------
+    def _is_admin(self, user_id: int) -> bool:
+        actor = self.repo.get_user(user_id)
+        return actor is not None and actor.role == "admin"
+
+    def _match_participants(self, tournament, match) -> set[int]:
         game = self.repo.get_game(tournament.game_id)
         if game is not None and game.participant_type == "team":
             if tournament.format == "battle_royale_points":
@@ -31,41 +44,246 @@ class ChatService:
             return {r.user_id for r in self.repo.list_registrations(tournament.id) if r.user_id is not None}
         return {pid for pid in (match.player1_id, match.player2_id) if pid is not None}
 
-    def _check_access(self, match_id: int, user_id: int):
-        match = self.repo.get_match(match_id)
-        if match is None:
-            raise NotFoundError(f"Match {match_id} tidak ditemukan")
-        tournament = self.repo.get_tournament(match.tournament_id)
-        actor = self.repo.get_user(user_id)
-        if actor is not None and actor.role == "admin":
+    def _tournament_participants(self, tournament) -> set[int]:
+        allowed: set[int] = set()
+        for r in self.repo.list_registrations(tournament.id):
+            if r.user_id is not None:
+                allowed.add(r.user_id)
+            elif r.team_id is not None:
+                allowed |= self.repo.list_team_member_ids(r.team_id)
+        return allowed
+
+    def _check_room_access(self, room: ChatRoom, user_id: int):
+        if room.room_type == "match":
+            match = self.repo.get_match(room.match_id)
+            if match is None:
+                raise NotFoundError(f"Match {room.match_id} tidak ditemukan")
+            tournament = self.repo.get_tournament(match.tournament_id)
+            if self._is_admin(user_id):
+                return match
+            allowed = self._match_participants(tournament, match) | {tournament.organizer_id}
+            if user_id not in allowed:
+                raise PermissionDeniedError(
+                    "Hanya peserta pertandingan dan organizer yang boleh mengakses chat ini"
+                )
             return match
-        allowed = self._participants(tournament, match) | {tournament.organizer_id}
-        if user_id not in allowed:
-            raise PermissionDeniedError("Hanya peserta pertandingan dan organizer yang boleh mengakses chat ini")
-        return match
+
+        if room.room_type == "tournament":
+            tournament = self.repo.get_tournament(room.tournament_id)
+            if tournament is None:
+                raise NotFoundError(f"Turnamen {room.tournament_id} tidak ditemukan")
+            if self._is_admin(user_id) or tournament.organizer_id == user_id:
+                return tournament
+            if user_id not in self._tournament_participants(tournament):
+                raise PermissionDeniedError(
+                    "Hanya peserta terdaftar dan organizer yang boleh mengakses chat turnamen ini"
+                )
+            return tournament
+
+        if room.room_type == "team":
+            team = self.repo.get_team(room.team_id)
+            if team is None:
+                raise NotFoundError(f"Tim {room.team_id} tidak ditemukan")
+            if user_id not in self.repo.list_team_member_ids(team.id):
+                raise PermissionDeniedError("Hanya anggota tim yang boleh mengakses chat tim ini")
+            return team
+
+        raise InvalidInputError(f"Tipe room '{room.room_type}' tidak dikenal")
+
+    # ---------- room helpers ----------
+    def _ensure_match_room(self, match_id: int) -> tuple[ChatRoom, bool]:
+        if self.repo.get_match(match_id) is None:
+            raise NotFoundError(f"Match {match_id} tidak ditemukan")
+        room = self.chat_repo.find_room_by_match(match_id)
+        if room is not None:
+            return room, False
+        room = self.chat_repo.create_room(ChatRoom(room_type="match", match_id=match_id))
+        return room, True
+
+    def _ensure_tournament_room(self, tournament_id: int) -> tuple[ChatRoom, bool]:
+        if self.repo.get_tournament(tournament_id) is None:
+            raise NotFoundError(f"Turnamen {tournament_id} tidak ditemukan")
+        room = self.chat_repo.find_room_by_tournament(tournament_id)
+        if room is not None:
+            return room, False
+        room = self.chat_repo.create_room(
+            ChatRoom(room_type="tournament", tournament_id=tournament_id)
+        )
+        return room, True
+
+    def _ensure_team_room(self, team_id: int) -> tuple[ChatRoom, bool]:
+        if self.repo.get_team(team_id) is None:
+            raise NotFoundError(f"Tim {team_id} tidak ditemukan")
+        room = self.chat_repo.find_room_by_team(team_id)
+        if room is not None:
+            return room, False
+        room = self.chat_repo.create_room(ChatRoom(room_type="team", team_id=team_id))
+        return room, True
+
+    def _room_to_dict(self, room: ChatRoom) -> dict:
+        label = ""
+        is_read_only = False
+        if room.room_type == "match":
+            match = self.repo.get_match(room.match_id)
+            if match is not None:
+                label = f"Match #{match.id} (R{match.round_number}-M{match.match_number})"
+                is_read_only = match.status == "verified"
+        elif room.room_type == "tournament":
+            t = self.repo.get_tournament(room.tournament_id)
+            label = f"Lobby: {t.name}" if t is not None else f"Turnamen #{room.tournament_id}"
+        elif room.room_type == "team":
+            team = self.repo.get_team(room.team_id)
+            label = f"Tim: {team.name}" if team is not None else f"Tim #{room.team_id}"
+        return {
+            "id": room.id,
+            "room_type": room.room_type,
+            "match_id": room.match_id,
+            "tournament_id": room.tournament_id,
+            "team_id": room.team_id,
+            "label": label,
+            "is_read_only": is_read_only,
+            "created_at": room.created_at,
+        }
 
     @staticmethod
-    def _to_dict(message: ChatMessage) -> dict:
-        return {"id": message.id, "match_id": message.match_id, "sender_id": message.sender_id,
-                "sender_username": message.sender.username, "content": message.content,
-                "created_at": message.created_at}
+    def _ws_room_name(room: ChatRoom) -> str:
+        if room.room_type == "match":
+            return f"match:{room.match_id}"
+        if room.room_type == "tournament":
+            return f"tournament:{room.tournament_id}"
+        return f"team:{room.team_id}"
 
-    def list_messages(self, match_id: int, user_id: int, limit: int = 50) -> list[dict]:
-        self._check_access(match_id, user_id)
-        return [self._to_dict(m) for m in self.chat_repo.list_for_match(match_id, limit)]
+    @staticmethod
+    def _message_to_dict(message: ChatMessage, room: ChatRoom) -> dict:
+        return {
+            "id": message.id,
+            "room_id": room.id,
+            "room_type": room.room_type,
+            "match_id": room.match_id,
+            "tournament_id": room.tournament_id,
+            "team_id": room.team_id,
+            "sender_id": message.sender_id,
+            "sender_username": message.sender.username,
+            "content": message.content,
+            "created_at": message.created_at,
+        }
 
-    def send_message(self, match_id: int, user_id: int, content: str) -> dict:
-        match = self._check_access(match_id, user_id)
-        if match.status == "verified":                                       # aturan bisnis 1
+    # ---------- multi-room API ----------
+    def get_or_create_room(
+        self,
+        actor_id: int,
+        room_type: str,
+        match_id: int | None = None,
+        tournament_id: int | None = None,
+        team_id: int | None = None,
+    ) -> dict:
+        if room_type == "match" and match_id is not None:
+            room, created = self._ensure_match_room(match_id)
+        elif room_type == "tournament" and tournament_id is not None:
+            room, created = self._ensure_tournament_room(tournament_id)
+        elif room_type == "team" and team_id is not None:
+            room, created = self._ensure_team_room(team_id)
+        else:
+            raise InvalidInputError("Target room harus sesuai dengan room_type")
+
+        self._check_room_access(room, actor_id)
+        if created:
+            self.chat_repo.commit()
+        return self._room_to_dict(room)
+
+    def list_rooms(self, user_id: int, room_type: str | None = None) -> list[dict]:
+        created_any = False
+        rooms: list[ChatRoom] = []
+        seen: set[int] = set()
+
+        def collect(room: ChatRoom, created: bool) -> None:
+            nonlocal created_any
+            if created:
+                created_any = True
+            if room.id not in seen:
+                seen.add(room.id)
+                rooms.append(room)
+
+        team_ids = self.repo.list_user_team_ids(user_id)
+        if room_type in (None, "team"):
+            for tid in team_ids:
+                collect(*self._ensure_team_room(tid))
+
+        if room_type in (None, "tournament"):
+            t_ids: set[int] = set()
+            for t in self.repo.list_tournaments_by_organizer(user_id):
+                t_ids.add(t.id)
+            for r in self.repo.list_user_registrations(user_id):
+                t_ids.add(r.tournament_id)
+            for r in self.repo.list_team_registrations_for_teams(team_ids):
+                t_ids.add(r.tournament_id)
+            for tid in sorted(t_ids):
+                collect(*self._ensure_tournament_room(tid))
+
+        if room_type in (None, "match"):
+            m_ids: set[int] = set()
+            for m in self.repo.list_user_individual_matches(user_id):
+                m_ids.add(m.id)
+            for m in self.repo.list_matches_for_teams(team_ids):
+                m_ids.add(m.id)
+            for t in self.repo.list_tournaments_by_organizer(user_id):
+                for m in self.repo.list_matches(t.id):
+                    m_ids.add(m.id)
+            for mid in sorted(m_ids):
+                collect(*self._ensure_match_room(mid))
+
+        if created_any:
+            self.chat_repo.commit()
+        return [self._room_to_dict(r) for r in rooms]
+
+    def list_room_messages(self, room_id: int, user_id: int, limit: int = 50) -> list[dict]:
+        room = self.chat_repo.get_room(room_id)
+        if room is None:
+            raise NotFoundError(f"Chat room {room_id} tidak ditemukan")
+        self._check_room_access(room, user_id)
+        return [self._message_to_dict(m, room) for m in self.chat_repo.list_for_room(room.id, limit)]
+
+    def send_room_message(self, room_id: int, user_id: int, content: str) -> dict:
+        room = self.chat_repo.get_room(room_id)
+        if room is None:
+            raise NotFoundError(f"Chat room {room_id} tidak ditemukan")
+        target = self._check_room_access(room, user_id)
+        if room.room_type == "match" and target.status == "verified":
             raise BusinessRuleError("Chat ditutup karena hasil pertandingan sudah diverifikasi")
+
         content = (content or "").strip()
-        if not content:                                                      # aturan bisnis 2
+        if not content:
             raise InvalidInputError("Pesan tidak boleh kosong")
         if len(content) > MAX_LENGTH:
             raise InvalidInputError(f"Pesan maksimal {MAX_LENGTH} karakter")
-        if self.chat_repo.count_recent_by_sender(user_id, RATE_WINDOW_SECONDS) >= RATE_LIMIT:   # aturan bisnis 3
+        if self.chat_repo.count_recent_by_sender(user_id, RATE_WINDOW_SECONDS) >= RATE_LIMIT:
             raise RateLimitError("Terlalu banyak pesan. Tunggu beberapa detik lalu coba lagi")
 
-        message = self.chat_repo.add(ChatMessage(match_id=match_id, sender_id=user_id, content=content))
+        message = self.chat_repo.add(
+            ChatMessage(room_id=room.id, sender_id=user_id, content=content)
+        )
         self.chat_repo.commit()
-        return self._to_dict(message)
+        data = self._message_to_dict(message, room)
+        if self.publisher is not None:
+            payload = {
+                **data,
+                "created_at": data["created_at"].isoformat() if data["created_at"] else None,
+                "timestamp": utc_now_iso(),
+            }
+            self.publisher.publish("chat_message", payload, rooms=[self._ws_room_name(room)])
+        return data
+
+    # ---------- backwards-compatible match chat methods ----------
+    def list_messages(self, match_id: int, user_id: int, limit: int = 50) -> list[dict]:
+        room, created = self._ensure_match_room(match_id)
+        self._check_room_access(room, user_id)
+        if created:
+            self.chat_repo.commit()
+        return [self._message_to_dict(m, room) for m in self.chat_repo.list_for_room(room.id, limit)]
+
+    def send_message(self, match_id: int, user_id: int, content: str) -> dict:
+        room, created = self._ensure_match_room(match_id)
+        self._check_room_access(room, user_id)
+        if created:
+            self.chat_repo.commit()
+        return self.send_room_message(room.id, user_id, content)

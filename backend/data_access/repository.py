@@ -32,6 +32,14 @@ class TournamentRepository:
     def list_tournaments(self) -> list[Tournament]:
         return list(self.db.scalars(select(Tournament).order_by(Tournament.id.desc())).all())
 
+    def list_tournaments_by_organizer(self, organizer_id: int) -> list[Tournament]:
+        stmt = (
+            select(Tournament)
+            .where(Tournament.organizer_id == organizer_id)
+            .order_by(Tournament.id.desc())
+        )
+        return list(self.db.scalars(stmt).all())
+
     # registrations
     def count_registrations(self, tournament_id: int) -> int:
         stmt = select(func.count()).select_from(Registration).where(

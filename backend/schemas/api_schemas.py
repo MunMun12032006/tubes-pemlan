@@ -386,10 +386,59 @@ class ChatCreate(BaseModel):
     content: str = Field(min_length=1, max_length=500)
 
 
+class ChatRoomCreate(BaseModel):
+    room_type: Literal["match", "tournament", "team"]
+    match_id: int | None = Field(default=None, gt=0)
+    tournament_id: int | None = Field(default=None, gt=0)
+    team_id: int | None = Field(default=None, gt=0)
+
+    @model_validator(mode="after")
+    def check_single_target(self):
+        targets = {
+            "match": self.match_id,
+            "tournament": self.tournament_id,
+            "team": self.team_id,
+        }
+        non_null = [k for k, v in targets.items() if v is not None]
+        if non_null != [self.room_type]:
+            raise ValueError(f"Harus mengisi tepat satu target '{self.room_type}_id' sesuai room_type")
+        return self
+
+
+class ChatRoomOut(BaseModel):
+    id: int
+    room_type: str
+    match_id: int | None = None
+    tournament_id: int | None = None
+    team_id: int | None = None
+    label: str
+    is_read_only: bool = False
+    created_at: datetime | None = None
+
+
 class ChatMessageOut(BaseModel):
     id: int
-    match_id: int
+    room_id: int
+    room_type: str
+    match_id: int | None = None
+    tournament_id: int | None = None
+    team_id: int | None = None
     sender_id: int
     sender_username: str
     content: str
     created_at: datetime | None = None
+
+
+# ---------- notifications ----------
+class NotificationOut(ORMModel):
+    id: int
+    user_id: int
+    title: str
+    message: str
+    type: str
+    is_read: bool
+    created_at: datetime | None = None
+
+
+class NotificationReadAllOut(BaseModel):
+    updated: int
