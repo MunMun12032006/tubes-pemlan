@@ -6,19 +6,22 @@ from business_logic.audit_service import AuditService
 from business_logic.auth_service import AuthService
 from business_logic.dashboard_service import DashboardService
 from business_logic.game_service import GameService
+from business_logic.notification_service import NotificationService
 from business_logic.reports import IDataExporter, IReportGenerator
 from business_logic.team_service import TeamService
 from business_logic.tournament_service import TournamentService
 from models import User
 from presentation.dependencies import (
     get_audit_service, get_auth_service, get_current_user, get_dashboard_service,
-    get_exporters, get_game_service, get_report_generator, get_tournament_service, require_roles,
+    get_exporters, get_game_service, get_notification_service, get_report_generator,
+    get_tournament_service, require_roles,
     get_evaluation_service, get_chat_service, get_publisher, get_team_service,
 )
 from schemas.api_schemas import (
     AuditLogOut, AuditSummaryOut, BattleRoyaleCorrectionRequest, BattleRoyaleRoundOut,
-    BattleRoyaleRoundRequest, CheckInRequest, DashboardOut,
-    GameCreate, GameOut, LeaderboardRow, LoginRequest, MatchOut, RegisterRequest,
+    BattleRoyaleRoundRequest, ChatRoomCreate, ChatRoomOut, CheckInRequest, DashboardOut,
+    GameCreate, GameOut, LeaderboardRow, LoginRequest, MatchOut, NotificationOut,
+    NotificationReadAllOut, RegisterRequest,
     RegistrationOut, ReportOut, ResultCreate, ResultOut, ScoreCorrectionRequest, StatusChange, TokenResponse,
     TournamentCreate, TournamentDetailOut, TournamentOut, TournamentUpdate, UserHistoryOut, UserOut,
     RegistrationCreate, ChatCreate, ChatMessageOut, TeamCreate, TeamDetailOut,
@@ -364,6 +367,64 @@ def send_chat(match_id: int, body: ChatCreate, request: Request,
     message = svc.send_message(match_id, user.id, body.content)
     _label(request, f"SEND_CHAT match={match_id}")
     return message
+
+
+@router.get("/chat/rooms", response_model=list[ChatRoomOut], tags=["Chat"])
+def list_chat_rooms(room_type: Literal["match", "tournament", "team"] | None = Query(default=None),
+                    user: User = Depends(get_current_user),
+                    svc: ChatService = Depends(get_chat_service)):
+    return svc.list_rooms(user.id, room_type=room_type)
+
+
+@router.post("/chat/rooms", response_model=ChatRoomOut, tags=["Chat"])
+def get_or_create_chat_room(body: ChatRoomCreate,
+                            user: User = Depends(get_current_user),
+                            svc: ChatService = Depends(get_chat_service)):
+    return svc.get_or_create_room(
+        user.id,
+        body.room_type,
+        match_id=body.match_id,
+        tournament_id=body.tournament_id,
+        team_id=body.team_id,
+    )
+
+
+@router.get("/chat/rooms/{room_id}/messages", response_model=list[ChatMessageOut], tags=["Chat"])
+def get_room_messages(room_id: int, limit: int = Query(50, ge=1, le=200),
+                      user: User = Depends(get_current_user),
+                      svc: ChatService = Depends(get_chat_service)):
+    return svc.list_room_messages(room_id, user.id, limit)
+
+
+@router.post("/chat/rooms/{room_id}/messages", response_model=ChatMessageOut, status_code=201, tags=["Chat"])
+def send_room_message(room_id: int, body: ChatCreate, request: Request,
+                      user: User = Depends(get_current_user),
+                      svc: ChatService = Depends(get_chat_service)):
+    message = svc.send_room_message(room_id, user.id, body.content)
+    _label(request, f"SEND_CHAT room={room_id}")
+    return message
+
+
+# ================= NOTIFICATIONS =================
+@router.get("/notifications", response_model=list[NotificationOut], tags=["Notifications"])
+def list_notifications(unread_only: bool = Query(default=False),
+                       limit: int = Query(50, ge=1, le=200),
+                       user: User = Depends(get_current_user),
+                       svc: NotificationService = Depends(get_notification_service)):
+    return svc.list_notifications(user.id, unread_only=unread_only, limit=limit)
+
+
+@router.patch("/notifications/read-all", response_model=NotificationReadAllOut, tags=["Notifications"])
+def mark_all_notifications_read(user: User = Depends(get_current_user),
+                                svc: NotificationService = Depends(get_notification_service)):
+    return NotificationReadAllOut(updated=svc.mark_all_read(user.id))
+
+
+@router.patch("/notifications/{notification_id}/read", response_model=NotificationOut, tags=["Notifications"])
+def mark_notification_read(notification_id: int,
+                           user: User = Depends(get_current_user),
+                           svc: NotificationService = Depends(get_notification_service)):
+    return svc.mark_read(notification_id, user.id)
 
 
 # ================= TEAMS =================

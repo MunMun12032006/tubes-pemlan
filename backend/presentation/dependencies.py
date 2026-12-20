@@ -7,12 +7,14 @@ from business_logic.auth_service import AuthService
 from business_logic.dashboard_service import DashboardService
 from business_logic.exceptions import AuthenticationError, PermissionDeniedError
 from business_logic.game_service import GameService
-from business_logic.notifier import INotifier
+from business_logic.notifier import CompositeNotifier, DatabaseNotifier, INotifier
+from business_logic.notification_service import NotificationService
 from business_logic.reports import CsvExporter, IDataExporter, IReportGenerator, JsonExporter, TournamentSummaryReport
 from business_logic.tournament_service import TournamentService
 from business_logic.chat_service import ChatService
 from business_logic.team_service import TeamService
 from data_access.chat_repository import ChatRepository
+from data_access.notification_repository import NotificationRepository
 from data_access.team_repository import TeamRepository
 from realtime.publisher import IEventPublisher, RealtimeNotifier
 from data_access.audit_repository import AuditLogRepository
@@ -40,8 +42,16 @@ def get_publisher(request: Request) -> IEventPublisher:
     return request.app.state.publisher
 
 
-def get_notifier(publisher: IEventPublisher = Depends(get_publisher)) -> INotifier:
-    return RealtimeNotifier(publisher)
+def get_notifier(db: Session = Depends(get_db),
+                 publisher: IEventPublisher = Depends(get_publisher)) -> INotifier:
+    return CompositeNotifier([
+        DatabaseNotifier(NotificationRepository(db)),
+        RealtimeNotifier(publisher),
+    ])
+
+
+def get_notification_service(db: Session = Depends(get_db)) -> NotificationService:
+    return NotificationService(NotificationRepository(db))
 
 
 def get_report_generator() -> IReportGenerator:
@@ -99,8 +109,9 @@ def get_evaluation_service(request: Request, db: Session = Depends(get_db)) -> E
     return EvaluationService(state.evaluator, TournamentRepository(db),
                              fallback=state.fallback_evaluator, caller=caller)
     
-def get_chat_service(db: Session = Depends(get_db)) -> ChatService:
-    return ChatService(TournamentRepository(db), ChatRepository(db))
+def get_chat_service(db: Session = Depends(get_db),
+                     publisher: IEventPublisher = Depends(get_publisher)) -> ChatService:
+    return ChatService(TournamentRepository(db), ChatRepository(db), publisher=publisher)
 
 
 def get_team_service(db: Session = Depends(get_db),

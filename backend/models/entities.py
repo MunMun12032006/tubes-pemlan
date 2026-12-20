@@ -53,6 +53,7 @@ class Team(Base):
     game = relationship("Game")
     leader = relationship("User")
     members = relationship("TeamMember", back_populates="team", cascade="all, delete-orphan")
+    chat_room = relationship("ChatRoom", back_populates="team", cascade="all, delete-orphan", uselist=False)
 
 
 class TeamMember(Base):
@@ -90,6 +91,7 @@ class Tournament(Base):
     organizer = relationship("User")
     registrations = relationship("Registration", back_populates="tournament", cascade="all, delete-orphan")
     matches = relationship("Match", back_populates="tournament", cascade="all, delete-orphan")
+    chat_room = relationship("ChatRoom", back_populates="tournament", cascade="all, delete-orphan", uselist=False)
 
 
 class Registration(Base):
@@ -142,7 +144,7 @@ class Match(Base):
 
     tournament = relationship("Tournament", back_populates="matches")
     results = relationship("MatchResult", back_populates="match", cascade="all, delete-orphan")
-    messages = relationship("ChatMessage", back_populates="match", cascade="all, delete-orphan")
+    chat_room = relationship("ChatRoom", back_populates="match", cascade="all, delete-orphan", uselist=False)
 
 
 class MatchResult(Base):
@@ -162,17 +164,64 @@ class MatchResult(Base):
     match = relationship("Match", back_populates="results")
 
 
-class ChatMessage(Base):
-    __tablename__ = "chat_messages"
+class ChatRoom(Base):
+    __tablename__ = "chat_rooms"
+    __table_args__ = (
+        UniqueConstraint("match_id", name="uq_chat_rooms_match_id"),
+        UniqueConstraint("tournament_id", name="uq_chat_rooms_tournament_id"),
+        UniqueConstraint("team_id", name="uq_chat_rooms_team_id"),
+        CheckConstraint(
+            "(room_type = 'match' AND match_id IS NOT NULL AND tournament_id IS NULL AND team_id IS NULL) OR "
+            "(room_type = 'tournament' AND match_id IS NULL AND tournament_id IS NOT NULL AND team_id IS NULL) OR "
+            "(room_type = 'team' AND match_id IS NULL AND tournament_id IS NULL AND team_id IS NOT NULL)",
+            name="ck_chat_rooms_single_target",
+        ),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    match_id: Mapped[int] = mapped_column(ForeignKey("matches.id"))
+    room_type: Mapped[str] = mapped_column(String(20))
+    match_id: Mapped[int | None] = mapped_column(ForeignKey("matches.id", ondelete="CASCADE"), nullable=True)
+    tournament_id: Mapped[int | None] = mapped_column(ForeignKey("tournaments.id", ondelete="CASCADE"), nullable=True)
+    team_id: Mapped[int | None] = mapped_column(ForeignKey("teams.id", ondelete="CASCADE"), nullable=True)
+    created_at = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    match = relationship("Match", back_populates="chat_room")
+    tournament = relationship("Tournament", back_populates="chat_room")
+    team = relationship("Team", back_populates="chat_room")
+    messages = relationship("ChatMessage", back_populates="room", cascade="all, delete-orphan")
+
+
+class ChatMessage(Base):
+    __tablename__ = "chat_messages"
+    __table_args__ = (
+        Index("idx_chat_messages_room_created", "room_id", "created_at"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    room_id: Mapped[int] = mapped_column(ForeignKey("chat_rooms.id", ondelete="CASCADE"))
     sender_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
     content: Mapped[str] = mapped_column(String(500))
     created_at = mapped_column(DateTime(timezone=True), server_default=func.now())
 
-    match = relationship("Match", back_populates="messages")
+    room = relationship("ChatRoom", back_populates="messages")
     sender = relationship("User")
+
+
+class Notification(Base):
+    __tablename__ = "notifications"
+    __table_args__ = (
+        Index("idx_notifications_user_unread_created", "user_id", "is_read", "created_at"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    title: Mapped[str] = mapped_column(String(120), default="Notifikasi")
+    message: Mapped[str] = mapped_column(Text)
+    type: Mapped[str] = mapped_column(String(40), default="general")
+    is_read: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    user = relationship("User")
 
 
 class AuditLog(Base):
