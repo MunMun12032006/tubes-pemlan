@@ -45,7 +45,7 @@ export default function LoginPage() {
 
   return (
     <div className="mx-auto max-w-4xl py-8">
-      <div className="relative grid overflow-hidden rounded-xl border border-white/[0.08] bg-[#0C0E12] shadow-2xl md:grid-cols-12">
+      <div className="surface-panel relative grid overflow-hidden md:grid-cols-12">
         {/* Top Crimson Horizon Line */}
         <div
           aria-hidden="true"
@@ -69,7 +69,7 @@ export default function LoginPage() {
             </p>
           </div>
 
-          <div className="relative z-10 space-y-2 rounded-lg border border-white/[0.07] bg-[#0C0E12]/80 p-3.5 font-mono text-[11px]">
+          <div className="relative z-10 space-y-2 rounded-lg border border-white/[0.12] bg-white/[0.04] p-3.5 font-mono text-[11px] backdrop-blur-xl">
             <div className="text-[#636A75]">STATUS KEAMANAN</div>
             <div className="flex items-center justify-between text-[#D4D8DF]">
               <span>Auth Protocol</span>

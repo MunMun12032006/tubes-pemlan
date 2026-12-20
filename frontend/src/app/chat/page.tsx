@@ -126,9 +126,9 @@ export default function ChatPage() {
         </div>
       ) : null}
 
-      <div className="grid min-h-[520px] overflow-hidden rounded-lg border border-white/[0.08] bg-[#0C0E12] lg:grid-cols-12">
+      <div className="surface-panel grid min-h-[520px] overflow-hidden lg:grid-cols-12">
         {/* Room Sidebar */}
-        <div className="border-b border-white/[0.07] bg-[#090B0E] lg:col-span-4 lg:border-b-0 lg:border-r">
+        <div className="border-b border-white/[0.08] bg-white/[0.02] lg:col-span-4 lg:border-b-0 lg:border-r">
           <div className="border-b border-white/[0.06] px-4 py-3 font-mono text-[11px] uppercase tracking-wider text-[#636A75]">
             Channels ({rooms.length})
           </div>

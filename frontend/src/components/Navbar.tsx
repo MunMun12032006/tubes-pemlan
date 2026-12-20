@@ -28,7 +28,13 @@ export function Navbar() {
     pathname === href || pathname.startsWith(`${href}/`);
 
   return (
-    <header className="sticky top-0 z-50 h-14 border-b border-white/[0.07] bg-[#07080A]/80 backdrop-blur-md">
+    <header
+      className="sticky top-0 z-50 h-14 border-b border-white/[0.12] bg-[#0B0E14]/55 backdrop-blur-2xl backdrop-saturate-150"
+      style={{
+        boxShadow:
+          "inset 0 -1px 0 rgba(255,255,255,0.06), 0 10px 30px rgba(0,0,0,0.45)",
+      }}
+    >
       <div className="mx-auto flex h-full max-w-[1360px] items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
         {/* Brand */}
         <Link
@@ -36,8 +42,8 @@ export function Navbar() {
           className="flex shrink-0 items-center gap-2.5 whitespace-nowrap font-semibold tracking-tight text-[#F4F6F8]"
         >
           <span
-            className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-white/[0.15] bg-[#11141A] font-mono text-[11px] font-semibold tracking-wider text-[#F4F6F8]"
-            style={{ boxShadow: "inset 0 1px 0 rgba(255,255,255,0.14)" }}
+            className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-white/[0.18] bg-white/[0.08] font-mono text-[11px] font-semibold tracking-wider text-[#F4F6F8] backdrop-blur-md"
+            style={{ boxShadow: "inset 0 1px 0 rgba(255,255,255,0.28)" }}
           >
             BH
           </span>
@@ -47,7 +53,8 @@ export function Navbar() {
         {/* Center Pill Rail */}
         <nav
           aria-label="Navigasi utama"
-          className="hidden items-center gap-0.5 rounded-full border border-white/[0.07] bg-white/[0.02] p-1 md:flex"
+          className="hidden items-center gap-0.5 rounded-full border border-white/[0.14] bg-white/[0.05] p-1 backdrop-blur-xl md:flex"
+          style={{ boxShadow: "inset 0 1px 0 rgba(255,255,255,0.16)" }}
         >
           {desktopLinks.map((item) => {
             const active = isActive(item.href);
@@ -57,8 +64,8 @@ export function Navbar() {
                 href={item.href}
                 className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 py-1 text-[13px] font-medium transition-colors duration-150 ${
                   active
-                    ? "bg-white/[0.1] text-[#F4F6F8]"
-                    : "text-[#9A9FA8] hover:bg-white/[0.04] hover:text-[#F4F6F8]"
+                    ? "bg-white/[0.14] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.25)]"
+                    : "text-[#B4BAC4] hover:bg-white/[0.06] hover:text-white"
                 }`}
               >
                 {item.liveDot ? (
@@ -75,7 +82,10 @@ export function Navbar() {
 
         {/* Right Actions */}
         <div className="flex shrink-0 items-center gap-2">
-          <div className="hidden items-center overflow-hidden rounded-md border border-white/[0.08] bg-white/[0.02] font-mono text-[11px] text-[#9A9FA8] lg:inline-flex">
+          <div
+            className="hidden items-center overflow-hidden rounded-md border border-white/[0.14] bg-white/[0.05] font-mono text-[11px] text-[#B4BAC4] backdrop-blur-xl lg:inline-flex"
+            style={{ boxShadow: "inset 0 1px 0 rgba(255,255,255,0.16)" }}
+          >
             <Link
               href="/ssr"
               className={`whitespace-nowrap px-2.5 py-1 transition-colors ${

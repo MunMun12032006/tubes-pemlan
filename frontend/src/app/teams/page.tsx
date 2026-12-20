@@ -171,7 +171,7 @@ export default function TeamsPage() {
             </form>
           ) : null}
 
-          <div className="overflow-hidden rounded-lg border border-white/[0.07] bg-[#0C0E12]">
+          <div className="surface-panel overflow-hidden">
             <div className="border-b border-white/[0.06] px-4 py-2.5 font-mono text-[11px] uppercase tracking-wider text-[#636A75]">
               Daftar Tim ({teams.length})
             </div>

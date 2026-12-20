@@ -63,7 +63,7 @@ export default function DashboardPage() {
       ) : null}
 
       {dashboard ? (
-        <div className="grid grid-cols-2 divide-y divide-white/[0.07] overflow-hidden rounded-lg border border-white/[0.07] bg-[#0C0E12] sm:grid-cols-4 sm:divide-x sm:divide-y-0">
+        <div className="surface-panel grid grid-cols-2 divide-y divide-white/[0.08] overflow-hidden sm:grid-cols-4 sm:divide-x sm:divide-y-0">
           <div className="px-5 py-4">
             <div className="font-mono text-[11px] uppercase tracking-wider text-[#636A75]">
               Total Users
@@ -99,8 +99,8 @@ export default function DashboardPage() {
         </div>
       ) : null}
 
-      <div className="overflow-hidden rounded-lg border border-white/[0.07] bg-[#0C0E12]">
-        <div className="border-b border-white/[0.07] px-5 py-3">
+      <div className="surface-panel overflow-hidden">
+        <div className="border-b border-white/[0.08] px-5 py-3">
           <h2 className="text-sm font-semibold text-[#F4F6F8]">
             Riwayat Audit Log Terbaru ({history.length})
           </h2>

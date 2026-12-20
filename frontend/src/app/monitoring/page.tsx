@@ -137,8 +137,8 @@ export default function MonitoringPage() {
         </span>
       </div>
 
-      {/* 3-Col Hairline KPI Strip */}
-      <div className="grid divide-y divide-white/[0.07] overflow-hidden rounded-lg border border-white/[0.07] bg-[#0C0E12] sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+      {/* 3-Col Hairline Glass KPI Strip */}
+      <div className="surface-panel grid divide-y divide-white/[0.08] overflow-hidden sm:grid-cols-3 sm:divide-x sm:divide-y-0">
         <div className="px-5 py-4">
           <div className="font-mono text-[11px] uppercase tracking-wider text-[#636A75]">
             Klien Online (Tab/Koneksi)
@@ -223,9 +223,9 @@ export default function MonitoringPage() {
           </div>
         </div>
 
-        {/* Terminal-Style Event Log */}
-        <div className="overflow-hidden rounded-lg border border-white/[0.08] bg-[#07080A] lg:col-span-7">
-          <div className="flex items-center justify-between border-b border-white/[0.07] bg-[#0C0E12] px-4 py-2.5">
+        {/* Terminal-Style Glass Event Log */}
+        <div className="surface-panel overflow-hidden lg:col-span-7">
+          <div className="flex items-center justify-between border-b border-white/[0.08] bg-white/[0.03] px-4 py-2.5">
             <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-[#9A9FA8]">
               Event Stream ({events.length})
             </span>
