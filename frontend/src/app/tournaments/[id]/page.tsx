@@ -215,10 +215,7 @@ export default function TournamentDetailPage() {
       </div>
 
       {/* Header Card */}
-      <div
-        className="relative overflow-hidden rounded-lg border border-white/[0.08] bg-[#0C0E12] p-6"
-        style={{ boxShadow: "inset 0 1px 0 rgba(255,255,255,0.08)" }}
-      >
+      <div className="surface-panel relative overflow-hidden p-6">
         {detail.status === "ongoing" ? (
           <div
             aria-hidden="true"
@@ -454,7 +451,7 @@ export default function TournamentDetailPage() {
               Belum ada skor terverifikasi untuk klasemen.
             </div>
           ) : (
-            <div className="overflow-hidden rounded-lg border border-white/[0.07] bg-[#0C0E12]">
+            <div className="surface-panel overflow-hidden">
               <table className="w-full text-left text-sm tabular-nums">
                 <thead className="border-b border-white/[0.07] bg-white/[0.015] font-mono text-[11px] uppercase tracking-wider text-[#636A75]">
                   <tr>

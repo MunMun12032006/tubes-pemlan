@@ -189,7 +189,7 @@ export default function SocialFeedPage() {
             </form>
           ) : null}
 
-          <div className="divide-y divide-white/[0.06] overflow-hidden rounded-lg border border-white/[0.07] bg-[#0C0E12]">
+          <div className="surface-panel divide-y divide-white/[0.08] overflow-hidden">
             {posts.length === 0 ? (
               <div className="p-8 text-center text-sm text-[#636A75]">
                 Belum ada postingan pada filter ini.

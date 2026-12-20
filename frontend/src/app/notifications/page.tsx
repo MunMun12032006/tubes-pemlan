@@ -76,7 +76,7 @@ export default function NotificationsPage() {
         </div>
       ) : null}
 
-      <div className="divide-y divide-white/[0.06] overflow-hidden rounded-lg border border-white/[0.07] bg-[#0C0E12]">
+      <div className="surface-panel divide-y divide-white/[0.08] overflow-hidden">
         {items.length === 0 ? (
           <div className="p-8 text-center text-sm text-[#636A75]">Belum ada notifikasi.</div>
         ) : (

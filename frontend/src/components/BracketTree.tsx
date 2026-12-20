@@ -116,8 +116,11 @@ export function BracketTree({
                     return (
                       <div key={m.id} className="relative">
                         <div
-                          className="overflow-hidden rounded-md border border-white/[0.08] bg-[#0C0E12] transition-colors duration-150 hover:border-white/[0.16]"
-                          style={{ boxShadow: "inset 0 1px 0 rgba(255,255,255,0.05)" }}
+                          className="overflow-hidden rounded-lg border border-white/[0.13] bg-white/[0.045] backdrop-blur-xl transition-colors duration-150 hover:border-white/[0.24]"
+                          style={{
+                            boxShadow:
+                              "inset 0 1px 0 rgba(255,255,255,0.18), 0 12px 28px -12px rgba(0,0,0,0.65)",
+                          }}
                         >
                           {/* Top Metadata */}
                           <div className="flex items-center justify-between border-b border-white/[0.06] bg-white/[0.015] px-3 py-1.5">
@@ -251,8 +254,11 @@ export function BracketTree({
               return (
                 <div
                   key={m.id}
-                  className="overflow-hidden rounded-md border border-white/[0.08] bg-[#0C0E12] transition-colors duration-150 hover:border-white/[0.16]"
-                  style={{ boxShadow: "inset 0 1px 0 rgba(255,255,255,0.05)" }}
+                  className="overflow-hidden rounded-lg border border-white/[0.13] bg-white/[0.045] backdrop-blur-xl transition-colors duration-150 hover:border-white/[0.24]"
+                  style={{
+                    boxShadow:
+                      "inset 0 1px 0 rgba(255,255,255,0.18), 0 12px 28px -12px rgba(0,0,0,0.65)",
+                  }}
                 >
                   <div className="flex items-center justify-between border-b border-white/[0.06] bg-white/[0.015] px-3 py-1.5">
                     <span className="font-mono text-[11px] tabular-nums text-[#636A75]">

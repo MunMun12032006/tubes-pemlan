@@ -72,7 +72,7 @@ export default async function HomePage() {
     <div className="space-y-8">
       {/* Live Match Ticker Ribbon */}
       {liveTournaments.length > 0 ? (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-white/[0.07] bg-[#0C0E12]/90 px-4 py-2 font-mono text-[11px]">
+        <div className="surface-panel flex flex-wrap items-center justify-between gap-3 px-4 py-2 font-mono text-[11px]">
           <div className="flex items-center gap-2.5 text-[#F4F6F8]">
             <span className="relative flex h-2 w-2 shrink-0">
               <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#FF4655] opacity-75" />
@@ -106,25 +106,28 @@ export default async function HomePage() {
 
       {/* 2-Column Split-Stage Cinematic Hero */}
       <section
-        className="relative overflow-hidden rounded-xl border border-white/[0.08] bg-[#07080A] px-6 py-10 sm:px-10 sm:py-12"
-        style={{ boxShadow: "inset 0 1px 0 rgba(255,255,255,0.08)" }}
+        className="relative overflow-hidden rounded-2xl border border-white/[0.14] bg-[#07080A] px-6 py-10 sm:px-10 sm:py-12"
+        style={{
+          boxShadow:
+            "inset 0 1px 0 rgba(255,255,255,0.16), 0 24px 60px -20px rgba(0,0,0,0.75)",
+        }}
       >
-        {/* Bespoke Architectural Arena Visual */}
+        {/* Bespoke Architectural Arena Visual — refracted visibly through glass cards */}
         <img
           src="/images/arena-hero.jpg"
           alt=""
           aria-hidden="true"
           fetchPriority="high"
-          className="pointer-events-none absolute inset-0 h-full w-full object-cover object-center opacity-55"
+          className="pointer-events-none absolute inset-0 h-full w-full object-cover object-center opacity-70"
         />
         {/* Layered vignette masks to keep text razor-sharp */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#07080A] via-[#07080A]/80 to-[#07080A]/55"
+          className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#07080A]/90 via-[#07080A]/55 to-[#07080A]/30"
         />
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#07080A] via-transparent to-[#07080A]/45"
+          className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#07080A]/85 via-transparent to-[#07080A]/35"
         />
         {/* Razor-thin crimson horizon accent line */}
         <div
@@ -176,8 +179,8 @@ export default async function HomePage() {
             {featured ? (
               <SpotlightCard
                 reticles
-                spotlightColor="rgba(255, 70, 85, 0.14)"
-                className="bg-[#0B0D11]/90 p-5 backdrop-blur-md"
+                spotlightColor="rgba(255, 70, 85, 0.16)"
+                className="p-5"
               >
                 <div className="space-y-4">
                   <div className="flex items-start justify-between gap-3">
@@ -261,8 +264,8 @@ export default async function HomePage() {
         </div>
       </section>
 
-      {/* 4-Column Hairline Telemetry Strip */}
-      <div className="grid grid-cols-2 divide-y divide-white/[0.07] overflow-hidden rounded-lg border border-white/[0.07] bg-[#0C0E12] sm:grid-cols-4 sm:divide-x sm:divide-y-0">
+      {/* 4-Column Hairline Glass Telemetry Strip */}
+      <div className="surface-panel grid grid-cols-2 divide-y divide-white/[0.08] overflow-hidden sm:grid-cols-4 sm:divide-x sm:divide-y-0">
         <div className="px-5 py-4">
           <div className="font-mono text-[11px] uppercase tracking-wider text-[#636A75]">
             Total Turnamen
@@ -385,7 +388,7 @@ export default async function HomePage() {
                 Klasemen muncul setelah ada match yang diverifikasi.
               </div>
             ) : (
-              <div className="overflow-hidden rounded-lg border border-white/[0.07] bg-[#0C0E12]">
+              <div className="surface-panel overflow-hidden">
                 <table className="w-full text-left text-xs tabular-nums">
                   <thead className="border-b border-white/[0.07] bg-white/[0.015] font-mono text-[10px] uppercase tracking-wider text-[#636A75]">
                     <tr>

@@ -65,7 +65,7 @@ export function PublicTournamentBoard({
               Belum ada turnamen tersedia.
             </div>
           ) : (
-            <div className="overflow-hidden rounded-lg border border-white/[0.07] bg-[#0C0E12]">
+            <div className="surface-panel overflow-hidden">
               <table className="w-full text-left text-sm">
                 <thead className="border-b border-white/[0.07] bg-white/[0.015] font-mono text-[11px] uppercase tracking-wider text-[#636A75]">
                   <tr>
@@ -115,7 +115,7 @@ export function PublicTournamentBoard({
               Belum ada data klasemen pada turnamen unggulan.
             </div>
           ) : (
-            <div className="overflow-hidden rounded-lg border border-white/[0.07] bg-[#0C0E12]">
+            <div className="surface-panel overflow-hidden">
               <table className="w-full text-left text-sm tabular-nums">
                 <thead className="border-b border-white/[0.07] bg-white/[0.015] font-mono text-[11px] uppercase tracking-wider text-[#636A75]">
                   <tr>
