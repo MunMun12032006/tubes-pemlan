@@ -12,9 +12,11 @@ from business_logic.notification_service import NotificationService
 from business_logic.reports import CsvExporter, IDataExporter, IReportGenerator, JsonExporter, TournamentSummaryReport
 from business_logic.tournament_service import TournamentService
 from business_logic.chat_service import ChatService
+from business_logic.social_service import SocialService
 from business_logic.team_service import TeamService
 from data_access.chat_repository import ChatRepository
 from data_access.notification_repository import NotificationRepository
+from data_access.social_repository import SocialRepository
 from data_access.team_repository import TeamRepository
 from realtime.publisher import IEventPublisher, RealtimeNotifier
 from data_access.audit_repository import AuditLogRepository
@@ -114,6 +116,24 @@ def get_chat_service(db: Session = Depends(get_db),
     return ChatService(TournamentRepository(db), ChatRepository(db), publisher=publisher)
 
 
+def get_optional_current_user(request: Request,
+                              credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+                              db: Session = Depends(get_db)) -> User | None:
+    if credentials is None:
+        return None
+    user_id = decode_access_token(credentials.credentials)
+    user = UserRepository(db).get_by_id(user_id)
+    if user is None:
+        return None
+    request.state.user_id = user.id
+    return user
+
+
 def get_team_service(db: Session = Depends(get_db),
                      notifier: INotifier = Depends(get_notifier)) -> TeamService:
     return TeamService(TeamRepository(db), UserRepository(db), TournamentRepository(db), notifier)
+
+
+def get_social_service(db: Session = Depends(get_db),
+                       notifier: INotifier = Depends(get_notifier)) -> SocialService:
+    return SocialService(SocialRepository(db), UserRepository(db), TournamentRepository(db), notifier)

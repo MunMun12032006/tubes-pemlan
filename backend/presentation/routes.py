@@ -8,22 +8,26 @@ from business_logic.dashboard_service import DashboardService
 from business_logic.game_service import GameService
 from business_logic.notification_service import NotificationService
 from business_logic.reports import IDataExporter, IReportGenerator
+from business_logic.social_service import SocialService
 from business_logic.team_service import TeamService
 from business_logic.tournament_service import TournamentService
 from models import User
 from presentation.dependencies import (
     get_audit_service, get_auth_service, get_current_user, get_dashboard_service,
-    get_exporters, get_game_service, get_notification_service, get_report_generator,
+    get_exporters, get_game_service, get_notification_service, get_optional_current_user,
+    get_report_generator, get_social_service,
     get_tournament_service, require_roles,
     get_evaluation_service, get_chat_service, get_publisher, get_team_service,
 )
 from schemas.api_schemas import (
     AuditLogOut, AuditSummaryOut, BattleRoyaleCorrectionRequest, BattleRoyaleRoundOut,
-    BattleRoyaleRoundRequest, ChatRoomCreate, ChatRoomOut, CheckInRequest, DashboardOut,
-    GameCreate, GameOut, LeaderboardRow, LoginRequest, MatchOut, NotificationOut,
-    NotificationReadAllOut, RegisterRequest,
+    BattleRoyaleRoundRequest, ChatRoomCreate, ChatRoomOut, CheckInRequest, CommentCreate,
+    CommentOut, DashboardOut, FollowOut, FollowUserOut,
+    GameCreate, GameOut, LeaderboardRow, LikeOut, LoginRequest, MatchOut, NotificationOut,
+    NotificationReadAllOut, PostCreate, PostDetailOut, PostOut, ProfileUpdate, RegisterRequest,
     RegistrationOut, ReportOut, ResultCreate, ResultOut, ScoreCorrectionRequest, StatusChange, TokenResponse,
-    TournamentCreate, TournamentDetailOut, TournamentOut, TournamentUpdate, UserHistoryOut, UserOut,
+    TournamentCreate, TournamentDetailOut, TournamentOut, TournamentUpdate, UserHistoryOut,
+    UserOut, UserProfileOut,
     RegistrationCreate, ChatCreate, ChatMessageOut, TeamCreate, TeamDetailOut,
     TeamHistoryOut, TeamMemberAdd, TeamMemberOut, TeamOut,
 )
@@ -487,6 +491,120 @@ def get_team_history(team_id: int, svc: TeamService = Depends(get_team_service))
 
 
 # ================= USERS =================
+@router.patch("/users/me/profile", response_model=UserProfileOut, tags=["Social"])
+def update_my_profile(body: ProfileUpdate,
+                      user: User = Depends(get_current_user),
+                      svc: SocialService = Depends(get_social_service)):
+    return svc.update_my_profile(user.id, body.model_dump(exclude_unset=True))
+
+
+@router.get("/users/{user_id}", response_model=UserProfileOut, tags=["Social"])
+def get_user_profile(user_id: int, svc: SocialService = Depends(get_social_service)):
+    return svc.get_profile(user_id)
+
+
+@router.post("/users/{user_id}/follow", response_model=FollowOut, status_code=201, tags=["Social"])
+def follow_user(user_id: int,
+                user: User = Depends(get_current_user),
+                svc: SocialService = Depends(get_social_service)):
+    return svc.follow(user.id, user_id)
+
+
+@router.delete("/users/{user_id}/follow", status_code=204, tags=["Social"])
+def unfollow_user(user_id: int,
+                  user: User = Depends(get_current_user),
+                  svc: SocialService = Depends(get_social_service)):
+    svc.unfollow(user.id, user_id)
+    return Response(status_code=204)
+
+
+@router.get("/users/{user_id}/followers", response_model=list[FollowUserOut], tags=["Social"])
+def list_followers(user_id: int,
+                   limit: int = Query(20, ge=1, le=100),
+                   offset: int = Query(0, ge=0),
+                   svc: SocialService = Depends(get_social_service)):
+    return svc.list_followers(user_id, limit=limit, offset=offset)
+
+
+@router.get("/users/{user_id}/following", response_model=list[FollowUserOut], tags=["Social"])
+def list_following(user_id: int,
+                   limit: int = Query(20, ge=1, le=100),
+                   offset: int = Query(0, ge=0),
+                   svc: SocialService = Depends(get_social_service)):
+    return svc.list_following(user_id, limit=limit, offset=offset)
+
+
 @router.get("/users/{user_id}/history", response_model=UserHistoryOut, tags=["Users"])
 def get_user_history(user_id: int, svc: TournamentService = Depends(get_tournament_service)):
     return svc.get_user_history(user_id)
+
+
+# ================= SOCIAL FEED =================
+@router.get("/posts", response_model=list[PostOut], tags=["Social"])
+def list_posts(game_id: int | None = Query(default=None, gt=0),
+               author_id: int | None = Query(default=None, gt=0),
+               limit: int = Query(20, ge=1, le=100),
+               offset: int = Query(0, ge=0),
+               viewer: User | None = Depends(get_optional_current_user),
+               svc: SocialService = Depends(get_social_service)):
+    return svc.list_posts(
+        game_id=game_id,
+        author_id=author_id,
+        limit=limit,
+        offset=offset,
+        viewer_id=viewer.id if viewer else None,
+    )
+
+
+@router.post("/posts", response_model=PostOut, status_code=201, tags=["Social"])
+def create_post(body: PostCreate, request: Request,
+                user: User = Depends(get_current_user),
+                svc: SocialService = Depends(get_social_service)):
+    post = svc.create_post(user.id, body.content, game_id=body.game_id, image_url=body.image_url)
+    _label(request, f"CREATE_POST post={post['id']}")
+    return post
+
+
+@router.get("/posts/{post_id}", response_model=PostDetailOut, tags=["Social"])
+def get_post_detail(post_id: int,
+                    viewer: User | None = Depends(get_optional_current_user),
+                    svc: SocialService = Depends(get_social_service)):
+    return svc.get_post_detail(post_id, viewer_id=viewer.id if viewer else None)
+
+
+@router.delete("/posts/{post_id}", status_code=204, tags=["Social"])
+def delete_post(post_id: int,
+                user: User = Depends(get_current_user),
+                svc: SocialService = Depends(get_social_service)):
+    svc.delete_post(post_id, user.id)
+    return Response(status_code=204)
+
+
+@router.post("/posts/{post_id}/comments", response_model=CommentOut, status_code=201, tags=["Social"])
+def add_comment(post_id: int, body: CommentCreate,
+                user: User = Depends(get_current_user),
+                svc: SocialService = Depends(get_social_service)):
+    return svc.add_comment(post_id, user.id, body.content)
+
+
+@router.delete("/posts/{post_id}/comments/{comment_id}", status_code=204, tags=["Social"])
+def delete_comment(post_id: int, comment_id: int,
+                   user: User = Depends(get_current_user),
+                   svc: SocialService = Depends(get_social_service)):
+    svc.delete_comment(post_id, comment_id, user.id)
+    return Response(status_code=204)
+
+
+@router.post("/posts/{post_id}/like", response_model=LikeOut, status_code=201, tags=["Social"])
+def like_post(post_id: int,
+              user: User = Depends(get_current_user),
+              svc: SocialService = Depends(get_social_service)):
+    return svc.like_post(post_id, user.id)
+
+
+@router.delete("/posts/{post_id}/like", status_code=204, tags=["Social"])
+def unlike_post(post_id: int,
+                user: User = Depends(get_current_user),
+                svc: SocialService = Depends(get_social_service)):
+    svc.unlike_post(post_id, user.id)
+    return Response(status_code=204)

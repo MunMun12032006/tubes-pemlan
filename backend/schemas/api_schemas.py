@@ -442,3 +442,95 @@ class NotificationOut(ORMModel):
 
 class NotificationReadAllOut(BaseModel):
     updated: int
+
+
+# ---------- social (profile, follow, feed) ----------
+class ProfileUpdate(BaseModel):
+    display_name: str | None = Field(default=None, max_length=60)
+    bio: str | None = Field(default=None, max_length=300)
+    avatar_url: str | None = Field(default=None, max_length=255)
+    favorite_game_id: int | None = Field(default=None, gt=0)
+
+    @field_validator("avatar_url")
+    @classmethod
+    def check_avatar_url(cls, v: str | None) -> str | None:
+        return validate_safe_url(v)
+
+
+class UserProfileOut(BaseModel):
+    user_id: int
+    username: str
+    role: str
+    display_name: str | None = None
+    bio: str | None = None
+    avatar_url: str | None = None
+    favorite_game_id: int | None = None
+    favorite_game_name: str | None = None
+    followers_count: int = 0
+    following_count: int = 0
+    posts_count: int = 0
+    tournaments_played: int = 0
+    wins: int = 0
+    created_at: datetime | None = None
+
+
+class FollowOut(BaseModel):
+    follower_id: int
+    following_id: int
+    created_at: datetime | None = None
+
+
+class FollowUserOut(BaseModel):
+    user_id: int
+    username: str
+    display_name: str | None = None
+    avatar_url: str | None = None
+    followed_at: datetime | None = None
+
+
+class PostCreate(BaseModel):
+    content: str = Field(min_length=1, max_length=1000)
+    game_id: int | None = Field(default=None, gt=0)
+    image_url: str | None = Field(default=None, max_length=255)
+
+    @field_validator("image_url")
+    @classmethod
+    def check_image_url(cls, v: str | None) -> str | None:
+        return validate_safe_url(v)
+
+
+class CommentCreate(BaseModel):
+    content: str = Field(min_length=1, max_length=500)
+
+
+class CommentOut(BaseModel):
+    id: int
+    post_id: int
+    author_id: int
+    author_username: str
+    content: str
+    created_at: datetime | None = None
+
+
+class PostOut(BaseModel):
+    id: int
+    author_id: int
+    author_username: str
+    game_id: int | None = None
+    game_name: str | None = None
+    content: str
+    image_url: str | None = None
+    likes_count: int = 0
+    comments_count: int = 0
+    liked_by_me: bool = False
+    created_at: datetime | None = None
+
+
+class PostDetailOut(PostOut):
+    comments: list[CommentOut]
+
+
+class LikeOut(BaseModel):
+    post_id: int
+    likes_count: int
+    liked: bool
