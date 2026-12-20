@@ -1,15 +1,20 @@
-const STATUS_STYLES: Record<string, string> = {
-  draft: "bg-slate-700/60 text-slate-200",
-  open: "bg-emerald-900/60 text-emerald-300",
-  check_in: "bg-amber-900/60 text-amber-300",
-  ongoing: "bg-blue-900/60 text-blue-300",
-  finished: "bg-purple-900/60 text-purple-300",
-  scheduled: "bg-slate-700/60 text-slate-200",
-  reported: "bg-amber-900/60 text-amber-300",
-  verified: "bg-emerald-900/60 text-emerald-300",
+const DOT_COLORS: Record<string, string> = {
+  draft: "bg-arena-outline",
+  open: "bg-arena-accent",
+  check_in: "bg-arena-gold",
+  ongoing: "bg-arena-primary",
+  finished: "bg-arena-muted",
+  scheduled: "bg-arena-outline",
+  reported: "bg-arena-gold",
+  verified: "bg-arena-accent",
 };
 
 export function StatusBadge({ status }: { status: string }) {
-  const cls = STATUS_STYLES[status] || "bg-slate-700/60 text-slate-200";
-  return <span className={`badge ${cls}`}>{status}</span>;
+  const dot = DOT_COLORS[status] || "bg-arena-outline";
+  return (
+    <span className="inline-flex items-center gap-1.5 font-mono text-xs font-medium uppercase tracking-wide text-arena-muted">
+      <span className={`h-1.5 w-1.5 rounded-full ${dot}`} aria-hidden="true" />
+      <span>{status}</span>
+    </span>
+  );
 }

@@ -38,7 +38,7 @@ export default async function SsrPublicPage() {
   return (
     <div className="space-y-4">
       {fetchError ? (
-        <div role="alert" className="card border-amber-500/40 bg-amber-950/40 text-amber-200">
+        <div role="alert" className="card border-arena-gold/50 bg-arena-card text-arena-gold">
           <div className="font-semibold">Backend SSR fallback</div>
           <p className="text-sm">{fetchError}</p>
         </div>

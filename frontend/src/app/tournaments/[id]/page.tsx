@@ -158,8 +158,8 @@ export default function TournamentDetailPage() {
       .catch(() => setError("Gagal mengekspor leaderboard."));
   }
 
-  if (loading) return <div className="card text-sm text-slate-400">Memuat detail turnamen...</div>;
-  if (!detail) return <div className="card text-sm text-rose-300">Turnamen tidak ditemukan.</div>;
+  if (loading) return <div className="card text-sm text-arena-outline">Memuat detail turnamen...</div>;
+  if (!detail) return <div className="card text-sm text-arena-error">Turnamen tidak ditemukan.</div>;
 
   return (
     <div className="space-y-6">
@@ -167,10 +167,10 @@ export default function TournamentDetailPage() {
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
             <div className="flex items-center gap-2">
-              <h1 className="text-2xl font-bold text-white">{detail.name}</h1>
+              <h1 className="text-2xl font-bold text-arena-text">{detail.name}</h1>
               <StatusBadge status={detail.status} />
             </div>
-            <p className="mt-1 text-sm text-slate-300">
+            <p className="mt-1 text-sm text-arena-muted">
               {detail.game.name} • {detail.format} • {detail.game.participant_type} (team_size:{" "}
               {detail.game.team_size}) • {detail.participants}/{detail.max_participants} peserta
             </p>
@@ -184,39 +184,39 @@ export default function TournamentDetailPage() {
             </button>
           </div>
         </div>
-        {detail.description ? <p className="text-sm text-slate-300">{detail.description}</p> : null}
+        {detail.description ? <p className="text-sm text-arena-muted">{detail.description}</p> : null}
         {detail.rules ? (
-          <div className="rounded-lg border border-arena-border bg-arena-bg p-3 text-xs text-slate-300">
-            <span className="font-semibold text-white">Aturan: </span>
+          <div className="rounded-lg border border-arena-border bg-arena-bg p-3 text-xs text-arena-muted">
+            <span className="font-semibold text-arena-text">Aturan: </span>
             {detail.rules}
           </div>
         ) : null}
       </div>
 
       {message ? (
-        <div className="rounded-lg border border-emerald-500/40 bg-emerald-950/40 p-3 text-sm text-emerald-200">
+        <div className="rounded-lg border border-arena-accent/60 bg-arena-card p-3 text-sm text-arena-accent">
           {message}
         </div>
       ) : null}
       {error ? (
-        <div role="alert" className="rounded-lg border border-rose-500/40 bg-rose-950/40 p-3 text-sm text-rose-200">
+        <div role="alert" className="rounded-lg border border-arena-error/50 bg-arena-errorBg/40 p-3 text-sm text-arena-error">
           {error}
         </div>
       ) : null}
       {aiResult ? (
-        <div className="card border-blue-500/40">
-          <h2 className="text-sm font-semibold text-blue-300">Hasil AI Evaluator</h2>
-          <pre className="mt-2 overflow-auto text-xs text-slate-200">{aiResult}</pre>
+        <div className="card border-arena-accent/60">
+          <h2 className="text-sm font-semibold text-arena-accent">Hasil AI Evaluator</h2>
+          <pre className="mt-2 overflow-auto text-xs text-arena-text">{aiResult}</pre>
         </div>
       ) : null}
 
       {user ? (
         <div className="grid gap-6 lg:grid-cols-2">
           <form onSubmit={handleRegister} className="card space-y-3">
-            <h2 className="text-lg font-semibold text-white">Pendaftaran &amp; Check-In</h2>
+            <h2 className="text-lg font-semibold text-arena-text">Pendaftaran &amp; Check-In</h2>
             {detail.game.participant_type === "team" ? (
               <div>
-                <label className="mb-1 block text-xs text-slate-300">Pilih Tim</label>
+                <label className="mb-1 block text-xs text-arena-muted">Pilih Tim</label>
                 <select
                   value={selectedTeamId}
                   onChange={(e) => setSelectedTeamId(e.target.value ? Number(e.target.value) : "")}
@@ -233,7 +233,7 @@ export default function TournamentDetailPage() {
               </div>
             ) : null}
             <div>
-              <label className="mb-1 block text-xs text-slate-300">In-Game ID (opsional)</label>
+              <label className="mb-1 block text-xs text-arena-muted">In-Game ID (opsional)</label>
               <input
                 type="text"
                 value={inGameId}
@@ -275,7 +275,7 @@ export default function TournamentDetailPage() {
                     "Pendaftaran dibatalkan."
                   )
                 }
-                className="btn-secondary text-rose-300"
+                className="btn-secondary text-arena-error"
               >
                 Batal Daftar
               </button>
@@ -284,7 +284,7 @@ export default function TournamentDetailPage() {
 
           {isOrganizerOrAdmin ? (
             <div className="card space-y-3">
-              <h2 className="text-lg font-semibold text-white">Kontrol Organizer / Admin</h2>
+              <h2 className="text-lg font-semibold text-arena-text">Kontrol Organizer / Admin</h2>
               <div className="flex flex-wrap gap-2">
                 {(["open", "check_in", "ongoing", "finished"] as const).map((st) => (
                   <button
@@ -321,7 +321,7 @@ export default function TournamentDetailPage() {
                   Start Turnamen
                 </button>
               </div>
-              <div className="text-xs text-slate-400">
+              <div className="text-xs text-arena-outline">
                 Total terdaftar: {registrations.length} (Check-in:{" "}
                 {registrations.filter((r) => r.checked_in).length})
               </div>
@@ -331,20 +331,20 @@ export default function TournamentDetailPage() {
       ) : null}
 
       <section className="card space-y-4">
-        <h2 className="text-lg font-semibold text-white">Bracket &amp; Jadwal Match ({matches.length})</h2>
+        <h2 className="text-lg font-semibold text-arena-text">Bracket &amp; Jadwal Match ({matches.length})</h2>
         {matches.length === 0 ? (
-          <p className="text-sm text-slate-400">Match belum dibuat. Turnamen harus dimulai terlebih dahulu.</p>
+          <p className="text-sm text-arena-outline">Match belum dibuat. Turnamen harus dimulai terlebih dahulu.</p>
         ) : (
           <div className="grid gap-3 md:grid-cols-2">
             {matches.map((m) => (
               <div key={m.id} className="rounded-lg border border-arena-border bg-arena-bg p-3.5 text-sm">
                 <div className="flex items-center justify-between">
-                  <span className="font-semibold text-white">
+                  <span className="font-semibold text-arena-text">
                     Round {m.round_number} • Match #{m.match_number}
                   </span>
                   <StatusBadge status={m.status} />
                 </div>
-                <div className="mt-2 text-xs text-slate-300">
+                <div className="mt-2 text-xs text-arena-muted">
                   {m.team1_id || m.team2_id
                     ? `Team #${m.team1_id ?? "-"} vs Team #${m.team2_id ?? "BYE"}`
                     : `Player #${m.player1_id ?? "-"} vs Player #${m.player2_id ?? "BYE"}`}
@@ -391,21 +391,21 @@ export default function TournamentDetailPage() {
         {reportMatchId ? (
           <form
             onSubmit={(e) => handleReportOrCorrect(e, Boolean(correctionReason.trim()))}
-            className="space-y-3 rounded-lg border border-blue-500/40 bg-arena-surface p-4"
+            className="space-y-3 rounded-lg border border-arena-accent/60 bg-arena-surface p-4"
           >
             <div className="flex items-center justify-between">
-              <h3 className="font-semibold text-white">Input Skor Match #{reportMatchId}</h3>
+              <h3 className="font-semibold text-arena-text">Input Skor Match #{reportMatchId}</h3>
               <button
                 type="button"
                 onClick={() => setReportMatchId(null)}
-                className="text-xs text-slate-400 hover:text-white"
+                className="text-xs text-arena-outline hover:text-arena-text"
               >
                 Tutup
               </button>
             </div>
             <div className="grid gap-3 sm:grid-cols-3">
               <div>
-                <label className="mb-1 block text-xs text-slate-300">Skor P1 / T1</label>
+                <label className="mb-1 block text-xs text-arena-muted">Skor P1 / T1</label>
                 <input
                   type="number"
                   min={0}
@@ -415,7 +415,7 @@ export default function TournamentDetailPage() {
                 />
               </div>
               <div>
-                <label className="mb-1 block text-xs text-slate-300">Skor P2 / T2</label>
+                <label className="mb-1 block text-xs text-arena-muted">Skor P2 / T2</label>
                 <input
                   type="number"
                   min={0}
@@ -425,7 +425,7 @@ export default function TournamentDetailPage() {
                 />
               </div>
               <div>
-                <label className="mb-1 block text-xs text-slate-300">Evidence URL (https://)</label>
+                <label className="mb-1 block text-xs text-arena-muted">Evidence URL (https://)</label>
                 <input
                   type="url"
                   value={evidenceUrl}
@@ -437,7 +437,7 @@ export default function TournamentDetailPage() {
             </div>
             {isOrganizerOrAdmin ? (
               <div>
-                <label className="mb-1 block text-xs text-slate-300">
+                <label className="mb-1 block text-xs text-arena-muted">
                   Alasan Koreksi (isi jika koreksi skor oleh organizer, min 5 karakter)
                 </label>
                 <input
@@ -457,13 +457,13 @@ export default function TournamentDetailPage() {
       </section>
 
       <section className="card space-y-3">
-        <h2 className="text-lg font-semibold text-white">Leaderboard</h2>
+        <h2 className="text-lg font-semibold text-arena-text">Leaderboard</h2>
         {leaderboard.length === 0 ? (
-          <p className="text-sm text-slate-400">Belum ada skor terverifikasi.</p>
+          <p className="text-sm text-arena-outline">Belum ada skor terverifikasi.</p>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
-              <thead className="border-b border-arena-border text-xs uppercase text-slate-400">
+              <thead className="border-b border-arena-border text-xs uppercase text-arena-outline">
                 <tr>
                   <th className="px-3 py-2">Rank</th>
                   <th className="px-3 py-2">Peserta</th>
@@ -475,13 +475,13 @@ export default function TournamentDetailPage() {
               <tbody className="divide-y divide-arena-border">
                 {leaderboard.map((row) => (
                   <tr key={row.participant_id}>
-                    <td className="px-3 py-2 font-semibold text-white">#{row.rank}</td>
-                    <td className="px-3 py-2 text-slate-200">{row.name}</td>
-                    <td className="px-3 py-2 text-slate-300">{row.played}</td>
-                    <td className="px-3 py-2 text-slate-300">
+                    <td className="px-3 py-2 font-semibold text-arena-text">#{row.rank}</td>
+                    <td className="px-3 py-2 text-arena-text">{row.name}</td>
+                    <td className="px-3 py-2 text-arena-muted">{row.played}</td>
+                    <td className="px-3 py-2 text-arena-muted">
                       {row.wins} / {row.draws} / {row.losses}
                     </td>
-                    <td className="px-3 py-2 font-bold text-blue-400">{row.points}</td>
+                    <td className="px-3 py-2 font-bold text-arena-accent">{row.points}</td>
                   </tr>
                 ))}
               </tbody>

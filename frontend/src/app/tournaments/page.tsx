@@ -87,8 +87,8 @@ export default function TournamentsPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-white">Daftar Turnamen</h1>
-          <p className="text-sm text-slate-400">
+          <h1 className="text-2xl font-bold text-arena-text">Daftar Turnamen</h1>
+          <p className="text-sm text-arena-outline">
             Pilih turnamen untuk mendaftar, check-in, melihat bracket, dan leaderboard.
           </p>
         </div>
@@ -121,17 +121,17 @@ export default function TournamentsPage() {
       </div>
 
       {error ? (
-        <div role="alert" className="rounded-lg border border-rose-500/40 bg-rose-950/40 p-3 text-sm text-rose-200">
+        <div role="alert" className="rounded-lg border border-arena-error/50 bg-arena-errorBg/40 p-3 text-sm text-arena-error">
           {error}
         </div>
       ) : null}
 
       {showCreate && canCreate ? (
         <form onSubmit={handleCreate} className="card space-y-4">
-          <h2 className="text-lg font-semibold text-white">Buat Turnamen Baru</h2>
+          <h2 className="text-lg font-semibold text-arena-text">Buat Turnamen Baru</h2>
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
-              <label className="mb-1 block text-xs text-slate-300">Nama Turnamen</label>
+              <label className="mb-1 block text-xs text-arena-muted">Nama Turnamen</label>
               <input
                 type="text"
                 required
@@ -142,7 +142,7 @@ export default function TournamentsPage() {
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs text-slate-300">Game</label>
+              <label className="mb-1 block text-xs text-arena-muted">Game</label>
               <select
                 value={gameId}
                 onChange={(e) => setGameId(Number(e.target.value))}
@@ -156,7 +156,7 @@ export default function TournamentsPage() {
               </select>
             </div>
             <div>
-              <label className="mb-1 block text-xs text-slate-300">Format</label>
+              <label className="mb-1 block text-xs text-arena-muted">Format</label>
               <select
                 value={format}
                 onChange={(e) => setFormat(e.target.value)}
@@ -168,7 +168,7 @@ export default function TournamentsPage() {
               </select>
             </div>
             <div>
-              <label className="mb-1 block text-xs text-slate-300">Maks Peserta</label>
+              <label className="mb-1 block text-xs text-arena-muted">Maks Peserta</label>
               <input
                 type="number"
                 min={2}
@@ -180,7 +180,7 @@ export default function TournamentsPage() {
             </div>
           </div>
           <div>
-            <label className="mb-1 block text-xs text-slate-300">Deskripsi</label>
+            <label className="mb-1 block text-xs text-arena-muted">Deskripsi</label>
             <input
               type="text"
               value={description}
@@ -189,7 +189,7 @@ export default function TournamentsPage() {
             />
           </div>
           <div>
-            <label className="mb-1 block text-xs text-slate-300">Aturan Turnamen</label>
+            <label className="mb-1 block text-xs text-arena-muted">Aturan Turnamen</label>
             <textarea
               rows={2}
               value={rules}
@@ -204,28 +204,28 @@ export default function TournamentsPage() {
       ) : null}
 
       {loading ? (
-        <div className="card text-sm text-slate-400">Memuat turnamen...</div>
+        <div className="card text-sm text-arena-outline">Memuat turnamen...</div>
       ) : filtered.length === 0 ? (
-        <div className="card text-sm text-slate-400">Tidak ada turnamen pada filter ini.</div>
+        <div className="card text-sm text-arena-outline">Tidak ada turnamen pada filter ini.</div>
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {filtered.map((t) => (
             <Link
               key={t.id}
               href={`/tournaments/${t.id}`}
-              className="card block transition hover:border-blue-500/60"
+              className="card block transition hover:border-arena-accent"
             >
               <div className="flex items-start justify-between gap-2">
-                <h2 className="font-semibold text-white">{t.name}</h2>
+                <h2 className="font-semibold text-arena-text">{t.name}</h2>
                 <StatusBadge status={t.status} />
               </div>
-              <div className="mt-1 text-xs text-blue-400">
+              <div className="mt-1 text-xs text-arena-accent">
                 {gameMap.get(t.game_id) || `Game #${t.game_id}`}
               </div>
-              <p className="mt-2 line-clamp-2 text-sm text-slate-400">
+              <p className="mt-2 line-clamp-2 text-sm text-arena-outline">
                 {t.description || "Turnamen esports kompetitif BattleHub."}
               </p>
-              <div className="mt-4 flex items-center justify-between text-xs text-slate-400">
+              <div className="mt-4 flex items-center justify-between text-xs text-arena-outline">
                 <span>{t.format}</span>
                 <span>Maks {t.max_participants} peserta</span>
               </div>

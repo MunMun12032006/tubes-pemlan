@@ -93,19 +93,19 @@ export default function TeamsPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-bold text-white">Tim &amp; Squad</h1>
-        <p className="text-sm text-slate-400">
+        <h1 className="text-2xl font-bold text-arena-text">Tim &amp; Squad</h1>
+        <p className="text-sm text-arena-outline">
           Kelola squad game tim, tambah anggota langsung via username, dan lihat riwayat tim.
         </p>
       </div>
 
       {message ? (
-        <div className="rounded-lg border border-emerald-500/40 bg-emerald-950/40 p-3 text-sm text-emerald-200">
+        <div className="rounded-lg border border-arena-accent/60 bg-arena-card p-3 text-sm text-arena-accent">
           {message}
         </div>
       ) : null}
       {error ? (
-        <div role="alert" className="rounded-lg border border-rose-500/40 bg-rose-950/40 p-3 text-sm text-rose-200">
+        <div role="alert" className="rounded-lg border border-arena-error/50 bg-arena-errorBg/40 p-3 text-sm text-arena-error">
           {error}
         </div>
       ) : null}
@@ -114,7 +114,7 @@ export default function TeamsPage() {
         <div className="space-y-4 lg:col-span-1">
           {user ? (
             <form onSubmit={handleCreateTeam} className="card space-y-3">
-              <h2 className="text-base font-semibold text-white">Buat Tim Baru</h2>
+              <h2 className="text-base font-semibold text-arena-text">Buat Tim Baru</h2>
               <input
                 type="text"
                 required
@@ -159,7 +159,7 @@ export default function TeamsPage() {
           ) : null}
 
           <div className="card space-y-2">
-            <h2 className="text-base font-semibold text-white">Daftar Tim ({teams.length})</h2>
+            <h2 className="text-base font-semibold text-arena-text">Daftar Tim ({teams.length})</h2>
             <div className="space-y-2">
               {teams.map((t) => (
                 <button
@@ -168,14 +168,14 @@ export default function TeamsPage() {
                   onClick={() => void selectTeam(t.id)}
                   className={`w-full rounded-lg border p-3 text-left transition ${
                     selectedTeam?.id === t.id
-                      ? "border-blue-500 bg-blue-950/30"
-                      : "border-arena-border bg-arena-bg hover:border-slate-500"
+                      ? "border-arena-accent bg-arena-high"
+                      : "border-arena-border bg-arena-bg hover:border-arena-outline"
                   }`}
                 >
-                  <div className="font-semibold text-white">
+                  <div className="font-semibold text-arena-text">
                     [{t.tag}] {t.name}
                   </div>
-                  <div className="text-xs text-slate-400">
+                  <div className="text-xs text-arena-outline">
                     Game #{t.game_id} • {t.member_count} anggota
                   </div>
                 </button>
@@ -189,10 +189,10 @@ export default function TeamsPage() {
             <div className="card space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <h2 className="text-xl font-bold text-white">
+                  <h2 className="text-xl font-bold text-arena-text">
                     [{selectedTeam.tag}] {selectedTeam.name}
                   </h2>
-                  <p className="text-sm text-slate-400">{selectedTeam.description || "Tanpa deskripsi."}</p>
+                  <p className="text-sm text-arena-outline">{selectedTeam.description || "Tanpa deskripsi."}</p>
                 </div>
                 {user && user.id !== selectedTeam.leader_id ? (
                   <button
@@ -202,7 +202,7 @@ export default function TeamsPage() {
                         .then(() => selectTeam(selectedTeam.id))
                         .catch((err) => setError(err.message))
                     }
-                    className="btn-secondary text-xs text-rose-300"
+                    className="btn-secondary text-xs text-arena-error"
                   >
                     Keluar Tim
                   </button>
@@ -210,7 +210,7 @@ export default function TeamsPage() {
               </div>
 
               <div>
-                <h3 className="mb-2 text-sm font-semibold text-white">
+                <h3 className="mb-2 text-sm font-semibold text-arena-text">
                   Anggota ({selectedTeam.members.length})
                 </h3>
                 <div className="space-y-2">
@@ -221,7 +221,7 @@ export default function TeamsPage() {
                     >
                       <span>
                         {m.username}{" "}
-                        <span className="ml-1 rounded bg-slate-800 px-1.5 py-0.5 text-xs text-slate-300">
+                        <span className="ml-1 rounded bg-arena-high px-1.5 py-0.5 text-xs text-arena-muted">
                           {m.role}
                         </span>
                       </span>
@@ -235,7 +235,7 @@ export default function TeamsPage() {
                               .then(() => selectTeam(selectedTeam.id))
                               .catch((err) => setError(err.message))
                           }
-                          className="text-xs text-rose-400 hover:underline"
+                          className="text-xs text-arena-error hover:underline"
                         >
                           Hapus
                         </button>
@@ -262,14 +262,14 @@ export default function TeamsPage() {
               ) : null}
 
               <div>
-                <h3 className="mb-2 text-sm font-semibold text-white">Riwayat Turnamen Tim</h3>
-                <pre className="max-h-48 overflow-auto rounded-lg bg-arena-bg p-3 text-xs text-slate-300">
+                <h3 className="mb-2 text-sm font-semibold text-arena-text">Riwayat Turnamen Tim</h3>
+                <pre className="max-h-48 overflow-auto rounded-lg bg-arena-bg p-3 text-xs text-arena-muted">
                   {JSON.stringify(teamHistory, null, 2)}
                 </pre>
               </div>
             </div>
           ) : (
-            <div className="card text-sm text-slate-400">
+            <div className="card text-sm text-arena-outline">
               Pilih tim di sebelah kiri untuk melihat roster dan riwayat turnamen.
             </div>
           )}

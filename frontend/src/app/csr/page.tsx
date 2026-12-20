@@ -53,8 +53,8 @@ export default function CsrPublicPage() {
     return (
       <div className="space-y-4">
         <div className="card animate-pulse">
-          <div className="h-6 w-64 rounded bg-slate-700" />
-          <div className="mt-3 h-4 w-96 rounded bg-slate-800" />
+          <div className="h-6 w-64 rounded bg-arena-high" />
+          <div className="mt-3 h-4 w-96 rounded bg-arena-high" />
         </div>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {[1, 2, 3].map((n) => (
@@ -67,7 +67,7 @@ export default function CsrPublicPage() {
 
   if (error) {
     return (
-      <div role="alert" className="card border-rose-500/40 bg-rose-950/40 text-rose-200">
+      <div role="alert" className="card border-arena-error/50 bg-arena-errorBg/40 text-arena-error">
         <h1 className="text-lg font-bold">Gagal Memuat Halaman CSR</h1>
         <p className="mt-1 text-sm">{error}</p>
       </div>

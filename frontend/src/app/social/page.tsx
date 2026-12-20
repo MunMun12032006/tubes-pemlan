@@ -99,8 +99,8 @@ export default function SocialFeedPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-white">Social Gaming Feed</h1>
-          <p className="text-sm text-slate-400">
+          <h1 className="text-2xl font-bold text-arena-text">Social Gaming Feed</h1>
+          <p className="text-sm text-arena-outline">
             Update komunitas gamer, highlight pertandingan, komentar, dan like.
           </p>
         </div>
@@ -120,14 +120,14 @@ export default function SocialFeedPage() {
       </div>
 
       {error ? (
-        <div role="alert" className="rounded-lg border border-rose-500/40 bg-rose-950/40 p-3 text-sm text-rose-200">
+        <div role="alert" className="rounded-lg border border-arena-error/50 bg-arena-errorBg/40 p-3 text-sm text-arena-error">
           {error}
         </div>
       ) : null}
 
       {user ? (
         <form onSubmit={handleCreatePost} className="card space-y-3">
-          <h2 className="text-base font-semibold text-white">Buat Postingan</h2>
+          <h2 className="text-base font-semibold text-arena-text">Buat Postingan</h2>
           <textarea
             required
             rows={2}
@@ -171,12 +171,12 @@ export default function SocialFeedPage() {
                 <div className="flex items-center gap-2 text-sm">
                   <Link
                     href={`/profile/${p.author_id}`}
-                    className="font-semibold text-blue-400 hover:underline"
+                    className="font-semibold text-arena-accent hover:underline"
                   >
                     @{p.author_username}
                   </Link>
                   {p.game_name ? (
-                    <span className="badge bg-slate-800 text-slate-300">{p.game_name}</span>
+                    <span className="badge bg-arena-high text-arena-muted">{p.game_name}</span>
                   ) : null}
                 </div>
                 {user?.id === p.author_id ? (
@@ -188,19 +188,19 @@ export default function SocialFeedPage() {
                         .then(() => loadFeed())
                         .catch((err) => setError(err.message))
                     }
-                    className="text-slate-400 hover:text-rose-400"
+                    className="text-arena-outline hover:text-arena-error"
                   >
                     <Trash2 className="h-4 w-4" />
                   </button>
                 ) : null}
               </div>
-              <p className="text-sm text-slate-100">{p.content}</p>
-              <div className="flex items-center gap-4 text-xs text-slate-400">
+              <p className="text-sm text-arena-text">{p.content}</p>
+              <div className="flex items-center gap-4 text-xs text-arena-outline">
                 <button
                   type="button"
                   onClick={() => void handleToggleLike(p)}
                   className={`inline-flex items-center gap-1 ${
-                    p.liked_by_me ? "text-rose-400" : "hover:text-white"
+                    p.liked_by_me ? "text-arena-error" : "hover:text-arena-text"
                   }`}
                 >
                   <Heart className="h-4 w-4" />
@@ -209,7 +209,7 @@ export default function SocialFeedPage() {
                 <button
                   type="button"
                   onClick={() => void openComments(p.id)}
-                  className="inline-flex items-center gap-1 hover:text-white"
+                  className="inline-flex items-center gap-1 hover:text-arena-text"
                 >
                   <MessageCircle className="h-4 w-4" />
                   {p.comments_count} Komentar
@@ -220,17 +220,17 @@ export default function SocialFeedPage() {
         </div>
 
         <div className="card space-y-3 lg:col-span-1">
-          <h2 className="text-base font-semibold text-white">Komentar</h2>
+          <h2 className="text-base font-semibold text-arena-text">Komentar</h2>
           {activePost ? (
             <>
-              <div className="text-xs text-slate-400">
+              <div className="text-xs text-arena-outline">
                 Post oleh @{activePost.author_username}
               </div>
               <div className="max-h-72 space-y-2 overflow-auto">
                 {activePost.comments.map((c) => (
                   <div key={c.id} className="rounded-lg border border-arena-border bg-arena-bg p-2.5 text-xs">
-                    <div className="font-semibold text-blue-300">@{c.author_username}</div>
-                    <p className="mt-1 text-slate-200">{c.content}</p>
+                    <div className="font-semibold text-arena-accent">@{c.author_username}</div>
+                    <p className="mt-1 text-arena-text">{c.content}</p>
                   </div>
                 ))}
               </div>
@@ -251,7 +251,7 @@ export default function SocialFeedPage() {
               ) : null}
             </>
           ) : (
-            <p className="text-sm text-slate-400">Klik tombol komentar pada postingan.</p>
+            <p className="text-sm text-arena-outline">Klik tombol komentar pada postingan.</p>
           )}
         </div>
       </div>
