@@ -159,8 +159,20 @@ export default function MonitoringPage() {
           <div className="font-mono text-[11px] uppercase tracking-wider text-[#636A75]">
             Sumber Server Push (5s)
           </div>
-          <div className="mt-2 font-mono text-base font-medium text-[#FBBF24]">
-            {serverPush?.source ? String(serverPush.source) : "Menunggu push..."}
+          <div
+            className={`mt-2 font-mono text-base font-medium ${
+              serverPush
+                ? serverPush.simulated
+                  ? "text-[#FBBF24]"
+                  : "text-[#34D399]"
+                : "text-[#636A75]"
+            }`}
+          >
+            {serverPush
+              ? serverPush.simulated
+                ? "Simulasi (Fallback)"
+                : "Live FastAPI"
+              : "Menunggu push..."}
           </div>
         </div>
       </div>

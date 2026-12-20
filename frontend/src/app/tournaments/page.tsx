@@ -5,8 +5,10 @@ import Link from "next/link";
 import { ArrowRight, Plus } from "lucide-react";
 import { apiFetch, ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
-import { formatTournamentFormat, getGameMonogram } from "@/lib/format";
+import { formatTournamentFormat } from "@/lib/format";
 import type { GameOut, TournamentOut } from "@/lib/types";
+import { GameBadge } from "@/components/GameBadge";
+import { SpotlightCard } from "@/components/SpotlightCard";
 import { StatusBadge } from "@/components/StatusBadge";
 
 const STATUS_FILTERS: Array<{ value: string; label: string }> = [
@@ -239,41 +241,40 @@ export default function TournamentsPage() {
           Tidak ada turnamen pada filter ini.
         </div>
       ) : (
-        <div className="divide-y divide-white/[0.06] overflow-hidden rounded-lg border border-white/[0.07] bg-[#0C0E12]">
+        <div className="space-y-2.5">
           {filtered.map((t) => {
             const gameName = gameMap.get(t.game_id) || `Game #${t.game_id}`;
             return (
-              <Link
-                key={t.id}
-                href={`/tournaments/${t.id}`}
-                className="group flex flex-wrap items-center justify-between gap-4 px-5 py-4 transition-colors duration-150 hover:bg-white/[0.025]"
-              >
-                <div className="flex min-w-0 items-center gap-4">
-                  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md border border-white/[0.08] bg-[#11141A] font-mono text-[11px] font-semibold tracking-wider text-[#9A9FA8] group-hover:border-white/[0.16] group-hover:text-[#F4F6F8]">
-                    {getGameMonogram(gameName)}
-                  </div>
-                  <div className="min-w-0">
-                    <div className="truncate text-sm font-semibold text-[#F4F6F8] group-hover:text-white">
-                      {t.name}
+              <SpotlightCard key={t.id}>
+                <Link
+                  href={`/tournaments/${t.id}`}
+                  className="group flex flex-wrap items-center justify-between gap-4 px-5 py-4"
+                >
+                  <div className="flex min-w-0 items-center gap-4">
+                    <GameBadge name={gameName} size="md" />
+                    <div className="min-w-0">
+                      <div className="truncate text-sm font-semibold text-[#F4F6F8] group-hover:text-white">
+                        {t.name}
+                      </div>
+                      <div className="mt-0.5 truncate text-xs text-[#636A75]">
+                        {gameName}
+                        {t.description ? ` · ${t.description}` : ""}
+                      </div>
                     </div>
-                    <div className="mt-0.5 truncate text-xs text-[#636A75]">
-                      {gameName}
-                      {t.description ? ` · ${t.description}` : ""}
-                    </div>
                   </div>
-                </div>
 
-                <div className="flex items-center gap-3 sm:gap-5">
-                  <span className="hidden rounded border border-white/[0.07] bg-white/[0.02] px-2 py-0.5 font-mono text-[11px] text-[#9A9FA8] sm:inline-block">
-                    {formatTournamentFormat(t.format)}
-                  </span>
-                  <StatusBadge status={t.status} />
-                  <span className="w-16 text-right font-mono text-xs tabular-nums text-[#636A75]">
-                    {t.max_participants} slot
-                  </span>
-                  <ArrowRight className="h-4 w-4 text-[#636A75] transition-transform group-hover:translate-x-0.5 group-hover:text-[#F4F6F8]" />
-                </div>
-              </Link>
+                  <div className="flex items-center gap-3 sm:gap-5">
+                    <span className="hidden rounded border border-white/[0.07] bg-white/[0.02] px-2 py-0.5 font-mono text-[11px] text-[#9A9FA8] sm:inline-block">
+                      {formatTournamentFormat(t.format)}
+                    </span>
+                    <StatusBadge status={t.status} />
+                    <span className="w-16 text-right font-mono text-xs tabular-nums text-[#636A75]">
+                      {t.max_participants} slot
+                    </span>
+                    <ArrowRight className="h-4 w-4 text-[#636A75] transition-transform group-hover:translate-x-0.5 group-hover:text-[#F4F6F8]" />
+                  </div>
+                </Link>
+              </SpotlightCard>
             );
           })}
         </div>

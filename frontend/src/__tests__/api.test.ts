@@ -53,4 +53,28 @@ describe("API client & JWT storage", () => {
       message: "Akses ditolak",
     } satisfies Partial<ApiError>);
   });
+
+  it("mem-parsing format error backend FastAPI { error: { message, fields } }", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 422,
+      headers: new Headers({ "content-type": "application/json" }),
+      json: async () => ({
+        error: {
+          type: "validation_error",
+          message: "Data yang dikirim tidak valid",
+          fields: [{ field: "email", message: "Field required" }],
+        },
+      }),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(
+      apiFetch("/api/auth/login", { method: "POST", token: null, body: JSON.stringify({}) })
+    ).rejects.toMatchObject({
+      name: "ApiError",
+      status: 422,
+      message: "Data yang dikirim tidak valid: email (Field required)",
+    } satisfies Partial<ApiError>);
+  });
 });
