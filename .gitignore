@@ -2,9 +2,11 @@
 __pycache__/
 *.pyc
 .env
+.env.local
 node_modules/
 dist/
 build/
 .next/
+next-env.d.ts
 logs/*.json
 logs/*.jsonl
