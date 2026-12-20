@@ -95,14 +95,14 @@ export default function MonitoringPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-white">Monitoring Real-Time WebSocket</h1>
-          <p className="text-sm text-slate-400">
+          <h1 className="text-2xl font-bold text-arena-text">Monitoring Real-Time WebSocket</h1>
+          <p className="text-sm text-arena-outline">
             Pantau koneksi Socket.IO, jumlah klien online, dan server_push setiap 5 detik.
           </p>
         </div>
         <span
           className={`badge px-3 py-1 text-sm ${
-            connected ? "bg-emerald-900/70 text-emerald-300" : "bg-rose-900/70 text-rose-300"
+            connected ? "bg-arena-primary/20 text-arena-accent" : "bg-arena-errorBg/60 text-arena-error"
           }`}
         >
           {connected ? "Terhubung" : "Terputus"}
@@ -111,18 +111,18 @@ export default function MonitoringPage() {
 
       <div className="grid gap-4 sm:grid-cols-3">
         <div className="card">
-          <div className="text-xs uppercase text-slate-400">Klien Online (Tab/Koneksi)</div>
-          <div className="mt-2 text-3xl font-bold text-white">{onlineCount}</div>
+          <div className="text-xs uppercase text-arena-outline">Klien Online (Tab/Koneksi)</div>
+          <div className="mt-2 text-3xl font-bold text-arena-text">{onlineCount}</div>
         </div>
         <div className="card">
-          <div className="text-xs uppercase text-slate-400">Unique Users</div>
-          <div className="mt-2 text-3xl font-bold text-blue-400">
+          <div className="text-xs uppercase text-arena-outline">Unique Users</div>
+          <div className="mt-2 text-3xl font-bold text-arena-accent">
             {uniqueUsers !== null ? uniqueUsers : "-"}
           </div>
         </div>
         <div className="card">
-          <div className="text-xs uppercase text-slate-400">Sumber Server Push (5s)</div>
-          <div className="mt-2 text-lg font-semibold text-emerald-400">
+          <div className="text-xs uppercase text-arena-outline">Sumber Server Push (5s)</div>
+          <div className="mt-2 text-lg font-semibold text-arena-accent">
             {serverPush?.source ? String(serverPush.source) : "Menunggu push..."}
           </div>
         </div>
@@ -130,8 +130,8 @@ export default function MonitoringPage() {
 
       <div className="grid gap-6 lg:grid-cols-2">
         <div className="card space-y-4">
-          <h2 className="text-lg font-semibold text-white">Data Server Push Terbaru</h2>
-          <pre className="max-h-56 overflow-auto rounded-lg bg-arena-bg p-3 text-xs text-slate-200">
+          <h2 className="text-lg font-semibold text-arena-text">Data Server Push Terbaru</h2>
+          <pre className="max-h-56 overflow-auto rounded-lg bg-arena-bg p-3 text-xs text-arena-text">
             {serverPush ? JSON.stringify(serverPush, null, 2) : "Belum ada payload server_push."}
           </pre>
 
@@ -163,18 +163,18 @@ export default function MonitoringPage() {
         </div>
 
         <div className="card space-y-3">
-          <h2 className="text-lg font-semibold text-white">Riwayat Event &amp; Pesan ({events.length})</h2>
+          <h2 className="text-lg font-semibold text-arena-text">Riwayat Event &amp; Pesan ({events.length})</h2>
           <div className="max-h-80 space-y-2 overflow-auto">
             {events.length === 0 ? (
-              <p className="text-sm text-slate-400">Belum ada event masuk.</p>
+              <p className="text-sm text-arena-outline">Belum ada event masuk.</p>
             ) : (
               events.map((ev) => (
                 <div key={ev.id} className="rounded-lg border border-arena-border bg-arena-bg p-2.5 text-xs">
-                  <div className="flex items-center justify-between text-slate-400">
-                    <span className="font-semibold text-blue-400">{ev.event}</span>
+                  <div className="flex items-center justify-between text-arena-outline">
+                    <span className="font-semibold text-arena-accent">{ev.event}</span>
                     <span>{ev.at}</span>
                   </div>
-                  <div className="mt-1 break-all text-slate-200">{ev.payload}</div>
+                  <div className="mt-1 break-all text-arena-text">{ev.payload}</div>
                 </div>
               ))
             )}

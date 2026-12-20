@@ -43,15 +43,15 @@ export default function NotificationsPage() {
   }
 
   if (!user) {
-    return <div className="card text-sm text-slate-300">Silakan masuk untuk melihat notifikasi.</div>;
+    return <div className="card text-sm text-arena-muted">Silakan masuk untuk melihat notifikasi.</div>;
   }
 
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-white">Notifikasi</h1>
-          <p className="text-sm text-slate-400">
+          <h1 className="text-2xl font-bold text-arena-text">Notifikasi</h1>
+          <p className="text-sm text-arena-outline">
             Notifikasi turnamen, tim, verifikasi match, dan interaksi sosial.
           </p>
         </div>
@@ -61,28 +61,28 @@ export default function NotificationsPage() {
       </div>
 
       {error ? (
-        <div role="alert" className="rounded-lg border border-rose-500/40 bg-rose-950/40 p-3 text-sm text-rose-200">
+        <div role="alert" className="rounded-lg border border-arena-error/50 bg-arena-errorBg/40 p-3 text-sm text-arena-error">
           {error}
         </div>
       ) : null}
 
       <div className="space-y-2">
         {items.length === 0 ? (
-          <div className="card text-sm text-slate-400">Belum ada notifikasi.</div>
+          <div className="card text-sm text-arena-outline">Belum ada notifikasi.</div>
         ) : (
           items.map((n) => (
             <div
               key={n.id}
               className={`card flex items-start justify-between gap-4 ${
-                n.is_read ? "opacity-70" : "border-blue-500/50"
+                n.is_read ? "opacity-70" : "border-arena-accent/50"
               }`}
             >
               <div>
                 <div className="flex items-center gap-2">
-                  <span className="font-semibold text-white">{n.title}</span>
-                  <span className="badge bg-slate-800 text-slate-300">{n.type}</span>
+                  <span className="font-semibold text-arena-text">{n.title}</span>
+                  <span className="badge bg-arena-high text-arena-muted">{n.type}</span>
                 </div>
-                <p className="mt-1 text-sm text-slate-300">{n.message}</p>
+                <p className="mt-1 text-sm text-arena-muted">{n.message}</p>
               </div>
               {!n.is_read ? (
                 <button
@@ -93,7 +93,7 @@ export default function NotificationsPage() {
                   Tandai Dibaca
                 </button>
               ) : (
-                <span className="text-xs text-slate-500">Dibaca</span>
+                <span className="text-xs text-arena-outline">Dibaca</span>
               )}
             </div>
           ))

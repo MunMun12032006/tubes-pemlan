@@ -2,62 +2,51 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import {
-  Activity,
-  Bell,
-  LayoutDashboard,
-  LogIn,
-  LogOut,
-  MessageSquare,
-  Swords,
-  Trophy,
-  User,
-  Users,
-} from "lucide-react";
+import { Bell, LogIn, LogOut, User } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 
-const PUBLIC_LINKS = [
-  { href: "/tournaments", label: "Turnamen", icon: Trophy },
-  { href: "/teams", label: "Tim", icon: Users },
-  { href: "/social", label: "Social", icon: Swords },
-  { href: "/chat", label: "Chat", icon: MessageSquare },
-  { href: "/monitoring", label: "WS Live", icon: Activity },
-  { href: "/ssr", label: "SSR", icon: null },
-  { href: "/csr", label: "CSR", icon: null },
+const NAV_LINKS = [
+  { href: "/tournaments", label: "Turnamen" },
+  { href: "/teams", label: "Tim" },
+  { href: "/social", label: "Social" },
+  { href: "/chat", label: "Chat" },
+  { href: "/monitoring", label: "WS Live" },
+  { href: "/ssr", label: "SSR" },
+  { href: "/csr", label: "CSR" },
 ];
 
 export function Navbar() {
   const pathname = usePathname();
   const { user, logout } = useAuth();
-
   const isOrganizerOrAdmin = user?.role === "organizer" || user?.role === "admin";
 
   return (
-    <header className="sticky top-0 z-40 border-b border-arena-border bg-arena-surface/95 backdrop-blur">
-      <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6 lg:px-8">
+    <header className="sticky top-0 z-40 border-b border-arena-border bg-arena-dim">
+      <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-4 px-4 py-2.5 sm:px-8">
         <div className="flex items-center gap-6">
-          <Link href="/" className="flex items-center gap-2 text-lg font-bold tracking-tight text-white">
-            <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-blue-600 text-sm font-black">
+          <Link
+            href="/"
+            className="flex items-center gap-2.5 font-display text-lg font-bold tracking-tight text-arena-text"
+          >
+            <span className="inline-flex h-7 w-7 items-center justify-center rounded-sm bg-arena-primary font-mono text-xs font-semibold text-arena-onPrimary">
               BH
             </span>
             <span>BattleHub</span>
           </Link>
 
           <nav aria-label="Navigasi utama" className="flex flex-wrap items-center gap-1">
-            {PUBLIC_LINKS.map((item) => {
+            {NAV_LINKS.map((item) => {
               const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
-              const Icon = item.icon;
               return (
                 <Link
                   key={item.href}
                   href={item.href}
-                  className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition ${
+                  className={`rounded-sm px-3 py-1.5 text-sm font-medium transition-colors duration-100 ${
                     active
-                      ? "bg-blue-600/20 text-blue-400"
-                      : "text-slate-300 hover:bg-slate-800 hover:text-white"
+                      ? "bg-arena-high text-arena-accent"
+                      : "text-arena-muted hover:bg-arena-surface hover:text-arena-text"
                   }`}
                 >
-                  {Icon ? <Icon className="h-4 w-4" aria-hidden="true" /> : null}
                   {item.label}
                 </Link>
               );
@@ -65,13 +54,12 @@ export function Navbar() {
             {isOrganizerOrAdmin ? (
               <Link
                 href="/dashboard"
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition ${
+                className={`rounded-sm px-3 py-1.5 text-sm font-medium transition-colors duration-100 ${
                   pathname.startsWith("/dashboard")
-                    ? "bg-blue-600/20 text-blue-400"
-                    : "text-slate-300 hover:bg-slate-800 hover:text-white"
+                    ? "bg-arena-high text-arena-accent"
+                    : "text-arena-muted hover:bg-arena-surface hover:text-arena-text"
                 }`}
               >
-                <LayoutDashboard className="h-4 w-4" aria-hidden="true" />
                 Dashboard
               </Link>
             ) : null}
@@ -94,11 +82,9 @@ export function Navbar() {
                 className="btn-secondary px-3 py-1.5"
                 title="Profil Saya"
               >
-                <User className="h-4 w-4" />
+                <User className="h-4 w-4 text-arena-accent" />
                 <span>{user.username}</span>
-                <span className="rounded bg-blue-900/60 px-1.5 py-0.5 text-xs text-blue-300">
-                  {user.role}
-                </span>
+                <span className="font-mono text-xs text-arena-outline">{user.role}</span>
               </Link>
               <button type="button" onClick={logout} className="btn-secondary px-3 py-1.5">
                 <LogOut className="h-4 w-4" />
@@ -106,7 +92,7 @@ export function Navbar() {
               </button>
             </>
           ) : (
-            <Link href="/auth/login" className="btn-primary px-3 py-1.5">
+            <Link href="/auth/login" className="btn-primary px-3.5 py-1.5">
               <LogIn className="h-4 w-4" />
               Masuk
             </Link>

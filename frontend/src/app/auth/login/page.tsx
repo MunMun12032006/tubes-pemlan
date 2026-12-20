@@ -32,21 +32,21 @@ export default function LoginPage() {
     <div className="mx-auto max-w-md py-8">
       <div className="card space-y-5">
         <div>
-          <h1 className="text-2xl font-bold text-white">Masuk ke BattleHub</h1>
-          <p className="mt-1 text-sm text-slate-400">
+          <h1 className="text-2xl font-bold text-arena-text">Masuk ke BattleHub</h1>
+          <p className="mt-1 text-sm text-arena-outline">
             Gunakan akun player, organizer, atau admin (JWT disimpan di localStorage).
           </p>
         </div>
 
         {error ? (
-          <div role="alert" className="rounded-lg border border-rose-500/40 bg-rose-950/50 p-3 text-sm text-rose-200">
+          <div role="alert" className="rounded-lg border border-arena-error/50 bg-arena-errorBg/40 p-3 text-sm text-arena-error">
             {error}
           </div>
         ) : null}
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label htmlFor="username" className="mb-1 block text-sm font-medium text-slate-200">
+            <label htmlFor="username" className="mb-1 block text-sm font-medium text-arena-text">
               Username
             </label>
             <input
@@ -60,7 +60,7 @@ export default function LoginPage() {
             />
           </div>
           <div>
-            <label htmlFor="password" className="mb-1 block text-sm font-medium text-slate-200">
+            <label htmlFor="password" className="mb-1 block text-sm font-medium text-arena-text">
               Password
             </label>
             <input
@@ -78,14 +78,14 @@ export default function LoginPage() {
           </button>
         </form>
 
-        <div className="rounded-lg border border-arena-border bg-arena-surface p-3 text-xs text-slate-300">
-          <div className="font-semibold text-white">Akun Demo Seed:</div>
+        <div className="rounded-lg border border-arena-border bg-arena-surface p-3 text-xs text-arena-muted">
+          <div className="font-semibold text-arena-text">Akun Demo Seed:</div>
           <div>admin / organizer1 / player1..player10 (password: BattleHub123!)</div>
         </div>
 
-        <p className="text-center text-sm text-slate-400">
+        <p className="text-center text-sm text-arena-outline">
           Belum punya akun?{" "}
-          <Link href="/auth/register" className="font-medium text-blue-400 hover:underline">
+          <Link href="/auth/register" className="font-medium text-arena-accent hover:underline">
             Daftar sekarang
           </Link>
         </p>

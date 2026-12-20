@@ -90,7 +90,7 @@ export default function ChatPage() {
 
   if (!user) {
     return (
-      <div className="card text-sm text-slate-300">
+      <div className="card text-sm text-arena-muted">
         Silakan masuk terlebih dahulu untuk mengakses ruang obrolan match, turnamen, dan tim.
       </div>
     );
@@ -99,23 +99,23 @@ export default function ChatPage() {
   return (
     <div className="space-y-4">
       <div>
-        <h1 className="text-2xl font-bold text-white">Chat Multi-Room</h1>
-        <p className="text-sm text-slate-400">
+        <h1 className="text-2xl font-bold text-arena-text">Chat Multi-Room</h1>
+        <p className="text-sm text-arena-outline">
           Terhubung ke Socket.IO (match, tournament, team). Rate limit 5 pesan / 10 detik.
         </p>
       </div>
 
       {error ? (
-        <div role="alert" className="rounded-lg border border-rose-500/40 bg-rose-950/40 p-3 text-sm text-rose-200">
+        <div role="alert" className="rounded-lg border border-arena-error/50 bg-arena-errorBg/40 p-3 text-sm text-arena-error">
           {error}
         </div>
       ) : null}
 
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="card space-y-2 lg:col-span-1">
-          <h2 className="text-base font-semibold text-white">Ruang Tersedia ({rooms.length})</h2>
+          <h2 className="text-base font-semibold text-arena-text">Ruang Tersedia ({rooms.length})</h2>
           {rooms.length === 0 ? (
-            <p className="text-sm text-slate-400">Belum ada room yang bisa diakses.</p>
+            <p className="text-sm text-arena-outline">Belum ada room yang bisa diakses.</p>
           ) : (
             rooms.map((r) => (
               <button
@@ -124,14 +124,14 @@ export default function ChatPage() {
                 onClick={() => setActiveRoom(r)}
                 className={`w-full rounded-lg border p-3 text-left text-sm transition ${
                   activeRoom?.id === r.id
-                    ? "border-blue-500 bg-blue-950/30"
-                    : "border-arena-border bg-arena-bg hover:border-slate-500"
+                    ? "border-arena-accent bg-arena-high"
+                    : "border-arena-border bg-arena-bg hover:border-arena-outline"
                 }`}
               >
-                <div className="font-semibold text-white">{r.label}</div>
-                <div className="mt-1 flex items-center justify-between text-xs text-slate-400">
+                <div className="font-semibold text-arena-text">{r.label}</div>
+                <div className="mt-1 flex items-center justify-between text-xs text-arena-outline">
                   <span>{r.room_type}</span>
-                  {r.is_read_only ? <span className="text-amber-400">Read-Only</span> : null}
+                  {r.is_read_only ? <span className="text-arena-gold">Read-Only</span> : null}
                 </div>
               </button>
             ))
@@ -143,11 +143,11 @@ export default function ChatPage() {
             <>
               <div className="flex items-center justify-between border-b border-arena-border pb-3">
                 <div>
-                  <h2 className="font-semibold text-white">{activeRoom.label}</h2>
-                  <span className="text-xs text-slate-400">Tipe: {activeRoom.room_type}</span>
+                  <h2 className="font-semibold text-arena-text">{activeRoom.label}</h2>
+                  <span className="text-xs text-arena-outline">Tipe: {activeRoom.room_type}</span>
                 </div>
                 {activeRoom.is_read_only ? (
-                  <span className="badge bg-amber-900/60 text-amber-300">
+                  <span className="badge bg-arena-gold/15 text-arena-gold">
                     Match Verified — Read Only
                   </span>
                 ) : null}
@@ -155,22 +155,22 @@ export default function ChatPage() {
 
               <div className="max-h-96 space-y-2 overflow-auto pr-1">
                 {messages.length === 0 ? (
-                  <p className="text-sm text-slate-400">Belum ada pesan di ruang ini.</p>
+                  <p className="text-sm text-arena-outline">Belum ada pesan di ruang ini.</p>
                 ) : (
                   messages.map((m) => (
                     <div
                       key={m.id}
                       className={`rounded-lg border p-2.5 text-sm ${
                         m.sender_id === user.id
-                          ? "border-blue-500/40 bg-blue-950/30"
+                          ? "border-arena-accent/60 bg-arena-high"
                           : "border-arena-border bg-arena-bg"
                       }`}
                     >
-                      <div className="flex items-center justify-between text-xs text-slate-400">
-                        <span className="font-semibold text-slate-200">{m.sender_username}</span>
+                      <div className="flex items-center justify-between text-xs text-arena-outline">
+                        <span className="font-semibold text-arena-text">{m.sender_username}</span>
                         <span>{m.created_at ? new Date(m.created_at).toLocaleTimeString("id-ID") : ""}</span>
                       </div>
-                      <p className="mt-1 text-slate-100">{m.content}</p>
+                      <p className="mt-1 text-arena-text">{m.content}</p>
                     </div>
                   ))
                 )}
@@ -199,7 +199,7 @@ export default function ChatPage() {
               </form>
             </>
           ) : (
-            <p className="text-sm text-slate-400">Pilih room di sebelah kiri.</p>
+            <p className="text-sm text-arena-outline">Pilih room di sebelah kiri.</p>
           )}
         </div>
       </div>

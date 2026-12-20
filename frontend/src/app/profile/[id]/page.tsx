@@ -77,7 +77,7 @@ export default function UserProfilePage() {
 
   if (!profile) {
     return (
-      <div className="card text-sm text-slate-400">
+      <div className="card text-sm text-arena-outline">
         {error || "Memuat profil pengguna..."}
       </div>
     );
@@ -87,14 +87,14 @@ export default function UserProfilePage() {
     <div className="space-y-6">
       <div className="card flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-white">
+          <h1 className="text-2xl font-bold text-arena-text">
             {profile.display_name || profile.username}
           </h1>
-          <div className="mt-1 text-sm text-slate-400">
+          <div className="mt-1 text-sm text-arena-outline">
             @{profile.username} • {profile.role}
           </div>
-          {profile.bio ? <p className="mt-2 text-sm text-slate-200">{profile.bio}</p> : null}
-          <div className="mt-3 flex flex-wrap gap-4 text-xs text-slate-300">
+          {profile.bio ? <p className="mt-2 text-sm text-arena-text">{profile.bio}</p> : null}
+          <div className="mt-3 flex flex-wrap gap-4 text-xs text-arena-muted">
             <span>Followers: {profile.followers_count}</span>
             <span>Following: {profile.following_count}</span>
             <span>Posts: {profile.posts_count}</span>
@@ -116,19 +116,19 @@ export default function UserProfilePage() {
       </div>
 
       {message ? (
-        <div className="rounded-lg border border-emerald-500/40 bg-emerald-950/40 p-3 text-sm text-emerald-200">
+        <div className="rounded-lg border border-arena-accent/60 bg-arena-card p-3 text-sm text-arena-accent">
           {message}
         </div>
       ) : null}
       {error ? (
-        <div role="alert" className="rounded-lg border border-rose-500/40 bg-rose-950/40 p-3 text-sm text-rose-200">
+        <div role="alert" className="rounded-lg border border-arena-error/50 bg-arena-errorBg/40 p-3 text-sm text-arena-error">
           {error}
         </div>
       ) : null}
 
       {isMe ? (
         <form onSubmit={handleUpdateProfile} className="card space-y-3">
-          <h2 className="text-lg font-semibold text-white">Edit Profil Saya</h2>
+          <h2 className="text-lg font-semibold text-arena-text">Edit Profil Saya</h2>
           <div className="grid gap-3 sm:grid-cols-2">
             <input
               type="text"
@@ -159,8 +159,8 @@ export default function UserProfilePage() {
       ) : null}
 
       <div className="card space-y-2">
-        <h2 className="text-lg font-semibold text-white">Riwayat Turnamen &amp; Pertandingan</h2>
-        <pre className="max-h-64 overflow-auto rounded-lg bg-arena-bg p-3 text-xs text-slate-300">
+        <h2 className="text-lg font-semibold text-arena-text">Riwayat Turnamen &amp; Pertandingan</h2>
+        <pre className="max-h-64 overflow-auto rounded-lg bg-arena-bg p-3 text-xs text-arena-muted">
           {JSON.stringify(history, null, 2)}
         </pre>
       </div>
