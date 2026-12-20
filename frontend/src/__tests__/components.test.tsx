@@ -1,9 +1,10 @@
 import { describe, it, expect, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { BracketTree } from "@/components/BracketTree";
+import { GameBadge } from "@/components/GameBadge";
 import { PublicTournamentBoard } from "@/components/PublicTournamentBoard";
 import { StatusBadge } from "@/components/StatusBadge";
-import { formatTournamentFormat, getGameMonogram } from "@/lib/format";
+import { formatTournamentFormat, getGameMonogram, getGameTheme } from "@/lib/format";
 
 vi.mock("next/link", () => ({
   default: ({
@@ -37,6 +38,13 @@ describe("Komponen & Formatter Obsidian Precision", () => {
     expect(getGameMonogram("Mobile Legends: Bang Bang")).toBe("MLBB");
     expect(getGameMonogram("EA FC 26")).toBe("FC26");
     expect(getGameMonogram("Tekken 8")).toBe("T8");
+    expect(getGameTheme("Valorant").accentHex).toBe("#FF4655");
+    expect(getGameTheme("PUBG Mobile").category).toBe("br");
+  });
+
+  it("merender GameBadge dengan monogram dan warna tema game", () => {
+    render(<GameBadge name="Mobile Legends: Bang Bang" size="md" />);
+    expect(screen.getByText("MLBB")).toBeInTheDocument();
   });
 
   it("merender BracketTree single elimination dengan kolom ronde dan node match", () => {

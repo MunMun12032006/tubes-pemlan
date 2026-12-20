@@ -31,13 +31,11 @@ export default function ChatPage() {
     try {
       const list = await apiFetch<ChatRoomOut[]>("/api/chat/rooms");
       setRooms(list);
-      if (list.length > 0 && !activeRoom) {
-        setActiveRoom(list[0]);
-      }
+      setActiveRoom((prev) => prev ?? list[0] ?? null);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Gagal memuat daftar chat room.");
     }
-  }, [user, activeRoom]);
+  }, [user]);
 
   useEffect(() => {
     void loadRooms();

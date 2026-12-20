@@ -6,7 +6,7 @@ import { useParams } from "next/navigation";
 import { ArrowLeft, Download } from "lucide-react";
 import { apiFetch, ApiError, getPublicApiUrl, getStoredToken } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
-import { formatTournamentFormat, getGameMonogram } from "@/lib/format";
+import { formatTournamentFormat } from "@/lib/format";
 import type {
   LeaderboardRow,
   MatchOut,
@@ -15,6 +15,7 @@ import type {
   TournamentDetailOut,
 } from "@/lib/types";
 import { BracketTree } from "@/components/BracketTree";
+import { GameBadge } from "@/components/GameBadge";
 import { StatusBadge } from "@/components/StatusBadge";
 
 type TabId = "bracket" | "standings" | "register" | "rules";
@@ -227,9 +228,7 @@ export default function TournamentDetailPage() {
 
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="flex items-start gap-4">
-            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-md border border-white/[0.12] bg-[#11141A] font-mono text-xs font-semibold text-[#F4F6F8]">
-              {getGameMonogram(detail.game.name)}
-            </div>
+            <GameBadge name={detail.game.name} size="lg" />
             <div className="space-y-1.5">
               <div className="flex flex-wrap items-center gap-2.5">
                 <h1 className="text-2xl font-semibold tracking-tight text-[#F4F6F8]">
@@ -471,7 +470,13 @@ export default function TournamentDetailPage() {
                     <tr key={row.participant_id} className="hover:bg-white/[0.025]">
                       <td
                         className={`px-4 py-3 font-mono font-semibold ${
-                          row.rank === 1 ? "text-[#FBBF24]" : "text-[#636A75]"
+                          row.rank === 1
+                            ? "border-l-2 border-l-[#FBBF24] text-[#FBBF24]"
+                            : row.rank === 2
+                              ? "border-l-2 border-l-[#CBD5E1] text-[#E2E8F0]"
+                              : row.rank === 3
+                                ? "border-l-2 border-l-[#D97706] text-[#F59E0B]"
+                                : "text-[#636A75]"
                         }`}
                       >
                         #{row.rank}
@@ -559,10 +564,12 @@ export default function TournamentDetailPage() {
                   type="button"
                   onClick={() =>
                     void runAction(
-                      () =>
-                        apiFetch(`/api/tournaments/${tournamentId}/register`, {
+                      () => {
+                        const qs = selectedTeamId ? `?team_id=${selectedTeamId}` : "";
+                        return apiFetch(`/api/tournaments/${tournamentId}/register${qs}`, {
                           method: "DELETE",
-                        }),
+                        });
+                      },
                       "Pendaftaran dibatalkan."
                     )
                   }

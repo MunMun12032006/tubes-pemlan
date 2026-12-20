@@ -54,6 +54,31 @@ export class ApiError extends Error {
 function extractErrorMessage(data: unknown, status: number): string {
   if (data && typeof data === "object") {
     const obj = data as Record<string, unknown>;
+
+    // Backend handlers.py format: { error: { type, message, fields?: [{ field, message }] } }
+    if (obj.error && typeof obj.error === "object") {
+      const errObj = obj.error as Record<string, unknown>;
+      const baseMsg = typeof errObj.message === "string" ? errObj.message : "";
+      if (Array.isArray(errObj.fields) && errObj.fields.length > 0) {
+        const formatted = errObj.fields
+          .map((f) => {
+            if (f && typeof f === "object") {
+              const item = f as Record<string, unknown>;
+              const field = typeof item.field === "string" ? item.field : "field";
+              const msg = typeof item.message === "string" ? item.message : "tidak valid";
+              return `${field} (${msg})`;
+            }
+            return "";
+          })
+          .filter(Boolean)
+          .join(", ");
+        if (formatted) {
+          return baseMsg ? `${baseMsg}: ${formatted}` : formatted;
+        }
+      }
+      if (baseMsg) return baseMsg;
+    }
+
     if (typeof obj.detail === "string") return obj.detail;
     if (Array.isArray(obj.detail) && obj.detail.length > 0) {
       const first = obj.detail[0] as Record<string, unknown>;

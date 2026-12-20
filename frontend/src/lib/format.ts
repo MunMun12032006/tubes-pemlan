@@ -67,6 +67,79 @@ export function getGameMonogram(name?: string | null): string {
     .toUpperCase();
 }
 
+export interface GameTheme {
+  monogram: string;
+  accentHex: string;
+  borderClass: string;
+  textClass: string;
+  bgTintClass: string;
+  category: "moba" | "fps" | "br" | "fighter" | "sports" | "default";
+}
+
+export function getGameTheme(name?: string | null): GameTheme {
+  const monogram = getGameMonogram(name);
+  const lower = (name || "").toLowerCase();
+
+  if (lower.includes("mobile legends") || lower.includes("mlbb") || lower.includes("dota")) {
+    return {
+      monogram,
+      accentHex: "#A855F7",
+      borderClass: "border-[#A855F7]/30",
+      textClass: "text-[#D8B4FE]",
+      bgTintClass: "bg-[#A855F7]/[0.08]",
+      category: "moba",
+    };
+  }
+  if (lower.includes("valorant") || lower.includes("counter") || lower.includes("cs2")) {
+    return {
+      monogram,
+      accentHex: "#FF4655",
+      borderClass: "border-[#FF4655]/35",
+      textClass: "text-[#FF858F]",
+      bgTintClass: "bg-[#FF4655]/[0.09]",
+      category: "fps",
+    };
+  }
+  if (lower.includes("pubg") || lower.includes("free fire")) {
+    return {
+      monogram,
+      accentHex: "#F59E0B",
+      borderClass: "border-[#F59E0B]/30",
+      textClass: "text-[#FCD34D]",
+      bgTintClass: "bg-[#F59E0B]/[0.08]",
+      category: "br",
+    };
+  }
+  if (lower.includes("tekken") || lower.includes("street fighter")) {
+    return {
+      monogram,
+      accentHex: "#06B6D4",
+      borderClass: "border-[#06B6D4]/30",
+      textClass: "text-[#67E8F9]",
+      bgTintClass: "bg-[#06B6D4]/[0.08]",
+      category: "fighter",
+    };
+  }
+  if (lower.includes("ea sports") || lower.includes("ea fc") || lower.includes("fifa")) {
+    return {
+      monogram,
+      accentHex: "#10B981",
+      borderClass: "border-[#10B981]/30",
+      textClass: "text-[#6EE7B7]",
+      bgTintClass: "bg-[#10B981]/[0.08]",
+      category: "sports",
+    };
+  }
+  return {
+    monogram,
+    accentHex: "#9A9FA8",
+    borderClass: "border-white/[0.12]",
+    textClass: "text-[#D4D8DF]",
+    bgTintClass: "bg-white/[0.04]",
+    category: "default",
+  };
+}
+
 export function formatShortDate(iso?: string | null): string {
   if (!iso) return "-";
   const date = new Date(iso);

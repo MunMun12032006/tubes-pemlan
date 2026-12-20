@@ -195,12 +195,30 @@ export function BracketTree({
                           ) : null}
                         </div>
 
-                        {/* Horizontal connector hairline to next round */}
+                        {/* Orthogonal SVG connector path to next round */}
                         {!isLast ? (
-                          <div
+                          <svg
                             aria-hidden="true"
-                            className="pointer-events-none absolute -right-8 top-1/2 h-px w-8 bg-white/[0.12]"
-                          />
+                            viewBox="0 0 32 24"
+                            className="pointer-events-none absolute -right-8 top-1/2 h-6 w-8 -translate-y-1/2 overflow-visible"
+                            fill="none"
+                          >
+                            <path
+                              d="M0 12 H16 M16 12 H32"
+                              stroke={
+                                info.hasWinner
+                                  ? "rgba(52, 211, 153, 0.55)"
+                                  : "rgba(255, 255, 255, 0.14)"
+                              }
+                              strokeWidth="1.5"
+                            />
+                            <circle
+                              cx="16"
+                              cy="12"
+                              r="2"
+                              fill={info.hasWinner ? "#34D399" : "rgba(255,255,255,0.22)"}
+                            />
+                          </svg>
                         ) : null}
                       </div>
                     );
