@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { ArrowRight, ShieldCheck, Trophy, User } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { ApiError } from "@/lib/api";
+import { BattleHubLogo } from "@/components/BattleHubLogo";
 
 const DEMO_ACCOUNTS = [
   { label: "Player 1", role: "player", email: "player1@battlehub.id", icon: User },
@@ -55,8 +56,9 @@ export default function LoginPage() {
         {/* Left Atmospheric Panel */}
         <div className="relative hidden flex-col justify-between overflow-hidden border-r border-white/[0.07] bg-[#07080A] p-8 md:col-span-5 md:flex">
           <div aria-hidden="true" className="bg-grid-fade pointer-events-none absolute inset-0" />
-          <div className="relative z-10 space-y-3">
-            <div className="inline-flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.14em] text-[#9A9FA8]">
+          <div className="relative z-10 space-y-4">
+            <BattleHubLogo size="md" />
+            <div className="inline-flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.14em] text-[#CBD2DC]">
               <span className="h-1.5 w-1.5 rounded-full bg-[#FF4655]" />
               BattleHub Access
             </div>

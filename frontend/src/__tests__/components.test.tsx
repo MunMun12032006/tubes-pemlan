@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
+import { BattleHubLogo } from "@/components/BattleHubLogo";
 import { BracketTree } from "@/components/BracketTree";
 import { GameBadge } from "@/components/GameBadge";
 import { HeroArenaWorkspace } from "@/components/HeroArenaWorkspace";
@@ -43,9 +44,17 @@ describe("Komponen & Formatter Obsidian Precision", () => {
     expect(getGameTheme("PUBG Mobile").category).toBe("br");
   });
 
-  it("merender GameBadge dengan monogram dan warna tema game", () => {
-    render(<GameBadge name="Mobile Legends: Bang Bang" size="md" />);
-    expect(screen.getByText("MLBB")).toBeInTheDocument();
+  it("merender GameBadge dengan logo resmi game dan BattleHubLogo", () => {
+    render(
+      <>
+        <GameBadge name="Mobile Legends: Bang Bang" size="md" />
+        <BattleHubLogo size="md" />
+      </>
+    );
+    const mlbbImg = screen.getByAltText("Mobile Legends: Bang Bang");
+    expect(mlbbImg).toHaveAttribute("src", "/images/games/mlbb.webp");
+    const brandImg = screen.getByAltText("BattleHub Logo");
+    expect(brandImg).toHaveAttribute("src", "/images/battlehub-logo.png");
   });
 
   it("merender BracketTree single elimination dengan kolom ronde dan node match", () => {

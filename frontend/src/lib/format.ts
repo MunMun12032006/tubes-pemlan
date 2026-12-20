@@ -74,30 +74,56 @@ export interface GameTheme {
   textClass: string;
   bgTintClass: string;
   category: "moba" | "fps" | "br" | "fighter" | "sports" | "default";
+  logoSrc: string | null;
+  invertLogo?: boolean;
 }
 
 export function getGameTheme(name?: string | null): GameTheme {
   const monogram = getGameMonogram(name);
   const lower = (name || "").toLowerCase();
 
-  if (lower.includes("mobile legends") || lower.includes("mlbb") || lower.includes("dota")) {
+  if (lower.includes("mobile legends") || lower.includes("mlbb")) {
     return {
       monogram,
       accentHex: "#A855F7",
       borderClass: "border-[#A855F7]/30",
       textClass: "text-[#D8B4FE]",
-      bgTintClass: "bg-[#A855F7]/[0.08]",
+      bgTintClass: "bg-[#A855F7]/[0.1]",
       category: "moba",
+      logoSrc: "/images/games/mlbb.webp",
     };
   }
-  if (lower.includes("valorant") || lower.includes("counter") || lower.includes("cs2")) {
+  if (lower.includes("dota")) {
+    return {
+      monogram,
+      accentHex: "#EF4444",
+      borderClass: "border-[#EF4444]/30",
+      textClass: "text-[#FCA5A5]",
+      bgTintClass: "bg-[#EF4444]/[0.1]",
+      category: "moba",
+      logoSrc: "/images/games/dota2.svg",
+    };
+  }
+  if (lower.includes("valorant")) {
     return {
       monogram,
       accentHex: "#FF4655",
       borderClass: "border-[#FF4655]/35",
       textClass: "text-[#FF858F]",
-      bgTintClass: "bg-[#FF4655]/[0.09]",
+      bgTintClass: "bg-[#FF4655]/[0.1]",
       category: "fps",
+      logoSrc: "/images/games/valorant.svg",
+    };
+  }
+  if (lower.includes("counter") || lower.includes("cs2")) {
+    return {
+      monogram,
+      accentHex: "#F59E0B",
+      borderClass: "border-[#F59E0B]/30",
+      textClass: "text-[#FCD34D]",
+      bgTintClass: "bg-[#F59E0B]/[0.1]",
+      category: "fps",
+      logoSrc: "/images/games/cs2.svg",
     };
   }
   if (lower.includes("pubg") || lower.includes("free fire")) {
@@ -106,8 +132,10 @@ export function getGameTheme(name?: string | null): GameTheme {
       accentHex: "#F59E0B",
       borderClass: "border-[#F59E0B]/30",
       textClass: "text-[#FCD34D]",
-      bgTintClass: "bg-[#F59E0B]/[0.08]",
+      bgTintClass: "bg-[#F59E0B]/[0.1]",
       category: "br",
+      logoSrc: lower.includes("pubg") ? "/images/games/pubg.svg" : null,
+      invertLogo: true,
     };
   }
   if (lower.includes("tekken") || lower.includes("street fighter")) {
@@ -116,8 +144,10 @@ export function getGameTheme(name?: string | null): GameTheme {
       accentHex: "#06B6D4",
       borderClass: "border-[#06B6D4]/30",
       textClass: "text-[#67E8F9]",
-      bgTintClass: "bg-[#06B6D4]/[0.08]",
+      bgTintClass: "bg-[#06B6D4]/[0.1]",
       category: "fighter",
+      logoSrc: lower.includes("tekken") ? "/images/games/tekken8.svg" : null,
+      invertLogo: true,
     };
   }
   if (lower.includes("ea sports") || lower.includes("ea fc") || lower.includes("fifa")) {
@@ -126,17 +156,20 @@ export function getGameTheme(name?: string | null): GameTheme {
       accentHex: "#10B981",
       borderClass: "border-[#10B981]/30",
       textClass: "text-[#6EE7B7]",
-      bgTintClass: "bg-[#10B981]/[0.08]",
+      bgTintClass: "bg-[#10B981]/[0.1]",
       category: "sports",
+      logoSrc: "/images/games/eafc.svg",
+      invertLogo: false,
     };
   }
   return {
     monogram,
     accentHex: "#9A9FA8",
-    borderClass: "border-white/[0.12]",
+    borderClass: "border-white/[0.14]",
     textClass: "text-[#D4D8DF]",
-    bgTintClass: "bg-white/[0.04]",
+    bgTintClass: "bg-white/[0.05]",
     category: "default",
+    logoSrc: null,
   };
 }
 
