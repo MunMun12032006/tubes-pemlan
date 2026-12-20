@@ -37,3 +37,26 @@ jobs:
       - name: Run backend tests
         working-directory: backend
         run: pytest -v
+
+  websocket-server:
+    name: WebSocket Server (Vitest)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: websocket-server/package-lock.json
+
+      - name: Install dependencies
+        working-directory: websocket-server
+        run: npm ci
+
+      - name: Run Vitest tests
+        working-directory: websocket-server
+        run: npm test

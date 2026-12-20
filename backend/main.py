@@ -1,19 +1,23 @@
+import hmac
 import logging
 import os
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Header, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
 from ai_evaluator.factory import build_primary_evaluator
 from ai_evaluator.fallback_evaluator import LocalRuleFallbackEvaluator
 from audit_log.memory_tracker import MemoryLogTracker
 from business_logic.audit_service import AuditService
+from business_logic.dashboard_service import DashboardService
 from data_access.audit_repository import AuditLogRepository
+from data_access.stats_repository import StatsRepository
 from database import SessionLocal
 from presentation.handlers import register_exception_handlers
 from presentation.routes import router
-from retry_fallback.event_log import JsonFileLogger, default_log_path
+from retry_fallback.event_log import JsonFileLogger, default_log_path, utc_now_iso
 from retry_fallback.policy import RetryPolicy
 from realtime.factory import build_publisher
 
@@ -33,7 +37,8 @@ def _record_audit(app: FastAPI, ip: str, path: str, status_code: int,
 
 
 def create_app(session_factory=SessionLocal, evaluator=None, fallback_evaluator=None,
-               retry_policy=None, event_logger=None, publisher=None) -> FastAPI:
+               retry_policy=None, event_logger=None, publisher=None,
+               internal_api_key: str | None = None) -> FastAPI:
     app = FastAPI(title="BattleHub API", version="1.0.0")
     app.state.session_factory = session_factory
     app.state.tracker = MemoryLogTracker()              # struktur data di memori (Materi 1)
@@ -44,6 +49,11 @@ def create_app(session_factory=SessionLocal, evaluator=None, fallback_evaluator=
     app.state.retry_policy = retry_policy or RetryPolicy()
     app.state.event_logger = event_logger or JsonFileLogger(default_log_path())
     app.state.publisher = publisher or build_publisher(app.state.event_logger)
+    app.state.internal_api_key = (
+        os.getenv("INTERNAL_API_KEY", "").strip()
+        if internal_api_key is None
+        else internal_api_key.strip()
+    )
 
     origins = [o.strip() for o in os.getenv("CORS_ORIGINS", "http://localhost:3000").split(",")]
     app.add_middleware(CORSMiddleware, allow_origins=origins, allow_credentials=True,
@@ -78,6 +88,47 @@ def create_app(session_factory=SessionLocal, evaluator=None, fallback_evaluator=
     @app.get("/health")
     def health():
         return {"status": "ok"}
+
+    @app.get("/internal/live-stats")
+    def internal_live_stats(x_internal_key: str | None = Header(default=None, alias="X-Internal-Key")):
+        expected = app.state.internal_api_key
+        if not expected:
+            return JSONResponse(
+                status_code=503,
+                content={
+                    "error": {
+                        "type": "service_unavailable",
+                        "message": "Internal endpoint disabled",
+                    }
+                },
+            )
+        if not x_internal_key or not hmac.compare_digest(x_internal_key, expected):
+            return JSONResponse(
+                status_code=401,
+                content={
+                    "error": {
+                        "type": "authentication_error",
+                        "message": "Invalid internal API key",
+                    }
+                },
+            )
+        db = app.state.session_factory()
+        try:
+            summary = DashboardService(StatsRepository(db)).summary()
+        finally:
+            db.close()
+        t_status = summary["tournaments_by_status"]
+        m_status = summary["matches_by_status"]
+        return {
+            "timestamp": utc_now_iso(),
+            "users": summary["users"],
+            "tournaments": summary["tournaments"],
+            "active_tournaments": t_status.get("ongoing", 0),
+            "registrations": summary["registrations"],
+            "live_matches": m_status.get("pending", 0) + m_status.get("reported", 0),
+            "tournaments_by_status": t_status,
+            "matches_by_status": m_status,
+        }
 
     return app
 

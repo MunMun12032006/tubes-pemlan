@@ -4,8 +4,8 @@ const crypto = require("crypto");
 const express = require("express");
 const { Server } = require("socket.io");
 
-const ALLOWED_EVENTS = new Set(["notification", "tournament_update"]);
-const ROOM_PATTERN = /^(user|tournament|match):\d+$/;
+const ALLOWED_EVENTS = new Set(["notification", "tournament_update", "chat_message"]);
+const ROOM_PATTERN = /^(user|tournament|match|team):\d+$/;
 const MAX_PUBLIC_MESSAGE = 200;
 const HISTORY_LIMIT = 50;
 const RATE_LIMIT = 5;
@@ -33,17 +33,39 @@ function createRealtimeServer(options = {}) {
   const httpServer = http.createServer(app);
   const io = new Server(httpServer, { cors: { origin: origins } });
 
-  const state = { guestSeq: 0, pushSeq: 0, history: [], timer: null, startedAt: Date.now() };
+  const state = {
+    guestSeq: 0,
+    pushSeq: 0,
+    history: [],
+    timer: null,
+    pushInFlight: false,
+    startedAt: Date.now(),
+  };
   const now = () => new Date().toISOString();
   const onlineCount = () => io.of("/").sockets.size;
+  const uniqueUsersCount = () => {
+    const ids = new Set();
+    for (const socket of io.of("/").sockets.values()) {
+      if (socket.data && socket.data.user && socket.data.user.id != null) {
+        ids.add(socket.data.user.id);
+      }
+    }
+    return ids.size;
+  };
   const reply = (ack, body) => { if (typeof ack === "function") ack(body); };
   const validId = (value) => { const n = Number(value); return Number.isInteger(n) && n > 0 ? n : null; };
+  const isPublishedByApi = (res) => res && res.headers && typeof res.headers.get === "function"
+    && res.headers.get("x-realtime-published") === "1";
 
   // ---------- helper ke FastAPI ----------
   function callApi(pathname, token, init = {}) {
     return fetchImpl(`${apiBaseUrl}${pathname}`, {
       ...init,
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+        ...(init.headers || {}),
+      },
       signal: AbortSignal.timeout(5000),
     });
   }
@@ -58,11 +80,21 @@ function createRealtimeServer(options = {}) {
   }
 
   function broadcastOnline() {
-    io.emit("online_count", { count: onlineCount(), timestamp: now() });
+    io.emit("online_count", {
+      count: onlineCount(),
+      unique_users: uniqueUsersCount(),
+      timestamp: now(),
+    });
+  }
+
+  function targetRoomName(roomType, targetId) {
+    return `${roomType}:${targetId}`;
   }
 
   // ---------- HTTP ----------
-  app.get("/health", (_req, res) => res.json({ status: "ok", online: onlineCount() }));
+  app.get("/health", (_req, res) =>
+    res.json({ status: "ok", online: onlineCount(), unique_users: uniqueUsersCount() })
+  );
 
   // Hanya FastAPI yang boleh memanggil ini (dijaga X-Internal-Key)
   app.post("/internal/events", (req, res) => {
@@ -108,6 +140,7 @@ function createRealtimeServer(options = {}) {
       name: socket.data.name,
       authenticated: Boolean(user),
       online: onlineCount(),
+      unique_users: uniqueUsersCount(),
       messages: state.history,
       timestamp: now(),
     });
@@ -146,6 +179,84 @@ function createRealtimeServer(options = {}) {
       if (n) socket.leave(`tournament:${n}`);
     });
 
+    // helper join room multi-tipe terverifikasi FastAPI
+    async function joinVerifiedRoom(roomType, targetId, ack) {
+      const n = validId(targetId);
+      if (!socket.data.user || !n) {
+        return reply(ack, { ok: false, error: "Login diperlukan dan ID room harus valid" });
+      }
+      try {
+        const body = { room_type: roomType, [`${roomType}_id`]: n };
+        const roomRes = await callApi("/api/chat/rooms", socket.data.token, {
+          method: "POST",
+          body: JSON.stringify(body),
+        });
+        if (!roomRes.ok) {
+          return reply(ack, { ok: false, status: roomRes.status, error: await errorMessage(roomRes) });
+        }
+        const room = await roomRes.json();
+        const histRes = await callApi(`/api/chat/rooms/${room.id}/messages?limit=50`, socket.data.token);
+        if (!histRes.ok) {
+          return reply(ack, { ok: false, status: histRes.status, error: await errorMessage(histRes) });
+        }
+        const history = await histRes.json();
+        const wsRoom = targetRoomName(roomType, n);
+        socket.join(wsRoom);
+        return reply(ack, { ok: true, room, wsRoom, history });
+      } catch {
+        return reply(ack, { ok: false, error: "Layanan API tidak tersedia" });
+      }
+    }
+
+    // room tim (butuh login & keanggotaan diverifikasi FastAPI)
+    socket.on("join_team", (id, ack) => joinVerifiedRoom("team", id, ack));
+    socket.on("leave_team", (id) => {
+      const n = validId(id);
+      if (n) socket.leave(`team:${n}`);
+    });
+
+    // room chat multi-tipe: match, tournament, team
+    socket.on("join_chat_room", (params, ack) => {
+      const roomType = params && params.roomType;
+      const targetId = params && params.targetId;
+      if (!["match", "tournament", "team"].includes(roomType)) {
+        return reply(ack, { ok: false, error: "Tipe room tidak valid" });
+      }
+      return joinVerifiedRoom(roomType, targetId, ack);
+    });
+    socket.on("leave_chat_room", (wsRoom, ack) => {
+      if (typeof wsRoom === "string" && ROOM_PATTERN.test(wsRoom)) {
+        socket.leave(wsRoom);
+        return reply(ack, { ok: true });
+      }
+      return reply(ack, { ok: false, error: "Room tidak valid" });
+    });
+
+    socket.on("room_chat_send", async (data, ack) => {
+      const roomId = validId(data && data.roomId);
+      const wsRoom = data && data.wsRoom;
+      if (!socket.data.user || !roomId || typeof wsRoom !== "string" || !ROOM_PATTERN.test(wsRoom)) {
+        return reply(ack, { ok: false, error: "Masuk ke chat room terlebih dahulu" });
+      }
+      if (!socket.rooms.has(wsRoom)) {
+        return reply(ack, { ok: false, error: "Kamu belum bergabung ke room ini" });
+      }
+      try {
+        const res = await callApi(`/api/chat/rooms/${roomId}/messages`, socket.data.token, {
+          method: "POST",
+          body: JSON.stringify({ content: data.content }),
+        });
+        if (!res.ok) return reply(ack, { ok: false, status: res.status, error: await errorMessage(res) });
+        const saved = await res.json();
+        if (!isPublishedByApi(res)) {
+          io.to(wsRoom).emit("chat_message", saved);
+        }
+        return reply(ack, { ok: true, message: saved });
+      } catch {
+        return reply(ack, { ok: false, error: "Layanan API tidak tersedia" });
+      }
+    });
+
     // chat match room: hak akses diputuskan FastAPI
     socket.on("join_match", async (id, ack) => {
       const n = validId(id);
@@ -177,31 +288,84 @@ function createRealtimeServer(options = {}) {
           body: JSON.stringify({ content: data.content }),
         });
         if (!res.ok) return reply(ack, { ok: false, status: res.status, error: await errorMessage(res) });
-        io.to(`match:${n}`).emit("chat_message", await res.json());
+        const saved = await res.json();
+        if (!isPublishedByApi(res)) {
+          io.to(`match:${n}`).emit("chat_message", saved);
+        }
         return reply(ack, { ok: true });
       } catch {
         return reply(ack, { ok: false, error: "Layanan API tidak tersedia" });
       }
     });
 
-    socket.on("disconnect", () => broadcastOnline());
+    socket.on("disconnect", () => {
+      socket.data.recent = [];
+      broadcastOnline();
+    });
   });
 
   // ---------- server push berkala (setInterval) ----------
   const rand = (min, max) => Math.floor(Math.random() * (max - min + 1)) + min;
-  function pushTick() {
-    state.pushSeq += 1;
-    io.emit("server_push", {
-      timestamp: now(),
-      sequence: state.pushSeq,
-      simulated: true,
-      data: {
-        online: onlineCount(),
-        live_matches: rand(2, 9),
-        registrations_today: rand(10, 60),
-        uptime_seconds: Math.round((Date.now() - state.startedAt) / 1000),
-      },
-    });
+
+  async function pushTick() {
+    if (state.pushInFlight) return null;
+    state.pushInFlight = true;
+    try {
+      state.pushSeq += 1;
+      const uptime_seconds = Math.round((Date.now() - state.startedAt) / 1000);
+      const online = onlineCount();
+      const unique_users = uniqueUsersCount();
+
+      let payload = null;
+      if (internalKey) {
+        try {
+          const res = await fetchImpl(`${apiBaseUrl}/internal/live-stats`, {
+            headers: { "X-Internal-Key": internalKey },
+            signal: AbortSignal.timeout(3000),
+          });
+          if (res.ok) {
+            const stats = await res.json();
+            payload = {
+              timestamp: stats.timestamp || now(),
+              sequence: state.pushSeq,
+              simulated: false,
+              data: {
+                online,
+                unique_users,
+                users: stats.users ?? 0,
+                tournaments: stats.tournaments ?? 0,
+                active_tournaments: stats.active_tournaments ?? 0,
+                live_matches: stats.live_matches ?? 0,
+                registrations: stats.registrations ?? 0,
+                uptime_seconds,
+              },
+            };
+          }
+        } catch {
+          // Fallback ke data simulasi bila API internal tidak tersedia
+        }
+      }
+
+      if (!payload) {
+        payload = {
+          timestamp: now(),
+          sequence: state.pushSeq,
+          simulated: true,
+          data: {
+            online,
+            unique_users,
+            live_matches: rand(2, 9),
+            registrations_today: rand(10, 60),
+            uptime_seconds,
+          },
+        };
+      }
+
+      io.emit("server_push", payload);
+      return payload;
+    } finally {
+      state.pushInFlight = false;
+    }
   }
 
   function start(port = 4000) {
@@ -212,11 +376,14 @@ function createRealtimeServer(options = {}) {
   }
 
   function stop() {
-    clearInterval(state.timer);
+    if (state.timer) {
+      clearInterval(state.timer);
+      state.timer = null;
+    }
     return new Promise((resolve) => io.close(() => resolve()));
   }
 
   return { app, io, httpServer, start, stop, pushTick };
 }
 
-module.exports = { createRealtimeServer };
+module.exports = { createRealtimeServer, ALLOWED_EVENTS, ROOM_PATTERN, safeEqual };

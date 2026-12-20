@@ -31,7 +31,7 @@ from ai_evaluator.schemas import EvaluationResult
 from ai_evaluator.service import EvaluationService
 
 from business_logic.chat_service import ChatService
-from realtime.publisher import IEventPublisher
+from realtime.publisher import IEventPublisher, NullPublisher
 
 router = APIRouter(prefix="/api")
 
@@ -361,10 +361,13 @@ def get_chat(match_id: int, limit: int = Query(50, ge=1, le=200),
 
 
 @router.post("/matches/{match_id}/chat", response_model=ChatMessageOut, status_code=201, tags=["Chat"])
-def send_chat(match_id: int, body: ChatCreate, request: Request,
+def send_chat(match_id: int, body: ChatCreate, request: Request, response: Response,
               user: User = Depends(get_current_user),
-              svc: ChatService = Depends(get_chat_service)):
+              svc: ChatService = Depends(get_chat_service),
+              publisher: IEventPublisher = Depends(get_publisher)):
     message = svc.send_message(match_id, user.id, body.content)
+    if not isinstance(publisher, NullPublisher):
+        response.headers["X-Realtime-Published"] = "1"
     _label(request, f"SEND_CHAT match={match_id}")
     return message
 
@@ -397,10 +400,13 @@ def get_room_messages(room_id: int, limit: int = Query(50, ge=1, le=200),
 
 
 @router.post("/chat/rooms/{room_id}/messages", response_model=ChatMessageOut, status_code=201, tags=["Chat"])
-def send_room_message(room_id: int, body: ChatCreate, request: Request,
+def send_room_message(room_id: int, body: ChatCreate, request: Request, response: Response,
                       user: User = Depends(get_current_user),
-                      svc: ChatService = Depends(get_chat_service)):
+                      svc: ChatService = Depends(get_chat_service),
+                      publisher: IEventPublisher = Depends(get_publisher)):
     message = svc.send_room_message(room_id, user.id, body.content)
+    if not isinstance(publisher, NullPublisher):
+        response.headers["X-Realtime-Published"] = "1"
     _label(request, f"SEND_CHAT room={room_id}")
     return message
 
