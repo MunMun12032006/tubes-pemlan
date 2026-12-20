@@ -8,7 +8,7 @@ from business_logic.dashboard_service import DashboardService
 from business_logic.exceptions import AuthenticationError, PermissionDeniedError
 from business_logic.game_service import GameService
 from business_logic.notifier import INotifier
-from business_logic.reports import IReportGenerator, TournamentSummaryReport
+from business_logic.reports import CsvExporter, IDataExporter, IReportGenerator, JsonExporter, TournamentSummaryReport
 from business_logic.tournament_service import TournamentService
 from business_logic.chat_service import ChatService
 from business_logic.team_service import TeamService
@@ -46,6 +46,10 @@ def get_notifier(publisher: IEventPublisher = Depends(get_publisher)) -> INotifi
 
 def get_report_generator() -> IReportGenerator:
     return TournamentSummaryReport()
+
+
+def get_exporters() -> dict[str, IDataExporter]:
+    return {"csv": CsvExporter(), "json": JsonExporter()}
 
 
 def get_tournament_service(db: Session = Depends(get_db),

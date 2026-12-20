@@ -7,14 +7,14 @@ from business_logic.scoring.strategies import (
 )
 
 SCORING_BUILDERS = {
-    "win_loss": lambda game: WinLossScoring(),
-    "round_score": lambda game: RoundScoring(game.default_best_of),
-    "battle_royale_points": lambda game: PlacementPointsScoring(game.points_config),
+    "win_loss": lambda game, allow_draw=False: WinLossScoring(allow_draw=allow_draw),
+    "round_score": lambda game, allow_draw=False: RoundScoring(game.default_best_of, allow_draw=allow_draw),
+    "battle_royale_points": lambda game, allow_draw=False: PlacementPointsScoring(game.points_config),
 }
 
 
-def get_scoring(scoring_type: str, game) -> IScoringStrategy:
+def get_scoring(scoring_type: str, game, allow_draw: bool = False) -> IScoringStrategy:
     builder = SCORING_BUILDERS.get(scoring_type)
     if builder is None:
         raise InvalidInputError(f"Tipe scoring '{scoring_type}' tidak dikenal")
-    return builder(game)
+    return builder(game, allow_draw=allow_draw)

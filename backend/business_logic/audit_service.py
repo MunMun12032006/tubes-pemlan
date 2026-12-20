@@ -10,10 +10,11 @@ class AuditService:
         self.repository = repository
 
     def record(self, ip: str, endpoint: str, status_code: int,
-               action: str | None = None, user_id: int | None = None) -> None:
+               action: str | None = None, user_id: int | None = None,
+               details: dict | None = None) -> None:
         entry = LogEntry(ip, endpoint, status_code)
         self.tracker.record_log(entry)
-        self.repository.save(entry, action=action, user_id=user_id)
+        self.repository.save(entry, action=action, user_id=user_id, details=details)
 
     def summary(self) -> dict:
         return {

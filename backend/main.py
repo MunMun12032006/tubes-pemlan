@@ -21,11 +21,11 @@ logger = logging.getLogger("battlehub")
 
 
 def _record_audit(app: FastAPI, ip: str, path: str, status_code: int,
-                  action: str, user_id: int | None) -> None:
+                  action: str, user_id: int | None, details: dict | None = None) -> None:
     db = app.state.session_factory()
     try:
         AuditService(app.state.tracker, AuditLogRepository(db)).record(
-            ip, path, status_code, action=action, user_id=user_id)
+            ip, path, status_code, action=action, user_id=user_id, details=details)
     except Exception:
         logger.exception("Gagal mencatat audit log")   # audit gagal tidak boleh merusak request
     finally:
@@ -64,10 +64,12 @@ def create_app(session_factory=SessionLocal, evaluator=None, fallback_evaluator=
             response = await call_next(request)
         except Exception:
             await run_in_threadpool(_record_audit, app, ip, path, 500, action(),
-                                    getattr(request.state, "user_id", None))
+                                    getattr(request.state, "user_id", None),
+                                    getattr(request.state, "audit_details", None))
             raise
         await run_in_threadpool(_record_audit, app, ip, path, response.status_code, action(),
-                                getattr(request.state, "user_id", None))
+                                getattr(request.state, "user_id", None),
+                                getattr(request.state, "audit_details", None))
         return response
 
     register_exception_handlers(app)

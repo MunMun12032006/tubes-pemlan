@@ -4,6 +4,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 
+from schemas.validators import validate_safe_url
+
 
 class ORMModel(BaseModel):
     model_config = ConfigDict(from_attributes=True)
@@ -236,6 +238,27 @@ class ResultCreate(BaseModel):
     score_p2: int = Field(ge=0, le=999)
     evidence_url: str | None = Field(default=None, max_length=255)
 
+    @field_validator("evidence_url")
+    @classmethod
+    def check_evidence_url(cls, v: str | None) -> str | None:
+        return validate_safe_url(v)
+
+
+class CheckInRequest(BaseModel):
+    team_id: int | None = Field(default=None, gt=0)
+
+
+class ScoreCorrectionRequest(BaseModel):
+    score_p1: int = Field(ge=0, le=999)
+    score_p2: int = Field(ge=0, le=999)
+    reason: str = Field(min_length=5, max_length=300)
+    evidence_url: str | None = Field(default=None, max_length=255)
+
+    @field_validator("evidence_url")
+    @classmethod
+    def check_evidence_url(cls, v: str | None) -> str | None:
+        return validate_safe_url(v)
+
 
 class ResultOut(ORMModel):
     id: int
@@ -255,6 +278,11 @@ class BattleRoyaleEntry(BaseModel):
 
 class BattleRoyaleRoundRequest(BaseModel):
     entries: list[BattleRoyaleEntry] = Field(min_length=2)
+
+
+class BattleRoyaleCorrectionRequest(BaseModel):
+    entries: list[BattleRoyaleEntry] = Field(min_length=2)
+    reason: str = Field(min_length=5, max_length=300)
 
 
 class BattleRoyaleStanding(BaseModel):
@@ -280,7 +308,47 @@ class LeaderboardRow(BaseModel):
     team_name: str | None = None
     played: int
     wins: int
+    draws: int = 0
+    losses: int = 0
     points: int
+
+
+class UserHistoryTournament(BaseModel):
+    tournament_id: int
+    tournament_name: str
+    game_id: int
+    format: str
+    status: str
+    participation_type: str
+    team_id: int | None = None
+    team_name: str | None = None
+    checked_in: bool
+    registered_at: datetime | None = None
+
+
+class UserHistoryMatch(BaseModel):
+    match_id: int
+    tournament_id: int
+    tournament_name: str
+    round_number: int
+    match_number: int
+    status: str
+    participation_type: str
+    team_id: int | None = None
+    team_name: str | None = None
+    outcome: str
+    score_p1: int | None = None
+    score_p2: int | None = None
+    placement: int | None = None
+    kills: int | None = None
+    points: int | None = None
+
+
+class UserHistoryOut(BaseModel):
+    user_id: int
+    username: str
+    tournaments: list[UserHistoryTournament]
+    matches: list[UserHistoryMatch]
 
 
 class ReportOut(BaseModel):
@@ -302,6 +370,7 @@ class AuditLogOut(ORMModel):
     status_code: int
     action: str | None = None
     user_id: int | None = None
+    details: dict | None = None
     created_at: datetime | None = None
 
 

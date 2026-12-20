@@ -19,11 +19,13 @@ def registration_checks(data: dict) -> list[tuple[bool, str]]:
 
 def match_report_checks(data: dict) -> list[tuple[bool, str]]:
     s1, s2 = data.get("score_p1"), data.get("score_p2")
+    allow_draw = bool(data.get("allow_draw", False))
     evidence = (data.get("evidence_url") or "").strip()
-    scores_ok = all(isinstance(s, int) and s >= 0 for s in (s1, s2))
+    scores_ok = all(isinstance(s, int) and not isinstance(s, bool) and s >= 0 for s in (s1, s2))
+    decisive_or_allowed_draw = scores_ok if allow_draw else (scores_ok and s1 != s2)
     return [
         (scores_ok, "skor tidak valid"),
-        (scores_ok and s1 != s2, "skor seri, pemenang tidak dapat ditentukan"),
+        (decisive_or_allowed_draw, "skor seri, pemenang tidak dapat ditentukan"),
         (bool(evidence), "bukti pertandingan tidak dilampirkan"),
         (bool(_URL_PATTERN.match(evidence)), "bukti bukan URL http(s) yang valid"),
     ]
