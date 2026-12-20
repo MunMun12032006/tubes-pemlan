@@ -131,15 +131,88 @@ class TournamentDetailOut(TournamentOut):
 
 class RegistrationCreate(BaseModel):
     in_game_id: str | None = Field(default=None, max_length=50)
+    team_id: int | None = Field(default=None, gt=0)
 
 
 class RegistrationOut(ORMModel):
     id: int
     tournament_id: int
-    user_id: int
+    user_id: int | None = None
+    team_id: int | None = None
     token: str
     checked_in: bool
     in_game_id: str | None = None
+
+
+# ---------- teams ----------
+class TeamCreate(BaseModel):
+    name: str = Field(min_length=3, max_length=80)
+    tag: str = Field(min_length=2, max_length=10)
+    game_id: int = Field(gt=0)
+    description: str | None = Field(default=None, max_length=500)
+
+
+class TeamMemberAdd(BaseModel):
+    username: str = Field(min_length=1, max_length=50)
+
+
+class TeamMemberOut(BaseModel):
+    user_id: int
+    username: str
+    role: str
+    joined_at: datetime | None = None
+
+
+class TeamOut(BaseModel):
+    id: int
+    name: str
+    tag: str
+    game_id: int
+    leader_id: int
+    description: str | None = None
+    member_count: int = 0
+    created_at: datetime | None = None
+
+
+class TeamDetailOut(TeamOut):
+    members: list[TeamMemberOut]
+
+
+class TeamHistoryTournament(BaseModel):
+    tournament_id: int
+    tournament_name: str
+    game_id: int
+    format: str
+    status: str
+    checked_in: bool
+    registered_at: datetime | None = None
+
+
+class TeamHistoryMatch(BaseModel):
+    match_id: int
+    tournament_id: int
+    tournament_name: str
+    round_number: int
+    match_number: int
+    status: str
+    team1_id: int | None = None
+    team2_id: int | None = None
+    winner_team_id: int | None = None
+    outcome: str
+    score_p1: int | None = None
+    score_p2: int | None = None
+    placement: int | None = None
+    kills: int | None = None
+    points: int | None = None
+
+
+class TeamHistoryOut(BaseModel):
+    team_id: int
+    team_name: str
+    tag: str
+    game_id: int
+    tournaments: list[TeamHistoryTournament]
+    matches: list[TeamHistoryMatch]
 
 
 # ---------- matches ----------
@@ -151,6 +224,9 @@ class MatchOut(ORMModel):
     player1_id: int | None = None
     player2_id: int | None = None
     winner_id: int | None = None
+    team1_id: int | None = None
+    team2_id: int | None = None
+    winner_team_id: int | None = None
     next_match_id: int | None = None
     status: str
 
@@ -196,8 +272,12 @@ class BattleRoyaleRoundOut(BaseModel):
 # ---------- leaderboard, report, dashboard, audit ----------
 class LeaderboardRow(BaseModel):
     rank: int
-    user_id: int
-    username: str
+    participant_id: int
+    name: str
+    user_id: int | None = None
+    username: str | None = None
+    team_id: int | None = None
+    team_name: str | None = None
     played: int
     wins: int
     points: int

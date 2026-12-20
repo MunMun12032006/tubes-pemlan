@@ -5,17 +5,21 @@ from business_logic.auth_service import AuthService
 from business_logic.dashboard_service import DashboardService
 from business_logic.game_service import GameService
 from business_logic.reports import IReportGenerator
+from business_logic.team_service import TeamService
 from business_logic.tournament_service import TournamentService
 from models import User
 from presentation.dependencies import (
     get_audit_service, get_auth_service, get_current_user, get_dashboard_service,
-    get_game_service, get_report_generator, get_tournament_service, require_roles, get_evaluation_service, get_chat_service, get_publisher
+    get_game_service, get_report_generator, get_tournament_service, require_roles,
+    get_evaluation_service, get_chat_service, get_publisher, get_team_service,
 )
 from schemas.api_schemas import (
     AuditLogOut, AuditSummaryOut, BattleRoyaleRoundOut, BattleRoyaleRoundRequest, DashboardOut,
     GameCreate, GameOut, LeaderboardRow, LoginRequest, MatchOut, RegisterRequest,
     RegistrationOut, ReportOut, ResultCreate, ResultOut, StatusChange, TokenResponse,
-    TournamentCreate, TournamentDetailOut, TournamentOut, TournamentUpdate, UserOut, RegistrationCreate, ChatCreate, ChatMessageOut
+    TournamentCreate, TournamentDetailOut, TournamentOut, TournamentUpdate, UserOut,
+    RegistrationCreate, ChatCreate, ChatMessageOut, TeamCreate, TeamDetailOut,
+    TeamHistoryOut, TeamMemberAdd, TeamMemberOut, TeamOut,
 )
 from ai_evaluator.schemas import EvaluationResult
 from ai_evaluator.service import EvaluationService
@@ -137,7 +141,12 @@ def register_to_tournament(tournament_id: int, request: Request,
                            body: RegistrationCreate | None = None,
                            user: User = Depends(get_current_user),
                            svc: TournamentService = Depends(get_tournament_service)):
-    reg = svc.register(tournament_id, user.id, body.in_game_id if body else None)
+    reg = svc.register(
+        tournament_id,
+        user.id,
+        body.in_game_id if body else None,
+        team_id=body.team_id if body else None,
+    )
     _label(request, f"REGISTER_TOURNAMENT tournament={tournament_id}")
     return reg
 
@@ -266,3 +275,56 @@ def send_chat(match_id: int, body: ChatCreate, request: Request,
     message = svc.send_message(match_id, user.id, body.content)
     _label(request, f"SEND_CHAT match={match_id}")
     return message
+
+
+# ================= TEAMS =================
+@router.post("/teams", response_model=TeamDetailOut, status_code=201, tags=["Teams"])
+def create_team(body: TeamCreate, request: Request,
+                user: User = Depends(get_current_user),
+                svc: TeamService = Depends(get_team_service)):
+    team = svc.create_team(user.id, body.name, body.tag, body.game_id, body.description)
+    _label(request, f"CREATE_TEAM team={team['id']}")
+    return team
+
+
+@router.get("/teams", response_model=list[TeamOut], tags=["Teams"])
+def list_teams(game_id: int | None = Query(default=None, gt=0),
+               svc: TeamService = Depends(get_team_service)):
+    return svc.list_teams(game_id=game_id)
+
+
+@router.get("/teams/{team_id}", response_model=TeamDetailOut, tags=["Teams"])
+def get_team(team_id: int, svc: TeamService = Depends(get_team_service)):
+    return svc.get_team_detail(team_id)
+
+
+@router.post("/teams/{team_id}/members", response_model=TeamMemberOut, status_code=201, tags=["Teams"])
+def add_team_member(team_id: int, body: TeamMemberAdd, request: Request,
+                    user: User = Depends(get_current_user),
+                    svc: TeamService = Depends(get_team_service)):
+    member = svc.add_member_by_username(team_id, user.id, body.username)
+    _label(request, f"ADD_TEAM_MEMBER team={team_id} user={member['user_id']}")
+    return member
+
+
+@router.delete("/teams/{team_id}/members/{target_user_id}", status_code=204, tags=["Teams"])
+def remove_team_member(team_id: int, target_user_id: int, request: Request,
+                       user: User = Depends(get_current_user),
+                       svc: TeamService = Depends(get_team_service)):
+    svc.remove_member(team_id, user.id, target_user_id)
+    _label(request, f"REMOVE_TEAM_MEMBER team={team_id} user={target_user_id}")
+    return Response(status_code=204)
+
+
+@router.post("/teams/{team_id}/leave", status_code=204, tags=["Teams"])
+def leave_team(team_id: int, request: Request,
+               user: User = Depends(get_current_user),
+               svc: TeamService = Depends(get_team_service)):
+    svc.leave_team(team_id, user.id)
+    _label(request, f"LEAVE_TEAM team={team_id}")
+    return Response(status_code=204)
+
+
+@router.get("/teams/{team_id}/history", response_model=TeamHistoryOut, tags=["Teams"])
+def get_team_history(team_id: int, svc: TeamService = Depends(get_team_service)):
+    return svc.get_team_history(team_id)

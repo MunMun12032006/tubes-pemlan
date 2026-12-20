@@ -14,8 +14,21 @@ class ChatService:
         self.chat_repo = chat_repo
 
     def _participants(self, tournament, match) -> set[int]:
+        game = self.repo.get_game(tournament.game_id)
+        if game is not None and game.participant_type == "team":
+            if tournament.format == "battle_royale_points":
+                allowed: set[int] = set()
+                for r in self.repo.list_registrations(tournament.id):
+                    if r.team_id is not None:
+                        allowed |= self.repo.list_team_member_ids(r.team_id)
+                return allowed
+            allowed = set()
+            for tid in (match.team1_id, match.team2_id):
+                if tid is not None:
+                    allowed |= self.repo.list_team_member_ids(tid)
+            return allowed
         if tournament.format == "battle_royale_points":
-            return {r.user_id for r in self.repo.list_registrations(tournament.id)}
+            return {r.user_id for r in self.repo.list_registrations(tournament.id) if r.user_id is not None}
         return {pid for pid in (match.player1_id, match.player2_id) if pid is not None}
 
     def _check_access(self, match_id: int, user_id: int):
