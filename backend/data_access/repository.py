@@ -1,7 +1,7 @@
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from models import Game, Match, MatchResult, Registration, Tournament, User
+from models import Game, Match, MatchResult, Registration, Team, TeamMember, Tournament, User
 
 
 class TournamentRepository:
@@ -84,3 +84,39 @@ class TournamentRepository:
     
     def get_registration(self, registration_id: int):
         return self.db.get(Registration, registration_id)
+
+    # teams
+    def get_team(self, team_id: int):
+        return self.db.get(Team, team_id)
+
+    def find_team_registration(self, tournament_id: int, team_id: int):
+        stmt = select(Registration).where(
+            Registration.tournament_id == tournament_id,
+            Registration.team_id == team_id,
+        )
+        return self.db.scalars(stmt).first()
+
+    def list_team_members(self, team_id: int) -> list[TeamMember]:
+        stmt = (
+            select(TeamMember)
+            .where(TeamMember.team_id == team_id)
+            .order_by(TeamMember.joined_at, TeamMember.user_id)
+        )
+        return list(self.db.scalars(stmt).all())
+
+    def list_team_member_ids(self, team_id: int) -> set[int]:
+        stmt = select(TeamMember.user_id).where(TeamMember.team_id == team_id)
+        return set(self.db.scalars(stmt).all())
+
+    def find_conflicting_team_member_ids(self, tournament_id: int, user_ids: set[int]) -> set[int]:
+        if not user_ids:
+            return set()
+        stmt = (
+            select(TeamMember.user_id)
+            .join(Registration, Registration.team_id == TeamMember.team_id)
+            .where(
+                Registration.tournament_id == tournament_id,
+                TeamMember.user_id.in_(user_ids),
+            )
+        )
+        return set(self.db.scalars(stmt).all())

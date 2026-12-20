@@ -71,10 +71,15 @@ class EvaluationService:
             raise NotFoundError(f"Pendaftaran {registration_id} tidak ditemukan")
         t = self.repo.get_tournament(reg.tournament_id)
         self._require_organizer(t, actor_id)
-        user = self.repo.get_user(reg.user_id)
+        if reg.user_id is not None:
+            user = self.repo.get_user(reg.user_id)
+            payload = {"username": user.username, "email": user.email, "in_game_id": reg.in_game_id}
+        else:
+            team = self.repo.get_team(reg.team_id)
+            leader = self.repo.get_user(team.leader_id)
+            payload = {"username": team.name, "email": leader.email, "in_game_id": reg.in_game_id}
 
-        outcome = self.evaluate_resilient(EvaluationRequest("registration", {
-            "username": user.username, "email": user.email, "in_game_id": reg.in_game_id}))
+        outcome = self.evaluate_resilient(EvaluationRequest("registration", payload))
         return EvaluationResult(**outcome.summary.model_dump(), kind="registration",
                                 subject_id=reg.id, source=outcome.source, attempts=outcome.attempts)
 

@@ -11,7 +11,9 @@ from business_logic.notifier import INotifier
 from business_logic.reports import IReportGenerator, TournamentSummaryReport
 from business_logic.tournament_service import TournamentService
 from business_logic.chat_service import ChatService
+from business_logic.team_service import TeamService
 from data_access.chat_repository import ChatRepository
+from data_access.team_repository import TeamRepository
 from realtime.publisher import IEventPublisher, RealtimeNotifier
 from data_access.audit_repository import AuditLogRepository
 from data_access.repository import TournamentRepository
@@ -95,3 +97,8 @@ def get_evaluation_service(request: Request, db: Session = Depends(get_db)) -> E
     
 def get_chat_service(db: Session = Depends(get_db)) -> ChatService:
     return ChatService(TournamentRepository(db), ChatRepository(db))
+
+
+def get_team_service(db: Session = Depends(get_db),
+                     notifier: INotifier = Depends(get_notifier)) -> TeamService:
+    return TeamService(TeamRepository(db), UserRepository(db), TournamentRepository(db), notifier)

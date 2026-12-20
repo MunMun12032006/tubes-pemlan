@@ -1,7 +1,7 @@
 import uuid
 
 from sqlalchemy import (
-    JSON, Boolean, DateTime, ForeignKey, Integer, String, Text,
+    JSON, Boolean, CheckConstraint, DateTime, ForeignKey, Index, Integer, String, Text,
     UniqueConstraint, func,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -34,6 +34,43 @@ class Game(Base):
     tournaments = relationship("Tournament", back_populates="game")
 
 
+class Team(Base):
+    __tablename__ = "teams"
+    __table_args__ = (
+        UniqueConstraint("game_id", "name", name="uq_teams_game_name"),
+        Index("idx_teams_game_id", "game_id"),
+        Index("idx_teams_leader_id", "leader_id"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(80))
+    tag: Mapped[str] = mapped_column(String(10))
+    game_id: Mapped[int] = mapped_column(ForeignKey("games.id"))
+    leader_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    description: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    created_at = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    game = relationship("Game")
+    leader = relationship("User")
+    members = relationship("TeamMember", back_populates="team", cascade="all, delete-orphan")
+
+
+class TeamMember(Base):
+    __tablename__ = "team_members"
+    __table_args__ = (
+        CheckConstraint("role IN ('leader', 'member')", name="ck_team_members_role"),
+        Index("idx_team_members_user_id", "user_id"),
+    )
+
+    team_id: Mapped[int] = mapped_column(ForeignKey("teams.id", ondelete="CASCADE"), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    role: Mapped[str] = mapped_column(String(20), default="member")
+    joined_at = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    team = relationship("Team", back_populates="members")
+    user = relationship("User")
+
+
 class Tournament(Base):
     __tablename__ = "tournaments"
 
@@ -57,11 +94,21 @@ class Tournament(Base):
 
 class Registration(Base):
     __tablename__ = "registrations"
-    __table_args__ = (UniqueConstraint("tournament_id", "user_id", name="uq_registration"),)
+    __table_args__ = (
+        UniqueConstraint("tournament_id", "user_id", name="uq_registration"),
+        UniqueConstraint("tournament_id", "team_id", name="uq_registration_team"),
+        CheckConstraint(
+            "(user_id IS NOT NULL AND team_id IS NULL) OR (user_id IS NULL AND team_id IS NOT NULL)",
+            name="ck_registration_participant_xor",
+        ),
+        Index("idx_registrations_user_id", "user_id"),
+        Index("idx_registrations_team_id", "team_id"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     tournament_id: Mapped[int] = mapped_column(ForeignKey("tournaments.id"))
-    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    team_id: Mapped[int | None] = mapped_column(ForeignKey("teams.id"), nullable=True)
     token: Mapped[str] = mapped_column(String(36), unique=True, default=lambda: str(uuid.uuid4()))
     checked_in: Mapped[bool] = mapped_column(Boolean, default=False)
     in_game_id: Mapped[str | None] = mapped_column(String(50), nullable=True)
@@ -69,10 +116,16 @@ class Registration(Base):
 
     tournament = relationship("Tournament", back_populates="registrations")
     user = relationship("User")
+    team = relationship("Team")
 
 
 class Match(Base):
     __tablename__ = "matches"
+    __table_args__ = (
+        Index("idx_matches_tournament_round", "tournament_id", "round_number", "match_number"),
+        Index("idx_matches_team1_id", "team1_id"),
+        Index("idx_matches_team2_id", "team2_id"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     tournament_id: Mapped[int] = mapped_column(ForeignKey("tournaments.id"))
@@ -81,6 +134,9 @@ class Match(Base):
     player1_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     player2_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     winner_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    team1_id: Mapped[int | None] = mapped_column(ForeignKey("teams.id"), nullable=True)
+    team2_id: Mapped[int | None] = mapped_column(ForeignKey("teams.id"), nullable=True)
+    winner_team_id: Mapped[int | None] = mapped_column(ForeignKey("teams.id"), nullable=True)
     next_match_id: Mapped[int | None] = mapped_column(ForeignKey("matches.id"), nullable=True)
     status: Mapped[str] = mapped_column(String(20), default="pending")  # pending/reported/verified
 
