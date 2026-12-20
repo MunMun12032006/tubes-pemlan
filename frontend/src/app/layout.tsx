@@ -30,20 +30,20 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       lang="id"
       className={`${plusJakartaSans.variable} ${jetbrainsMono.variable}`}
     >
-      <body className="flex min-h-screen flex-col bg-[#07080A] font-sans text-[#F4F6F8] antialiased selection:bg-[#FF4655]/30 selection:text-white">
-        {/* Ambient luminous backdrop fields refracted through frosted glass surfaces */}
+      <body className="flex min-h-screen flex-col bg-[#050608] font-sans text-[#F4F6F8] antialiased selection:bg-[#FF4655]/30 selection:text-white">
+        {/* Ambient luminous backdrop fields refracted through mid/lower frosted glass */}
         <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-0 overflow-hidden">
           <div
-            className="absolute -left-32 -top-40 h-[520px] w-[520px] rounded-full blur-[120px]"
-            style={{ background: "rgba(226, 232, 240, 0.08)" }}
+            className="absolute -left-40 top-1/3 h-[520px] w-[520px] rounded-full blur-[140px]"
+            style={{ background: "rgba(226, 232, 240, 0.055)" }}
           />
           <div
-            className="absolute -right-24 top-10 h-[480px] w-[560px] rounded-full blur-[140px]"
-            style={{ background: "rgba(255, 70, 85, 0.11)" }}
+            className="absolute -right-28 top-1/4 h-[500px] w-[560px] rounded-full blur-[150px]"
+            style={{ background: "rgba(255, 70, 85, 0.09)" }}
           />
           <div
-            className="absolute bottom-[-160px] left-1/2 h-[500px] w-[780px] -translate-x-1/2 rounded-full blur-[150px]"
-            style={{ background: "rgba(99, 102, 241, 0.09)" }}
+            className="absolute bottom-[-180px] left-1/2 h-[520px] w-[820px] -translate-x-1/2 rounded-full blur-[160px]"
+            style={{ background: "rgba(99, 102, 241, 0.085)" }}
           />
         </div>
         <div
@@ -56,7 +56,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         />
         <AuthProvider>
           <Navbar />
-          <main className="relative z-10 mx-auto w-full max-w-[1360px] flex-1 px-4 py-8 sm:px-6 lg:px-8">
+          <main className="relative z-10 mx-auto w-full max-w-[1360px] flex-1 px-4 pb-8 pt-6 sm:px-6 lg:px-8">
             {children}
           </main>
           <footer className="relative z-10 mt-12 border-t border-white/[0.1] bg-white/[0.02] backdrop-blur-xl">
