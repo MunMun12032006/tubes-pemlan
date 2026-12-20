@@ -52,14 +52,10 @@ export default function CsrPublicPage() {
   if (loading) {
     return (
       <div className="space-y-4">
-        <div className="card animate-pulse">
-          <div className="h-6 w-64 rounded bg-arena-high" />
-          <div className="mt-3 h-4 w-96 rounded bg-arena-high" />
-        </div>
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {[1, 2, 3].map((n) => (
-            <div key={n} className="card h-32 animate-pulse bg-arena-surface" />
-          ))}
+        <div className="surface-panel h-28 animate-pulse" />
+        <div className="grid gap-6 lg:grid-cols-12">
+          <div className="surface-panel h-64 animate-pulse lg:col-span-7" />
+          <div className="surface-panel h-64 animate-pulse lg:col-span-5" />
         </div>
       </div>
     );
@@ -67,8 +63,11 @@ export default function CsrPublicPage() {
 
   if (error) {
     return (
-      <div role="alert" className="card border-arena-error/50 bg-arena-errorBg/40 text-arena-error">
-        <h1 className="text-lg font-bold">Gagal Memuat Halaman CSR</h1>
+      <div
+        role="alert"
+        className="rounded-lg border border-[#FF4655]/40 bg-[#FF4655]/10 p-6 text-[#FF858F]"
+      >
+        <h1 className="text-base font-semibold">Gagal Memuat Halaman CSR</h1>
         <p className="mt-1 text-sm">{error}</p>
       </div>
     );

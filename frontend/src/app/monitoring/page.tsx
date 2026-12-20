@@ -21,6 +21,15 @@ interface ServerPushStats {
   [key: string]: unknown;
 }
 
+const EVENT_TAG_STYLE: Record<string, string> = {
+  connect: "text-[#34D399]",
+  disconnect: "text-[#FF858F]",
+  online_count: "text-[#F4F6F8]",
+  server_push: "text-[#FBBF24]",
+  match_update: "text-[#FF858F]",
+  error_event: "text-[#FF4655]",
+};
+
 export default function MonitoringPage() {
   const socketRef = useRef<Socket | null>(null);
   const [connected, setConnected] = useState(false);
@@ -93,88 +102,136 @@ export default function MonitoringPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-arena-text">Monitoring Real-Time WebSocket</h1>
-          <p className="text-sm text-arena-outline">
-            Pantau koneksi Socket.IO, jumlah klien online, dan server_push setiap 5 detik.
+      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-white/[0.07] pb-5">
+        <div className="space-y-1">
+          <div className="font-mono text-[11px] uppercase tracking-[0.14em] text-[#636A75]">
+            Socket.IO Telemetry Console
+          </div>
+          <h1 className="text-2xl font-semibold tracking-tight text-[#F4F6F8]">
+            Monitoring Real-Time WebSocket
+          </h1>
+          <p className="text-sm text-[#9A9FA8]">
+            Pantau koneksi aktif, unique users, stream event, dan payload server_push tiap 5 detik.
           </p>
         </div>
         <span
-          className={`badge px-3 py-1 text-sm ${
-            connected ? "bg-arena-primary/20 text-arena-accent" : "bg-arena-errorBg/60 text-arena-error"
+          className={`inline-flex items-center gap-2 rounded-full border px-3 py-1 font-mono text-xs font-medium ${
+            connected
+              ? "border-[#34D399]/30 bg-[#34D399]/10 text-[#A7F3D0]"
+              : "border-[#FF4655]/30 bg-[#FF4655]/10 text-[#FF858F]"
           }`}
         >
+          <span className="relative flex h-2 w-2">
+            <span
+              className={`absolute inline-flex h-full w-full animate-ping rounded-full opacity-75 ${
+                connected ? "bg-[#34D399]" : "bg-[#FF4655]"
+              }`}
+            />
+            <span
+              className={`relative inline-flex h-2 w-2 rounded-full ${
+                connected ? "bg-[#34D399]" : "bg-[#FF4655]"
+              }`}
+            />
+          </span>
           {connected ? "Terhubung" : "Terputus"}
         </span>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-3">
-        <div className="card">
-          <div className="text-xs uppercase text-arena-outline">Klien Online (Tab/Koneksi)</div>
-          <div className="mt-2 text-3xl font-bold text-arena-text">{onlineCount}</div>
+      {/* 3-Col Hairline KPI Strip */}
+      <div className="grid divide-y divide-white/[0.07] overflow-hidden rounded-lg border border-white/[0.07] bg-[#0C0E12] sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+        <div className="px-5 py-4">
+          <div className="font-mono text-[11px] uppercase tracking-wider text-[#636A75]">
+            Klien Online (Tab/Koneksi)
+          </div>
+          <div className="mt-1.5 font-mono text-3xl font-semibold tabular-nums text-[#F4F6F8]">
+            {onlineCount}
+          </div>
         </div>
-        <div className="card">
-          <div className="text-xs uppercase text-arena-outline">Unique Users</div>
-          <div className="mt-2 text-3xl font-bold text-arena-accent">
+        <div className="px-5 py-4">
+          <div className="font-mono text-[11px] uppercase tracking-wider text-[#636A75]">
+            Unique Users
+          </div>
+          <div className="mt-1.5 font-mono text-3xl font-semibold tabular-nums text-[#F4F6F8]">
             {uniqueUsers !== null ? uniqueUsers : "-"}
           </div>
         </div>
-        <div className="card">
-          <div className="text-xs uppercase text-arena-outline">Sumber Server Push (5s)</div>
-          <div className="mt-2 text-lg font-semibold text-arena-accent">
+        <div className="px-5 py-4">
+          <div className="font-mono text-[11px] uppercase tracking-wider text-[#636A75]">
+            Sumber Server Push (5s)
+          </div>
+          <div className="mt-2 font-mono text-base font-medium text-[#FBBF24]">
             {serverPush?.source ? String(serverPush.source) : "Menunggu push..."}
           </div>
         </div>
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-2">
-        <div className="card space-y-4">
-          <h2 className="text-lg font-semibold text-arena-text">Data Server Push Terbaru</h2>
-          <pre className="max-h-56 overflow-auto rounded-lg bg-arena-bg p-3 text-xs text-arena-text">
-            {serverPush ? JSON.stringify(serverPush, null, 2) : "Belum ada payload server_push."}
-          </pre>
+      <div className="grid gap-6 lg:grid-cols-12">
+        <div className="space-y-5 lg:col-span-5">
+          <div className="surface-panel space-y-3 p-5">
+            <h2 className="font-mono text-[11px] font-semibold uppercase tracking-wider text-[#9A9FA8]">
+              Latest server_push Payload
+            </h2>
+            <pre className="max-h-56 overflow-auto rounded-md border border-white/[0.06] bg-[#07080A] p-3 font-mono text-xs text-[#D4D8DF]">
+              {serverPush ? JSON.stringify(serverPush, null, 2) : "Belum ada payload server_push."}
+            </pre>
+          </div>
 
-          <form onSubmit={handleSendPublic} className="flex gap-2">
-            <input
-              type="text"
-              value={publicMsg}
-              onChange={(e) => setPublicMsg(e.target.value)}
-              placeholder="Kirim public_message..."
-              className="input-field"
-            />
-            <button type="submit" className="btn-primary shrink-0">
-              Broadcast
-            </button>
-          </form>
-
-          <div className="flex gap-2">
-            <input
-              type="text"
-              value={roomInput}
-              onChange={(e) => setRoomInput(e.target.value)}
-              placeholder="tournament:1 / team:1 / match:1"
-              className="input-field"
-            />
-            <button type="button" onClick={handleJoinRoom} className="btn-secondary shrink-0">
-              Join Room
-            </button>
+          <div className="surface-panel space-y-3 p-5">
+            <h2 className="font-mono text-[11px] font-semibold uppercase tracking-wider text-[#9A9FA8]">
+              Broadcast &amp; Room Control
+            </h2>
+            <form onSubmit={handleSendPublic} className="flex gap-2">
+              <input
+                type="text"
+                value={publicMsg}
+                onChange={(e) => setPublicMsg(e.target.value)}
+                placeholder="Kirim public_message..."
+                className="input-field font-mono text-xs"
+              />
+              <button type="submit" className="btn-primary shrink-0 text-xs">
+                Broadcast
+              </button>
+            </form>
+            <div className="flex gap-2">
+              <input
+                type="text"
+                value={roomInput}
+                onChange={(e) => setRoomInput(e.target.value)}
+                placeholder="tournament:1 / team:1 / match:1"
+                className="input-field font-mono text-xs"
+              />
+              <button
+                type="button"
+                onClick={handleJoinRoom}
+                className="btn-secondary shrink-0 text-xs"
+              >
+                Join Room
+              </button>
+            </div>
           </div>
         </div>
 
-        <div className="card space-y-3">
-          <h2 className="text-lg font-semibold text-arena-text">Riwayat Event &amp; Pesan ({events.length})</h2>
-          <div className="max-h-80 space-y-2 overflow-auto">
+        {/* Terminal-Style Event Log */}
+        <div className="overflow-hidden rounded-lg border border-white/[0.08] bg-[#07080A] lg:col-span-7">
+          <div className="flex items-center justify-between border-b border-white/[0.07] bg-[#0C0E12] px-4 py-2.5">
+            <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-[#9A9FA8]">
+              Event Stream ({events.length})
+            </span>
+            <span className="font-mono text-[10px] text-[#636A75]">LIVE BUFFER · MAX 50</span>
+          </div>
+          <div className="max-h-[420px] divide-y divide-white/[0.05] overflow-auto font-mono text-xs">
             {events.length === 0 ? (
-              <p className="text-sm text-arena-outline">Belum ada event masuk.</p>
+              <div className="p-6 text-[#636A75]">Menunggu event WebSocket masuk...</div>
             ) : (
               events.map((ev) => (
-                <div key={ev.id} className="rounded-lg border border-arena-border bg-arena-bg p-2.5 text-xs">
-                  <div className="flex items-center justify-between text-arena-outline">
-                    <span className="font-semibold text-arena-accent">{ev.event}</span>
-                    <span>{ev.at}</span>
+                <div key={ev.id} className="px-4 py-2.5 transition-colors hover:bg-white/[0.02]">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className={`font-semibold ${EVENT_TAG_STYLE[ev.event] || "text-[#9A9FA8]"}`}>
+                      {ev.event}
+                    </span>
+                    <span className="tabular-nums text-[11px] text-[#636A75]">{ev.at}</span>
                   </div>
-                  <div className="mt-1 break-all text-arena-text">{ev.payload}</div>
+                  <div className="mt-1 break-all text-[11px] text-[#9A9FA8]">{ev.payload}</div>
                 </div>
               ))
             )}

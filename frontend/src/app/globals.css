@@ -7,39 +7,92 @@
 }
 
 body {
-  background-color: #0F1513;
-  color: #DEE4E0;
-  font-family: var(--font-commissioner), ui-sans-serif, system-ui, sans-serif;
+  background-color: #07080A;
+  background-image:
+    radial-gradient(ellipse 80% 45% at 50% -10%, rgba(255, 255, 255, 0.055), transparent 70%),
+    radial-gradient(ellipse 35% 25% at 85% 0%, rgba(255, 70, 85, 0.045), transparent 65%);
+  background-repeat: no-repeat;
+  color: #F4F6F8;
+  font-family: var(--font-sans), ui-sans-serif, system-ui, sans-serif;
 }
 
 h1, h2, h3, h4 {
-  font-family: var(--font-archivo), ui-sans-serif, system-ui, sans-serif;
+  font-family: var(--font-sans), ui-sans-serif, system-ui, sans-serif;
+  letter-spacing: -0.02em;
 }
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }
 
+.bg-grid-fade {
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.035) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.035) 1px, transparent 1px);
+  background-size: 28px 28px;
+  mask-image: radial-gradient(ellipse 75% 70% at 50% 20%, #000 40%, transparent 100%);
+  -webkit-mask-image: radial-gradient(ellipse 75% 70% at 50% 20%, #000 40%, transparent 100%);
+}
+
+.surface-panel {
+  border-radius: 0.5rem;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  background-color: #0C0E12;
+  box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.06);
+}
+
 .card {
-  @apply rounded border border-arena-border bg-arena-surface p-5;
+  border-radius: 0.5rem;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  background-color: #0C0E12;
+  padding: 1.25rem;
+  box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.06);
 }
 
 .card-elevated {
-  @apply rounded border border-arena-border bg-arena-card p-5;
+  border-radius: 0.5rem;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background-color: #11141A;
+  padding: 1.25rem;
+  box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.08);
 }
 
 .btn-primary {
-  @apply inline-flex items-center justify-center gap-2 rounded-sm bg-arena-primary px-4 py-2 text-sm font-semibold text-arena-onPrimary transition-colors duration-100 hover:bg-arena-accent disabled:cursor-not-allowed disabled:opacity-50;
+  @apply inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md bg-[#F4F6F8] px-4 py-2 text-sm font-medium text-[#07080A] transition-all duration-150 hover:bg-white disabled:cursor-not-allowed disabled:opacity-50;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.8);
 }
 
 .btn-secondary {
-  @apply inline-flex items-center justify-center gap-2 rounded-sm border border-arena-border bg-arena-card px-4 py-2 text-sm font-medium text-arena-text transition-colors duration-100 hover:border-arena-outline hover:bg-arena-high disabled:cursor-not-allowed disabled:opacity-50;
+  @apply inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md border border-white/[0.1] bg-white/[0.03] px-4 py-2 text-sm font-medium text-[#F4F6F8] transition-all duration-150 hover:border-white/[0.18] hover:bg-white/[0.07] disabled:cursor-not-allowed disabled:opacity-50;
+}
+
+.btn-crimson {
+  @apply inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md bg-[#FF4655] px-4 py-2 text-sm font-medium text-white transition-colors duration-150 hover:bg-[#ff5b69] disabled:cursor-not-allowed disabled:opacity-50;
 }
 
 .input-field {
-  @apply w-full rounded-sm border border-arena-border bg-arena-dim px-3 py-2 text-sm text-arena-text placeholder-arena-outline focus:border-arena-accent focus:outline-none;
+  @apply w-full rounded-md border border-white/[0.1] bg-[#07080A] px-3 py-2 text-sm text-[#F4F6F8] placeholder-[#636A75] transition-colors focus:border-white/30 focus:outline-none focus:ring-1 focus:ring-white/20;
 }
 
 .badge {
-  @apply inline-flex items-center gap-1.5 rounded-sm border border-arena-border bg-arena-card px-2 py-0.5 font-mono text-xs font-medium text-arena-muted;
+  @apply inline-flex items-center gap-1.5 whitespace-nowrap rounded border border-white/[0.08] bg-white/[0.03] px-2 py-0.5 font-mono text-[11px] font-medium text-[#9A9FA8];
+}
+
+/* Subtle dark scrollbars */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: #07080A;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.12);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.22);
 }

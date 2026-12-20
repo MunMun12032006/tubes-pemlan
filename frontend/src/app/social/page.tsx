@@ -97,163 +97,209 @@ export default function SocialFeedPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-arena-text">Social Gaming Feed</h1>
-          <p className="text-sm text-arena-outline">
-            Update komunitas gamer, highlight pertandingan, komentar, dan like.
-          </p>
+      <div className="border-b border-white/[0.07] pb-5">
+        <div className="font-mono text-[11px] uppercase tracking-[0.14em] text-[#636A75]">
+          Community Stream
         </div>
-        <select
-          aria-label="Filter game"
-          value={gameFilter}
-          onChange={(e) => setGameFilter(e.target.value)}
-          className="input-field w-auto"
+        <h1 className="mt-1 text-2xl font-semibold tracking-tight text-[#F4F6F8]">
+          Social Gaming Feed
+        </h1>
+        <p className="text-sm text-[#9A9FA8]">
+          Update komunitas, highlight pertandingan, komentar, dan like antar pemain.
+        </p>
+      </div>
+
+      {/* Game Pill Filter */}
+      <div className="flex flex-wrap items-center gap-1.5">
+        <button
+          type="button"
+          onClick={() => setGameFilter("all")}
+          className={`rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
+            gameFilter === "all"
+              ? "border-white/[0.2] bg-white/[0.1] text-[#F4F6F8]"
+              : "border-white/[0.07] bg-white/[0.02] text-[#9A9FA8] hover:text-[#F4F6F8]"
+          }`}
         >
-          <option value="all">Semua Game</option>
-          {games.map((g) => (
-            <option key={g.id} value={String(g.id)}>
+          Semua Game
+        </button>
+        {games.map((g) => {
+          const active = gameFilter === String(g.id);
+          return (
+            <button
+              key={g.id}
+              type="button"
+              onClick={() => setGameFilter(String(g.id))}
+              className={`rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
+                active
+                  ? "border-white/[0.2] bg-white/[0.1] text-[#F4F6F8]"
+                  : "border-white/[0.07] bg-white/[0.02] text-[#9A9FA8] hover:text-[#F4F6F8]"
+              }`}
+            >
               {g.name}
-            </option>
-          ))}
-        </select>
+            </button>
+          );
+        })}
       </div>
 
       {error ? (
-        <div role="alert" className="rounded-lg border border-arena-error/50 bg-arena-errorBg/40 p-3 text-sm text-arena-error">
+        <div
+          role="alert"
+          className="rounded-md border border-[#FF4655]/40 bg-[#FF4655]/10 px-4 py-3 text-sm text-[#FF858F]"
+        >
           {error}
         </div>
       ) : null}
 
-      {user ? (
-        <form onSubmit={handleCreatePost} className="card space-y-3">
-          <h2 className="text-base font-semibold text-arena-text">Buat Postingan</h2>
-          <textarea
-            required
-            rows={2}
-            value={content}
-            onChange={(e) => setContent(e.target.value)}
-            placeholder="Bagikan momen turnamen atau cari scrim..."
-            className="input-field"
-          />
-          <div className="grid gap-3 sm:grid-cols-2">
-            <select
-              value={postGameId}
-              onChange={(e) => setPostGameId(e.target.value)}
-              className="input-field"
-            >
-              <option value="">Umum (tanpa game spesifik)</option>
-              {games.map((g) => (
-                <option key={g.id} value={String(g.id)}>
-                  {g.name}
-                </option>
-              ))}
-            </select>
-            <input
-              type="url"
-              value={imageUrl}
-              onChange={(e) => setImageUrl(e.target.value)}
-              placeholder="Image URL opsional (https://...)"
-              className="input-field"
-            />
-          </div>
-          <button type="submit" className="btn-primary">
-            Publikasikan
-          </button>
-        </form>
-      ) : null}
-
-      <div className="grid gap-6 lg:grid-cols-3">
-        <div className="space-y-4 lg:col-span-2">
-          {posts.map((p) => (
-            <article key={p.id} className="card space-y-3">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2 text-sm">
-                  <Link
-                    href={`/profile/${p.author_id}`}
-                    className="font-semibold text-arena-accent hover:underline"
-                  >
-                    @{p.author_username}
-                  </Link>
-                  {p.game_name ? (
-                    <span className="badge bg-arena-high text-arena-muted">{p.game_name}</span>
-                  ) : null}
-                </div>
-                {user?.id === p.author_id ? (
-                  <button
-                    type="button"
-                    aria-label="Hapus postingan"
-                    onClick={() =>
-                      apiFetch(`/api/posts/${p.id}`, { method: "DELETE" })
-                        .then(() => loadFeed())
-                        .catch((err) => setError(err.message))
-                    }
-                    className="text-arena-outline hover:text-arena-error"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
-                ) : null}
-              </div>
-              <p className="text-sm text-arena-text">{p.content}</p>
-              <div className="flex items-center gap-4 text-xs text-arena-outline">
-                <button
-                  type="button"
-                  onClick={() => void handleToggleLike(p)}
-                  className={`inline-flex items-center gap-1 ${
-                    p.liked_by_me ? "text-arena-error" : "hover:text-arena-text"
-                  }`}
+      <div className="grid gap-6 lg:grid-cols-12">
+        <div className="space-y-4 lg:col-span-8">
+          {user ? (
+            <form onSubmit={handleCreatePost} className="card space-y-3">
+              <textarea
+                required
+                rows={2}
+                value={content}
+                onChange={(e) => setContent(e.target.value)}
+                placeholder="Bagikan momen turnamen atau cari scrim..."
+                className="input-field"
+              />
+              <div className="grid gap-2.5 sm:grid-cols-2">
+                <select
+                  value={postGameId}
+                  onChange={(e) => setPostGameId(e.target.value)}
+                  className="input-field"
                 >
-                  <Heart className="h-4 w-4" />
-                  {p.likes_count}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void openComments(p.id)}
-                  className="inline-flex items-center gap-1 hover:text-arena-text"
-                >
-                  <MessageCircle className="h-4 w-4" />
-                  {p.comments_count} Komentar
-                </button>
+                  <option value="">Umum (tanpa game spesifik)</option>
+                  {games.map((g) => (
+                    <option key={g.id} value={String(g.id)}>
+                      {g.name}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  type="url"
+                  value={imageUrl}
+                  onChange={(e) => setImageUrl(e.target.value)}
+                  placeholder="Image URL opsional (https://...)"
+                  className="input-field"
+                />
               </div>
-            </article>
-          ))}
-        </div>
+              <button type="submit" className="btn-primary text-xs">
+                Publikasikan
+              </button>
+            </form>
+          ) : null}
 
-        <div className="card space-y-3 lg:col-span-1">
-          <h2 className="text-base font-semibold text-arena-text">Komentar</h2>
-          {activePost ? (
-            <>
-              <div className="text-xs text-arena-outline">
-                Post oleh @{activePost.author_username}
+          <div className="divide-y divide-white/[0.06] overflow-hidden rounded-lg border border-white/[0.07] bg-[#0C0E12]">
+            {posts.length === 0 ? (
+              <div className="p-8 text-center text-sm text-[#636A75]">
+                Belum ada postingan pada filter ini.
               </div>
-              <div className="max-h-72 space-y-2 overflow-auto">
-                {activePost.comments.map((c) => (
-                  <div key={c.id} className="rounded-lg border border-arena-border bg-arena-bg p-2.5 text-xs">
-                    <div className="font-semibold text-arena-accent">@{c.author_username}</div>
-                    <p className="mt-1 text-arena-text">{c.content}</p>
+            ) : (
+              posts.map((p) => (
+                <article
+                  key={p.id}
+                  className="space-y-3 p-5 transition-colors hover:bg-white/[0.015]"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2.5 text-sm">
+                      <Link
+                        href={`/profile/${p.author_id}`}
+                        className="font-semibold text-[#F4F6F8] hover:underline"
+                      >
+                        @{p.author_username}
+                      </Link>
+                      {p.game_name ? <span className="badge">{p.game_name}</span> : null}
+                    </div>
+                    {user?.id === p.author_id ? (
+                      <button
+                        type="button"
+                        aria-label="Hapus postingan"
+                        onClick={() =>
+                          apiFetch(`/api/posts/${p.id}`, { method: "DELETE" })
+                            .then(() => loadFeed())
+                            .catch((err) => setError(err.message))
+                        }
+                        className="text-[#636A75] transition-colors hover:text-[#FF4655]"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    ) : null}
                   </div>
-                ))}
-              </div>
-              {user ? (
-                <form onSubmit={handleAddComment} className="flex gap-2">
-                  <input
-                    type="text"
-                    required
-                    value={commentText}
-                    onChange={(e) => setCommentText(e.target.value)}
-                    placeholder="Tulis komentar..."
-                    className="input-field"
-                  />
-                  <button type="submit" className="btn-primary shrink-0 px-3 text-xs">
-                    Kirim
-                  </button>
-                </form>
-              ) : null}
-            </>
-          ) : (
-            <p className="text-sm text-arena-outline">Klik tombol komentar pada postingan.</p>
-          )}
+                  <p className="text-sm leading-relaxed text-[#D4D8DF]">{p.content}</p>
+                  <div className="flex items-center gap-5 font-mono text-xs text-[#636A75]">
+                    <button
+                      type="button"
+                      onClick={() => void handleToggleLike(p)}
+                      className={`inline-flex items-center gap-1.5 transition-colors ${
+                        p.liked_by_me ? "text-[#FF4655]" : "hover:text-[#F4F6F8]"
+                      }`}
+                    >
+                      <Heart className="h-3.5 w-3.5" />
+                      <span className="tabular-nums">{p.likes_count}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void openComments(p.id)}
+                      className="inline-flex items-center gap-1.5 transition-colors hover:text-[#F4F6F8]"
+                    >
+                      <MessageCircle className="h-3.5 w-3.5" />
+                      <span className="tabular-nums">{p.comments_count}</span>
+                    </button>
+                  </div>
+                </article>
+              ))
+            )}
+          </div>
         </div>
+
+        <aside className="lg:col-span-4">
+          <div className="card space-y-3 lg:sticky lg:top-20">
+            <h2 className="font-mono text-[11px] font-semibold uppercase tracking-wider text-[#636A75]">
+              Komentar
+            </h2>
+            {activePost ? (
+              <>
+                <div className="border-b border-white/[0.06] pb-2 text-xs text-[#9A9FA8]">
+                  Post oleh <span className="text-[#F4F6F8]">@{activePost.author_username}</span>
+                </div>
+                <div className="max-h-72 space-y-2 overflow-auto">
+                  {activePost.comments.length === 0 ? (
+                    <p className="text-xs text-[#636A75]">Belum ada komentar.</p>
+                  ) : (
+                    activePost.comments.map((c) => (
+                      <div
+                        key={c.id}
+                        className="rounded-md border border-white/[0.06] bg-[#07080A] p-2.5 text-xs"
+                      >
+                        <div className="font-semibold text-[#F4F6F8]">@{c.author_username}</div>
+                        <p className="mt-1 text-[#9A9FA8]">{c.content}</p>
+                      </div>
+                    ))
+                  )}
+                </div>
+                {user ? (
+                  <form onSubmit={handleAddComment} className="flex gap-2 pt-1">
+                    <input
+                      type="text"
+                      required
+                      value={commentText}
+                      onChange={(e) => setCommentText(e.target.value)}
+                      placeholder="Tulis komentar..."
+                      className="input-field text-xs"
+                    />
+                    <button type="submit" className="btn-primary shrink-0 px-3 text-xs">
+                      Kirim
+                    </button>
+                  </form>
+                ) : null}
+              </>
+            ) : (
+              <p className="text-xs text-[#636A75]">
+                Pilih ikon komentar pada postingan untuk membuka diskusi.
+              </p>
+            )}
+          </div>
+        </aside>
       </div>
     </div>
   );

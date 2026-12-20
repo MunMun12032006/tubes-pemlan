@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { formatTournamentFormat } from "@/lib/format";
 import type { LeaderboardRow, TournamentOut } from "@/lib/types";
 import { StatusBadge } from "./StatusBadge";
 
@@ -19,65 +20,82 @@ export function PublicTournamentBoard({
 }: PublicTournamentBoardProps) {
   return (
     <div className="space-y-6">
-      <div className="card flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <div className="font-mono text-xs uppercase tracking-wider text-arena-accent">
+      <div className="surface-panel flex flex-wrap items-end justify-between gap-4 p-6">
+        <div className="space-y-1.5">
+          <div className="font-mono text-[11px] uppercase tracking-[0.14em] text-[#9A9FA8]">
             Materi 10 — {mode}
           </div>
-          <h1 className="mt-1 font-display text-2xl font-bold tracking-tight text-arena-text">
+          <h1 className="text-2xl font-semibold tracking-tight text-[#F4F6F8]">
             {mode === "SSR"
               ? "Turnamen & Klasemen Publik (Server-Side Rendering)"
               : "Turnamen & Klasemen Publik (Client-Side Rendering)"}
           </h1>
-          <p className="mt-1 text-sm text-arena-muted">
+          <p className="text-sm text-[#9A9FA8]">
             {mode === "SSR"
               ? "Dirender di server Next.js via API_URL_INTERNAL dan langsung tersedia pada HTML awal."
-              : "Diambil langsung oleh browser via NEXT_PUBLIC_API_URL setelah hidrasi."}
+              : "Diambil langsung oleh browser via NEXT_PUBLIC_API_URL setelah hidrasi React."}
           </p>
         </div>
-        <div className="font-mono text-xs tabular-nums text-arena-outline">
-          <div>MODE: {mode}</div>
-          <div>RENDER: {renderedAt}</div>
+        <div className="rounded-md border border-white/[0.07] bg-[#07080A] px-3.5 py-2 font-mono text-[11px] tabular-nums text-[#636A75]">
+          <div>
+            MODE <span className="ml-2 text-[#F4F6F8]">{mode}</span>
+          </div>
+          <div className="mt-0.5">
+            RENDER <span className="ml-2 text-[#9A9FA8]">{renderedAt}</span>
+          </div>
         </div>
       </div>
 
       <div className="grid gap-6 lg:grid-cols-12">
         <section className="space-y-3 lg:col-span-7">
           <div className="flex items-center justify-between">
-            <h2 className="font-display text-lg font-semibold text-arena-text">
+            <h2 className="text-sm font-semibold text-[#F4F6F8]">
               Jadwal Turnamen ({tournaments.length})
             </h2>
-            <Link href="/tournaments" className="text-xs font-medium text-arena-accent hover:underline">
+            <Link
+              href="/tournaments"
+              className="font-mono text-xs text-[#9A9FA8] transition-colors hover:text-[#F4F6F8]"
+            >
               Semua Turnamen →
             </Link>
           </div>
 
           {tournaments.length === 0 ? (
-            <div className="card text-sm text-arena-muted">Belum ada turnamen tersedia.</div>
+            <div className="surface-panel p-6 text-sm text-[#636A75]">
+              Belum ada turnamen tersedia.
+            </div>
           ) : (
-            <div className="overflow-hidden rounded-md border border-arena-border bg-arena-surface">
+            <div className="overflow-hidden rounded-lg border border-white/[0.07] bg-[#0C0E12]">
               <table className="w-full text-left text-sm">
-                <thead className="border-b border-arena-border bg-arena-dim font-sans text-xs font-semibold uppercase tracking-wider text-arena-outline">
+                <thead className="border-b border-white/[0.07] bg-white/[0.015] font-mono text-[11px] uppercase tracking-wider text-[#636A75]">
                   <tr>
-                    <th className="px-4 py-2.5">Turnamen</th>
-                    <th className="px-4 py-2.5">Format</th>
-                    <th className="px-4 py-2.5">Status</th>
-                    <th className="px-4 py-2.5 text-right">Slot</th>
+                    <th className="px-4 py-3">Turnamen</th>
+                    <th className="px-4 py-3">Format</th>
+                    <th className="px-4 py-3">Status</th>
+                    <th className="px-4 py-3 text-right">Slot</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-arena-border">
+                <tbody className="divide-y divide-white/[0.05]">
                   {tournaments.map((t) => (
-                    <tr key={t.id} className="transition-colors duration-100 hover:bg-arena-high">
-                      <td className="px-4 py-3 font-medium text-arena-text">
-                        <Link href={`/tournaments/${t.id}`} className="hover:text-arena-accent">
+                    <tr
+                      key={t.id}
+                      className="transition-colors duration-100 hover:bg-white/[0.025]"
+                    >
+                      <td className="px-4 py-3 font-medium text-[#F4F6F8]">
+                        <Link
+                          href={`/tournaments/${t.id}`}
+                          className="transition-colors hover:text-white hover:underline"
+                        >
                           {t.name}
                         </Link>
                       </td>
-                      <td className="px-4 py-3 font-mono text-xs text-arena-muted">{t.format}</td>
+                      <td className="px-4 py-3 font-mono text-xs text-[#9A9FA8]">
+                        {formatTournamentFormat(t.format)}
+                      </td>
                       <td className="px-4 py-3">
                         <StatusBadge status={t.status} />
                       </td>
-                      <td className="px-4 py-3 text-right font-mono text-xs tabular-nums text-arena-muted">
+                      <td className="px-4 py-3 text-right font-mono text-xs tabular-nums text-[#636A75]">
                         {t.max_participants}
                       </td>
                     </tr>
@@ -89,39 +107,44 @@ export function PublicTournamentBoard({
         </section>
 
         <section className="space-y-3 lg:col-span-5">
-          <h2 className="font-display text-lg font-semibold text-arena-text">
+          <h2 className="text-sm font-semibold text-[#F4F6F8]">
             Klasemen{featuredTournament ? ` — ${featuredTournament.name}` : ""}
           </h2>
           {leaderboard.length === 0 ? (
-            <div className="card text-sm text-arena-muted">
+            <div className="surface-panel p-6 text-sm text-[#636A75]">
               Belum ada data klasemen pada turnamen unggulan.
             </div>
           ) : (
-            <div className="overflow-hidden rounded-md border border-arena-border bg-arena-surface">
+            <div className="overflow-hidden rounded-lg border border-white/[0.07] bg-[#0C0E12]">
               <table className="w-full text-left text-sm tabular-nums">
-                <thead className="border-b border-arena-border bg-arena-dim text-xs font-semibold uppercase tracking-wider text-arena-outline">
+                <thead className="border-b border-white/[0.07] bg-white/[0.015] font-mono text-[11px] uppercase tracking-wider text-[#636A75]">
                   <tr>
-                    <th className="px-3 py-2.5">#</th>
-                    <th className="px-3 py-2.5">Peserta</th>
-                    <th className="px-3 py-2.5">M-S-K</th>
-                    <th className="px-3 py-2.5 text-right">Poin</th>
+                    <th className="px-4 py-3">#</th>
+                    <th className="px-3 py-3">Peserta</th>
+                    <th className="px-3 py-3">W-D-L</th>
+                    <th className="px-4 py-3 text-right">Pts</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-arena-border">
+                <tbody className="divide-y divide-white/[0.05]">
                   {leaderboard.map((row) => (
-                    <tr key={row.participant_id} className="hover:bg-arena-high">
+                    <tr
+                      key={row.participant_id}
+                      className="transition-colors hover:bg-white/[0.025]"
+                    >
                       <td
-                        className={`px-3 py-2.5 font-mono font-semibold ${
-                          row.rank === 1 ? "text-arena-gold" : "text-arena-muted"
+                        className={`px-4 py-3 font-mono font-semibold ${
+                          row.rank === 1 ? "text-[#FBBF24]" : "text-[#636A75]"
                         }`}
                       >
                         #{row.rank}
                       </td>
-                      <td className="px-3 py-2.5 font-medium text-arena-text">{row.name}</td>
-                      <td className="px-3 py-2.5 font-mono text-xs text-arena-muted">
+                      <td className="px-3 py-3 font-medium text-[#F4F6F8]">
+                        {row.name}
+                      </td>
+                      <td className="px-3 py-3 font-mono text-xs text-[#636A75]">
                         {row.wins}-{row.draws}-{row.losses}
                       </td>
-                      <td className="px-3 py-2.5 text-right font-mono font-semibold text-arena-accent">
+                      <td className="px-4 py-3 text-right font-mono font-semibold text-[#F4F6F8]">
                         {row.points}
                       </td>
                     </tr>

@@ -60,12 +60,17 @@ export default function TeamsPage() {
     try {
       const created = await apiFetch<TeamOut>("/api/teams", {
         method: "POST",
-        body: JSON.stringify({ name, tag, game_id: Number(gameId), description: description || null }),
+        body: JSON.stringify({
+          name,
+          tag,
+          game_id: Number(gameId),
+          description: description || null,
+        }),
       });
       setName("");
       setTag("");
       setDescription("");
-      setMessage(`Tim ${created.name} berhasil dibuat!`);
+      setMessage(`Tim ${created.name} berhasil dibuat.`);
       await loadTeams();
       await selectTeam(created.id);
     } catch (err) {
@@ -92,29 +97,37 @@ export default function TeamsPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-arena-text">Tim &amp; Squad</h1>
-        <p className="text-sm text-arena-outline">
-          Kelola squad game tim, tambah anggota langsung via username, dan lihat riwayat tim.
+      <div className="border-b border-white/[0.07] pb-5">
+        <div className="font-mono text-[11px] uppercase tracking-[0.14em] text-[#636A75]">
+          Roster &amp; Squad
+        </div>
+        <h1 className="mt-1 text-2xl font-semibold tracking-tight text-[#F4F6F8]">
+          Tim &amp; Squad
+        </h1>
+        <p className="text-sm text-[#9A9FA8]">
+          Bentuk squad untuk game tim, tambah anggota via username, dan pantau riwayat kompetisi.
         </p>
       </div>
 
       {message ? (
-        <div className="rounded-lg border border-arena-accent/60 bg-arena-card p-3 text-sm text-arena-accent">
+        <div className="rounded-md border border-[#34D399]/30 bg-[#34D399]/[0.08] px-4 py-3 text-sm text-[#A7F3D0]">
           {message}
         </div>
       ) : null}
       {error ? (
-        <div role="alert" className="rounded-lg border border-arena-error/50 bg-arena-errorBg/40 p-3 text-sm text-arena-error">
+        <div
+          role="alert"
+          className="rounded-md border border-[#FF4655]/40 bg-[#FF4655]/10 px-4 py-3 text-sm text-[#FF858F]"
+        >
           {error}
         </div>
       ) : null}
 
-      <div className="grid gap-6 lg:grid-cols-3">
-        <div className="space-y-4 lg:col-span-1">
+      <div className="grid gap-6 lg:grid-cols-12">
+        <div className="space-y-5 lg:col-span-4">
           {user ? (
             <form onSubmit={handleCreateTeam} className="card space-y-3">
-              <h2 className="text-base font-semibold text-arena-text">Buat Tim Baru</h2>
+              <h2 className="text-sm font-semibold text-[#F4F6F8]">Buat Tim Baru</h2>
               <input
                 type="text"
                 required
@@ -132,7 +145,7 @@ export default function TeamsPage() {
                 value={tag}
                 onChange={(e) => setTag(e.target.value)}
                 placeholder="Tag (mis. NVS)"
-                className="input-field"
+                className="input-field font-mono uppercase"
               />
               <select
                 value={gameId}
@@ -152,31 +165,34 @@ export default function TeamsPage() {
                 placeholder="Deskripsi singkat"
                 className="input-field"
               />
-              <button type="submit" className="btn-primary w-full">
+              <button type="submit" className="btn-primary w-full text-xs">
                 Buat Tim
               </button>
             </form>
           ) : null}
 
-          <div className="card space-y-2">
-            <h2 className="text-base font-semibold text-arena-text">Daftar Tim ({teams.length})</h2>
-            <div className="space-y-2">
+          <div className="overflow-hidden rounded-lg border border-white/[0.07] bg-[#0C0E12]">
+            <div className="border-b border-white/[0.06] px-4 py-2.5 font-mono text-[11px] uppercase tracking-wider text-[#636A75]">
+              Daftar Tim ({teams.length})
+            </div>
+            <div className="divide-y divide-white/[0.05]">
               {teams.map((t) => (
                 <button
                   key={t.id}
                   type="button"
                   onClick={() => void selectTeam(t.id)}
-                  className={`w-full rounded-lg border p-3 text-left transition ${
-                    selectedTeam?.id === t.id
-                      ? "border-arena-accent bg-arena-high"
-                      : "border-arena-border bg-arena-bg hover:border-arena-outline"
+                  className={`flex w-full items-center gap-3 px-4 py-3 text-left transition-colors ${
+                    selectedTeam?.id === t.id ? "bg-white/[0.06]" : "hover:bg-white/[0.03]"
                   }`}
                 >
-                  <div className="font-semibold text-arena-text">
-                    [{t.tag}] {t.name}
-                  </div>
-                  <div className="text-xs text-arena-outline">
-                    Game #{t.game_id} • {t.member_count} anggota
+                  <span className="inline-flex h-9 w-11 shrink-0 items-center justify-center rounded border border-white/[0.1] bg-[#11141A] font-mono text-[10px] font-semibold uppercase text-[#F4F6F8]">
+                    {t.tag}
+                  </span>
+                  <div className="min-w-0">
+                    <div className="truncate text-sm font-medium text-[#F4F6F8]">{t.name}</div>
+                    <div className="font-mono text-[11px] text-[#636A75]">
+                      Game #{t.game_id} · {t.member_count} anggota
+                    </div>
                   </div>
                 </button>
               ))}
@@ -184,15 +200,20 @@ export default function TeamsPage() {
           </div>
         </div>
 
-        <div className="lg:col-span-2">
+        <div className="lg:col-span-8">
           {selectedTeam ? (
-            <div className="card space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h2 className="text-xl font-bold text-arena-text">
-                    [{selectedTeam.tag}] {selectedTeam.name}
-                  </h2>
-                  <p className="text-sm text-arena-outline">{selectedTeam.description || "Tanpa deskripsi."}</p>
+            <div className="card space-y-5">
+              <div className="flex flex-wrap items-start justify-between gap-4 border-b border-white/[0.07] pb-4">
+                <div className="flex items-center gap-3">
+                  <div className="flex h-11 w-14 items-center justify-center rounded-md border border-white/[0.14] bg-[#11141A] font-mono text-xs font-semibold text-[#F4F6F8]">
+                    {selectedTeam.tag}
+                  </div>
+                  <div>
+                    <h2 className="text-lg font-semibold text-[#F4F6F8]">{selectedTeam.name}</h2>
+                    <p className="text-xs text-[#9A9FA8]">
+                      {selectedTeam.description || "Tanpa deskripsi."}
+                    </p>
+                  </div>
                 </div>
                 {user && user.id !== selectedTeam.leader_id ? (
                   <button
@@ -202,30 +223,29 @@ export default function TeamsPage() {
                         .then(() => selectTeam(selectedTeam.id))
                         .catch((err) => setError(err.message))
                     }
-                    className="btn-secondary text-xs text-arena-error"
+                    className="btn-secondary text-xs text-[#FF858F]"
                   >
                     Keluar Tim
                   </button>
                 ) : null}
               </div>
 
-              <div>
-                <h3 className="mb-2 text-sm font-semibold text-arena-text">
-                  Anggota ({selectedTeam.members.length})
+              <div className="space-y-2">
+                <h3 className="font-mono text-[11px] uppercase tracking-wider text-[#636A75]">
+                  Roster ({selectedTeam.members.length})
                 </h3>
-                <div className="space-y-2">
+                <div className="divide-y divide-white/[0.05] overflow-hidden rounded-md border border-white/[0.07] bg-[#07080A]">
                   {selectedTeam.members.map((m) => (
                     <div
                       key={m.user_id}
-                      className="flex items-center justify-between rounded-lg border border-arena-border bg-arena-bg px-3 py-2 text-sm"
+                      className="flex items-center justify-between px-4 py-2.5 text-sm"
                     >
-                      <span>
-                        {m.username}{" "}
-                        <span className="ml-1 rounded bg-arena-high px-1.5 py-0.5 text-xs text-arena-muted">
-                          {m.role}
-                        </span>
-                      </span>
-                      {user?.id === selectedTeam.leader_id && m.user_id !== selectedTeam.leader_id ? (
+                      <div className="flex items-center gap-2">
+                        <span className="font-medium text-[#F4F6F8]">{m.username}</span>
+                        <span className="badge">{m.role}</span>
+                      </div>
+                      {user?.id === selectedTeam.leader_id &&
+                      m.user_id !== selectedTeam.leader_id ? (
                         <button
                           type="button"
                           onClick={() =>
@@ -235,7 +255,7 @@ export default function TeamsPage() {
                               .then(() => selectTeam(selectedTeam.id))
                               .catch((err) => setError(err.message))
                           }
-                          className="text-xs text-arena-error hover:underline"
+                          className="text-xs text-[#FF858F] hover:underline"
                         >
                           Hapus
                         </button>
@@ -255,21 +275,23 @@ export default function TeamsPage() {
                     placeholder="Tambah anggota via username..."
                     className="input-field"
                   />
-                  <button type="submit" className="btn-primary shrink-0">
+                  <button type="submit" className="btn-primary shrink-0 text-xs">
                     Tambah
                   </button>
                 </form>
               ) : null}
 
-              <div>
-                <h3 className="mb-2 text-sm font-semibold text-arena-text">Riwayat Turnamen Tim</h3>
-                <pre className="max-h-48 overflow-auto rounded-lg bg-arena-bg p-3 text-xs text-arena-muted">
+              <div className="space-y-2">
+                <h3 className="font-mono text-[11px] uppercase tracking-wider text-[#636A75]">
+                  Riwayat Turnamen Tim
+                </h3>
+                <pre className="max-h-56 overflow-auto rounded-md border border-white/[0.06] bg-[#07080A] p-3 font-mono text-xs text-[#9A9FA8]">
                   {JSON.stringify(teamHistory, null, 2)}
                 </pre>
               </div>
             </div>
           ) : (
-            <div className="card text-sm text-arena-outline">
+            <div className="surface-panel p-10 text-center text-sm text-[#636A75]">
               Pilih tim di sebelah kiri untuk melihat roster dan riwayat turnamen.
             </div>
           )}
