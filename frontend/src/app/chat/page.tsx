@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import Link from "next/link";
+import { Lock, Send } from "lucide-react";
 import type { Socket } from "socket.io-client";
 import { apiFetch, ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
@@ -9,7 +11,8 @@ import type { ChatMessageOut, ChatRoomOut } from "@/lib/types";
 
 function roomKey(room: ChatRoomOut): string | null {
   if (room.room_type === "match" && room.match_id) return `match:${room.match_id}`;
-  if (room.room_type === "tournament" && room.tournament_id) return `tournament:${room.tournament_id}`;
+  if (room.room_type === "tournament" && room.tournament_id)
+    return `tournament:${room.tournament_id}`;
   if (room.room_type === "team" && room.team_id) return `team:${room.team_id}`;
   return null;
 }
@@ -90,93 +93,138 @@ export default function ChatPage() {
 
   if (!user) {
     return (
-      <div className="card text-sm text-arena-muted">
-        Silakan masuk terlebih dahulu untuk mengakses ruang obrolan match, turnamen, dan tim.
+      <div className="surface-panel mx-auto max-w-md space-y-3 p-8 text-center">
+        <h1 className="text-lg font-semibold text-[#F4F6F8]">Multi-Room Chat</h1>
+        <p className="text-sm text-[#9A9FA8]">
+          Masuk terlebih dahulu untuk mengakses ruang obrolan match, turnamen, dan tim.
+        </p>
+        <Link href="/auth/login" className="btn-primary text-xs">
+          Masuk Akun
+        </Link>
       </div>
     );
   }
 
   return (
-    <div className="space-y-4">
-      <div>
-        <h1 className="text-2xl font-bold text-arena-text">Chat Multi-Room</h1>
-        <p className="text-sm text-arena-outline">
-          Terhubung ke Socket.IO (match, tournament, team). Rate limit 5 pesan / 10 detik.
+    <div className="space-y-5">
+      <div className="border-b border-white/[0.07] pb-4">
+        <div className="font-mono text-[11px] uppercase tracking-[0.14em] text-[#636A75]">
+          Socket.IO Channels
+        </div>
+        <h1 className="mt-1 text-2xl font-semibold tracking-tight text-[#F4F6F8]">
+          Chat Multi-Room
+        </h1>
+        <p className="text-sm text-[#9A9FA8]">
+          Rate limit 5 pesan / 10 detik. Ruang match terkunci otomatis setelah hasil diverifikasi.
         </p>
       </div>
 
       {error ? (
-        <div role="alert" className="rounded-lg border border-arena-error/50 bg-arena-errorBg/40 p-3 text-sm text-arena-error">
+        <div
+          role="alert"
+          className="rounded-md border border-[#FF4655]/40 bg-[#FF4655]/10 px-4 py-3 text-sm text-[#FF858F]"
+        >
           {error}
         </div>
       ) : null}
 
-      <div className="grid gap-6 lg:grid-cols-3">
-        <div className="card space-y-2 lg:col-span-1">
-          <h2 className="text-base font-semibold text-arena-text">Ruang Tersedia ({rooms.length})</h2>
-          {rooms.length === 0 ? (
-            <p className="text-sm text-arena-outline">Belum ada room yang bisa diakses.</p>
-          ) : (
-            rooms.map((r) => (
-              <button
-                key={r.id}
-                type="button"
-                onClick={() => setActiveRoom(r)}
-                className={`w-full rounded-lg border p-3 text-left text-sm transition ${
-                  activeRoom?.id === r.id
-                    ? "border-arena-accent bg-arena-high"
-                    : "border-arena-border bg-arena-bg hover:border-arena-outline"
-                }`}
-              >
-                <div className="font-semibold text-arena-text">{r.label}</div>
-                <div className="mt-1 flex items-center justify-between text-xs text-arena-outline">
-                  <span>{r.room_type}</span>
-                  {r.is_read_only ? <span className="text-arena-gold">Read-Only</span> : null}
-                </div>
-              </button>
-            ))
-          )}
+      <div className="grid min-h-[520px] overflow-hidden rounded-lg border border-white/[0.08] bg-[#0C0E12] lg:grid-cols-12">
+        {/* Room Sidebar */}
+        <div className="border-b border-white/[0.07] bg-[#090B0E] lg:col-span-4 lg:border-b-0 lg:border-r">
+          <div className="border-b border-white/[0.06] px-4 py-3 font-mono text-[11px] uppercase tracking-wider text-[#636A75]">
+            Channels ({rooms.length})
+          </div>
+          <div className="max-h-[460px] divide-y divide-white/[0.05] overflow-auto">
+            {rooms.length === 0 ? (
+              <p className="p-4 text-xs text-[#636A75]">Belum ada room yang bisa diakses.</p>
+            ) : (
+              rooms.map((r) => {
+                const active = activeRoom?.id === r.id;
+                return (
+                  <button
+                    key={r.id}
+                    type="button"
+                    onClick={() => setActiveRoom(r)}
+                    className={`w-full px-4 py-3 text-left transition-colors ${
+                      active ? "bg-white/[0.06]" : "hover:bg-white/[0.03]"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="truncate text-sm font-medium text-[#F4F6F8]">
+                        {r.label}
+                      </span>
+                      {r.is_read_only ? (
+                        <Lock className="h-3.5 w-3.5 shrink-0 text-[#FBBF24]" />
+                      ) : null}
+                    </div>
+                    <div className="mt-1 font-mono text-[10px] uppercase tracking-wider text-[#636A75]">
+                      {r.room_type}
+                      {r.is_read_only ? " · Read-Only" : ""}
+                    </div>
+                  </button>
+                );
+              })
+            )}
+          </div>
         </div>
 
-        <div className="card flex flex-col justify-between space-y-4 lg:col-span-2">
+        {/* Message Pane */}
+        <div className="flex flex-col lg:col-span-8">
           {activeRoom ? (
             <>
-              <div className="flex items-center justify-between border-b border-arena-border pb-3">
+              <div className="flex items-center justify-between border-b border-white/[0.07] px-5 py-3">
                 <div>
-                  <h2 className="font-semibold text-arena-text">{activeRoom.label}</h2>
-                  <span className="text-xs text-arena-outline">Tipe: {activeRoom.room_type}</span>
+                  <h2 className="text-sm font-semibold text-[#F4F6F8]">{activeRoom.label}</h2>
+                  <span className="font-mono text-[10px] uppercase tracking-wider text-[#636A75]">
+                    {activeRoom.room_type} channel
+                  </span>
                 </div>
                 {activeRoom.is_read_only ? (
-                  <span className="badge bg-arena-gold/15 text-arena-gold">
-                    Match Verified — Read Only
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-[#FBBF24]/30 bg-[#FBBF24]/10 px-2.5 py-0.5 font-mono text-[11px] text-[#FDE68A]">
+                    <Lock className="h-3 w-3" />
+                    Read-Only
                   </span>
                 ) : null}
               </div>
 
-              <div className="max-h-96 space-y-2 overflow-auto pr-1">
+              <div className="flex-1 space-y-2.5 overflow-auto p-5">
                 {messages.length === 0 ? (
-                  <p className="text-sm text-arena-outline">Belum ada pesan di ruang ini.</p>
+                  <p className="text-sm text-[#636A75]">Belum ada pesan di channel ini.</p>
                 ) : (
-                  messages.map((m) => (
-                    <div
-                      key={m.id}
-                      className={`rounded-lg border p-2.5 text-sm ${
-                        m.sender_id === user.id
-                          ? "border-arena-accent/60 bg-arena-high"
-                          : "border-arena-border bg-arena-bg"
-                      }`}
-                    >
-                      <div className="flex items-center justify-between text-xs text-arena-outline">
-                        <span className="font-semibold text-arena-text">{m.sender_username}</span>
-                        <span>{m.created_at ? new Date(m.created_at).toLocaleTimeString("id-ID") : ""}</span>
+                  messages.map((m) => {
+                    const isMe = m.sender_id === user.id;
+                    return (
+                      <div
+                        key={m.id}
+                        className={`flex flex-col ${isMe ? "items-end" : "items-start"}`}
+                      >
+                        <div className="mb-1 flex items-center gap-2 font-mono text-[10px] text-[#636A75]">
+                          <span>{m.sender_username}</span>
+                          <span>
+                            {m.created_at
+                              ? new Date(m.created_at).toLocaleTimeString("id-ID")
+                              : ""}
+                          </span>
+                        </div>
+                        <div
+                          className={`max-w-[80%] rounded-md border px-3.5 py-2 text-sm ${
+                            isMe
+                              ? "border-white/[0.14] bg-white/[0.08] text-[#F4F6F8]"
+                              : "border-white/[0.07] bg-[#11141A] text-[#D4D8DF]"
+                          }`}
+                        >
+                          {m.content}
+                        </div>
                       </div>
-                      <p className="mt-1 text-arena-text">{m.content}</p>
-                    </div>
-                  ))
+                    );
+                  })
                 )}
               </div>
 
-              <form onSubmit={handleSend} className="flex gap-2">
+              <form
+                onSubmit={handleSend}
+                className="flex gap-2 border-t border-white/[0.07] bg-[#090B0E] p-3"
+              >
                 <input
                   type="text"
                   disabled={activeRoom.is_read_only}
@@ -184,7 +232,7 @@ export default function ChatPage() {
                   onChange={(e) => setContent(e.target.value)}
                   placeholder={
                     activeRoom.is_read_only
-                      ? "Room berstatus read-only"
+                      ? "Channel berstatus read-only"
                       : "Tulis pesan (maks 500 karakter)..."
                   }
                   className="input-field"
@@ -192,14 +240,17 @@ export default function ChatPage() {
                 <button
                   type="submit"
                   disabled={activeRoom.is_read_only}
-                  className="btn-primary shrink-0"
+                  className="btn-primary shrink-0 px-3.5 text-xs"
                 >
+                  <Send className="h-3.5 w-3.5" />
                   Kirim
                 </button>
               </form>
             </>
           ) : (
-            <p className="text-sm text-arena-outline">Pilih room di sebelah kiri.</p>
+            <div className="flex flex-1 items-center justify-center p-8 text-sm text-[#636A75]">
+              Pilih channel di panel kiri untuk mulai berdiskusi.
+            </div>
           )}
         </div>
       </div>

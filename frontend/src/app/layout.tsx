@@ -1,46 +1,55 @@
 import type { Metadata } from "next";
-import { Archivo, Commissioner, Source_Code_Pro } from "next/font/google";
+import { JetBrains_Mono, Plus_Jakarta_Sans } from "next/font/google";
 import "./globals.css";
 import { AuthProvider } from "@/lib/auth";
 import { Navbar } from "@/components/Navbar";
 
-const archivo = Archivo({
+const plusJakartaSans = Plus_Jakarta_Sans({
   subsets: ["latin"],
-  weight: ["600", "700"],
-  variable: "--font-archivo",
+  weight: ["400", "500", "600", "700"],
+  variable: "--font-sans",
   display: "swap",
 });
 
-const commissioner = Commissioner({
+const jetbrainsMono = JetBrains_Mono({
   subsets: ["latin"],
   weight: ["400", "500", "600"],
-  variable: "--font-commissioner",
-  display: "swap",
-});
-
-const sourceCodePro = Source_Code_Pro({
-  subsets: ["latin"],
-  weight: ["500", "600"],
-  variable: "--font-source-code-pro",
+  variable: "--font-mono",
   display: "swap",
 });
 
 export const metadata: Metadata = {
-  title: "BattleHub — Competitive Esports Tournament & Community",
+  title: "BattleHub — Competitive Esports Tournament Platform",
   description:
-    "Platform turnamen esports Indonesia: bracket kompetitif, verifikasi skor, tim, chat real-time, dan social gaming.",
+    "Platform kompetisi esports minimalis dan presisi: bracket turnamen, verifikasi skor real-time, tim, dan komunitas.",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html
       lang="id"
-      className={`${archivo.variable} ${commissioner.variable} ${sourceCodePro.variable}`}
+      className={`${plusJakartaSans.variable} ${jetbrainsMono.variable}`}
     >
-      <body className="min-h-screen bg-arena-bg font-sans text-arena-text antialiased">
+      <body className="flex min-h-screen flex-col bg-[#07080A] font-sans text-[#F4F6F8] antialiased selection:bg-[#FF4655]/30 selection:text-white">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-0 z-0 opacity-[0.02]"
+          style={{
+            backgroundImage:
+              "url(\"data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E\")",
+          }}
+        />
         <AuthProvider>
           <Navbar />
-          <main className="mx-auto max-w-[1440px] px-4 py-6 sm:px-8">{children}</main>
+          <main className="relative z-10 mx-auto w-full max-w-[1360px] flex-1 px-4 py-8 sm:px-6 lg:px-8">
+            {children}
+          </main>
+          <footer className="relative z-10 mt-12 border-t border-white/[0.06] bg-[#050608]/60">
+            <div className="mx-auto flex max-w-[1360px] flex-wrap items-center justify-between gap-2 px-4 py-5 font-mono text-[11px] text-[#636A75] sm:px-6 lg:px-8">
+              <span>BattleHub · Competitive Esports Platform</span>
+              <span>FastAPI · Socket.IO · Next.js</span>
+            </div>
+          </footer>
         </AuthProvider>
       </body>
     </html>

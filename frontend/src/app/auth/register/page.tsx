@@ -31,24 +31,32 @@ export default function RegisterPage() {
   }
 
   return (
-    <div className="mx-auto max-w-md py-8">
-      <div className="card space-y-5">
-        <div>
-          <h1 className="text-2xl font-bold text-arena-text">Daftar Akun BattleHub</h1>
-          <p className="mt-1 text-sm text-arena-outline">
+    <div className="mx-auto max-w-sm py-10">
+      <div className="card-elevated space-y-6 p-6">
+        <div className="space-y-1">
+          <div className="font-mono text-[11px] uppercase tracking-[0.14em] text-[#636A75]">
+            BattleHub Auth
+          </div>
+          <h1 className="text-xl font-semibold tracking-tight text-[#F4F6F8]">
+            Daftar Akun Baru
+          </h1>
+          <p className="text-xs text-[#9A9FA8]">
             Password minimal 8 karakter dengan huruf besar, huruf kecil, dan angka.
           </p>
         </div>
 
         {error ? (
-          <div role="alert" className="rounded-lg border border-arena-error/50 bg-arena-errorBg/40 p-3 text-sm text-arena-error">
+          <div
+            role="alert"
+            className="rounded-md border border-[#FF4655]/40 bg-[#FF4655]/10 p-3 text-xs text-[#FF858F]"
+          >
             {error}
           </div>
         ) : null}
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label htmlFor="reg-username" className="mb-1 block text-sm font-medium text-arena-text">
+            <label htmlFor="reg-username" className="mb-1 block text-xs font-medium text-[#9A9FA8]">
               Username
             </label>
             <input
@@ -62,7 +70,7 @@ export default function RegisterPage() {
             />
           </div>
           <div>
-            <label htmlFor="reg-email" className="mb-1 block text-sm font-medium text-arena-text">
+            <label htmlFor="reg-email" className="mb-1 block text-xs font-medium text-[#9A9FA8]">
               Email
             </label>
             <input
@@ -75,7 +83,7 @@ export default function RegisterPage() {
             />
           </div>
           <div>
-            <label htmlFor="reg-password" className="mb-1 block text-sm font-medium text-arena-text">
+            <label htmlFor="reg-password" className="mb-1 block text-xs font-medium text-[#9A9FA8]">
               Password
             </label>
             <input
@@ -89,7 +97,7 @@ export default function RegisterPage() {
             />
           </div>
           <div>
-            <label htmlFor="reg-role" className="mb-1 block text-sm font-medium text-arena-text">
+            <label htmlFor="reg-role" className="mb-1 block text-xs font-medium text-[#9A9FA8]">
               Peran
             </label>
             <select
@@ -102,14 +110,14 @@ export default function RegisterPage() {
               <option value="organizer">Organizer</option>
             </select>
           </div>
-          <button type="submit" disabled={submitting} className="btn-primary w-full">
+          <button type="submit" disabled={submitting} className="btn-primary w-full text-xs">
             {submitting ? "Mendaftar..." : "Daftar & Masuk"}
           </button>
         </form>
 
-        <p className="text-center text-sm text-arena-outline">
+        <p className="text-center text-xs text-[#636A75]">
           Sudah punya akun?{" "}
-          <Link href="/auth/login" className="font-medium text-arena-accent hover:underline">
+          <Link href="/auth/login" className="font-medium text-[#F4F6F8] hover:underline">
             Masuk di sini
           </Link>
         </p>

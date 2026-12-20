@@ -77,7 +77,7 @@ export default function UserProfilePage() {
 
   if (!profile) {
     return (
-      <div className="card text-sm text-arena-outline">
+      <div className="surface-panel p-6 text-sm text-[#636A75]">
         {error || "Memuat profil pengguna..."}
       </div>
     );
@@ -86,29 +86,52 @@ export default function UserProfilePage() {
   return (
     <div className="space-y-6">
       <div className="card flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-arena-text">
-            {profile.display_name || profile.username}
-          </h1>
-          <div className="mt-1 text-sm text-arena-outline">
-            @{profile.username} • {profile.role}
+        <div className="flex items-start gap-4">
+          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-md border border-white/[0.14] bg-[#11141A] font-mono text-sm font-semibold uppercase text-[#F4F6F8]">
+            {profile.username.slice(0, 2)}
           </div>
-          {profile.bio ? <p className="mt-2 text-sm text-arena-text">{profile.bio}</p> : null}
-          <div className="mt-3 flex flex-wrap gap-4 text-xs text-arena-muted">
-            <span>Followers: {profile.followers_count}</span>
-            <span>Following: {profile.following_count}</span>
-            <span>Posts: {profile.posts_count}</span>
-            <span>Turnamen: {profile.tournaments_played}</span>
-            <span>Menang: {profile.wins}</span>
+          <div>
+            <h1 className="text-xl font-semibold text-[#F4F6F8]">
+              {profile.display_name || profile.username}
+            </h1>
+            <div className="mt-0.5 font-mono text-xs text-[#636A75]">
+              @{profile.username} · {profile.role}
+            </div>
+            {profile.bio ? <p className="mt-2 text-sm text-[#9A9FA8]">{profile.bio}</p> : null}
+            <div className="mt-3 flex flex-wrap gap-5 font-mono text-xs tabular-nums text-[#9A9FA8]">
+              <span>
+                <strong className="text-[#F4F6F8]">{profile.followers_count}</strong> followers
+              </span>
+              <span>
+                <strong className="text-[#F4F6F8]">{profile.following_count}</strong> following
+              </span>
+              <span>
+                <strong className="text-[#F4F6F8]">{profile.posts_count}</strong> posts
+              </span>
+              <span>
+                <strong className="text-[#F4F6F8]">{profile.tournaments_played}</strong> turnamen
+              </span>
+              <span>
+                <strong className="text-[#34D399]">{profile.wins}</strong> menang
+              </span>
+            </div>
           </div>
         </div>
 
         {user && !isMe ? (
           <div className="flex gap-2">
-            <button type="button" onClick={() => void handleFollow(false)} className="btn-primary text-xs">
+            <button
+              type="button"
+              onClick={() => void handleFollow(false)}
+              className="btn-primary text-xs"
+            >
               Follow
             </button>
-            <button type="button" onClick={() => void handleFollow(true)} className="btn-secondary text-xs">
+            <button
+              type="button"
+              onClick={() => void handleFollow(true)}
+              className="btn-secondary text-xs"
+            >
               Unfollow
             </button>
           </div>
@@ -116,19 +139,22 @@ export default function UserProfilePage() {
       </div>
 
       {message ? (
-        <div className="rounded-lg border border-arena-accent/60 bg-arena-card p-3 text-sm text-arena-accent">
+        <div className="rounded-md border border-[#34D399]/30 bg-[#34D399]/[0.08] px-4 py-3 text-sm text-[#A7F3D0]">
           {message}
         </div>
       ) : null}
       {error ? (
-        <div role="alert" className="rounded-lg border border-arena-error/50 bg-arena-errorBg/40 p-3 text-sm text-arena-error">
+        <div
+          role="alert"
+          className="rounded-md border border-[#FF4655]/40 bg-[#FF4655]/10 px-4 py-3 text-sm text-[#FF858F]"
+        >
           {error}
         </div>
       ) : null}
 
       {isMe ? (
         <form onSubmit={handleUpdateProfile} className="card space-y-3">
-          <h2 className="text-lg font-semibold text-arena-text">Edit Profil Saya</h2>
+          <h2 className="text-sm font-semibold text-[#F4F6F8]">Edit Profil Saya</h2>
           <div className="grid gap-3 sm:grid-cols-2">
             <input
               type="text"
@@ -152,15 +178,17 @@ export default function UserProfilePage() {
             placeholder="Bio singkat"
             className="input-field"
           />
-          <button type="submit" className="btn-primary">
+          <button type="submit" className="btn-primary text-xs">
             Simpan Profil
           </button>
         </form>
       ) : null}
 
       <div className="card space-y-2">
-        <h2 className="text-lg font-semibold text-arena-text">Riwayat Turnamen &amp; Pertandingan</h2>
-        <pre className="max-h-64 overflow-auto rounded-lg bg-arena-bg p-3 text-xs text-arena-muted">
+        <h2 className="font-mono text-[11px] font-semibold uppercase tracking-wider text-[#636A75]">
+          Riwayat Turnamen &amp; Pertandingan
+        </h2>
+        <pre className="max-h-64 overflow-auto rounded-md border border-white/[0.06] bg-[#07080A] p-3 font-mono text-xs text-[#9A9FA8]">
           {JSON.stringify(history, null, 2)}
         </pre>
       </div>

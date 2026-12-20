@@ -38,9 +38,12 @@ export default async function SsrPublicPage() {
   return (
     <div className="space-y-4">
       {fetchError ? (
-        <div role="alert" className="card border-arena-gold/50 bg-arena-card text-arena-gold">
+        <div
+          role="alert"
+          className="rounded-md border border-[#FBBF24]/40 bg-[#FBBF24]/10 px-4 py-3 text-sm text-[#FDE68A]"
+        >
           <div className="font-semibold">Backend SSR fallback</div>
-          <p className="text-sm">{fetchError}</p>
+          <p className="text-xs">{fetchError}</p>
         </div>
       ) : null}
       <PublicTournamentBoard

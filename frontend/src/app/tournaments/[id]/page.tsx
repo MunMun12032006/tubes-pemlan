@@ -1,9 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
+import Link from "next/link";
 import { useParams } from "next/navigation";
+import { ArrowLeft, Download } from "lucide-react";
 import { apiFetch, ApiError, getPublicApiUrl, getStoredToken } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { formatTournamentFormat, getGameMonogram } from "@/lib/format";
 import type {
   LeaderboardRow,
   MatchOut,
@@ -11,13 +14,17 @@ import type {
   TeamOut,
   TournamentDetailOut,
 } from "@/lib/types";
+import { BracketTree } from "@/components/BracketTree";
 import { StatusBadge } from "@/components/StatusBadge";
+
+type TabId = "bracket" | "standings" | "register" | "rules";
 
 export default function TournamentDetailPage() {
   const params = useParams<{ id: string }>();
   const tournamentId = Number(params.id);
   const { user } = useAuth();
 
+  const [activeTab, setActiveTab] = useState<TabId>("bracket");
   const [detail, setDetail] = useState<TournamentDetailOut | null>(null);
   const [registrations, setRegistrations] = useState<RegistrationOut[]>([]);
   const [matches, setMatches] = useState<MatchOut[]>([]);
@@ -37,8 +44,9 @@ export default function TournamentDetailPage() {
   const [correctionReason, setCorrectionReason] = useState("");
   const [aiResult, setAiResult] = useState<string | null>(null);
 
-  const isOrganizerOrAdmin =
-    user && (user.role === "admin" || (detail && user.id === detail.organizer_id));
+  const isOrganizerOrAdmin = Boolean(
+    user && (user.role === "admin" || (detail && user.id === detail.organizer_id))
+  );
 
   const loadAll = useCallback(async () => {
     setLoading(true);
@@ -101,30 +109,35 @@ export default function TournamentDetailPage() {
   async function handleReportOrCorrect(e: FormEvent, isCorrection: boolean) {
     e.preventDefault();
     if (!reportMatchId) return;
-    await runAction(async () => {
-      if (isCorrection) {
-        await apiFetch(`/api/matches/${reportMatchId}/score`, {
-          method: "PATCH",
-          body: JSON.stringify({
-            score_p1: Number(scoreP1),
-            score_p2: Number(scoreP2),
-            reason: correctionReason,
-            evidence_url: evidenceUrl || null,
-          }),
-        });
-      } else {
-        await apiFetch(`/api/matches/${reportMatchId}/result`, {
-          method: "POST",
-          body: JSON.stringify({
-            score_p1: Number(scoreP1),
-            score_p2: Number(scoreP2),
-            evidence_url: evidenceUrl || null,
-          }),
-        });
-      }
-      setReportMatchId(null);
-      setCorrectionReason("");
-    }, isCorrection ? "Skor berhasil dikoreksi & dicatat di audit log." : "Hasil pertandingan dilaporkan.");
+    await runAction(
+      async () => {
+        if (isCorrection) {
+          await apiFetch(`/api/matches/${reportMatchId}/score`, {
+            method: "PATCH",
+            body: JSON.stringify({
+              score_p1: Number(scoreP1),
+              score_p2: Number(scoreP2),
+              reason: correctionReason,
+              evidence_url: evidenceUrl || null,
+            }),
+          });
+        } else {
+          await apiFetch(`/api/matches/${reportMatchId}/result`, {
+            method: "POST",
+            body: JSON.stringify({
+              score_p1: Number(scoreP1),
+              score_p2: Number(scoreP2),
+              evidence_url: evidenceUrl || null,
+            }),
+          });
+        }
+        setReportMatchId(null);
+        setCorrectionReason("");
+      },
+      isCorrection
+        ? "Skor berhasil dikoreksi & dicatat di audit log."
+        : "Hasil pertandingan dilaporkan."
+    );
   }
 
   async function handleEvaluateMatch(matchId: number) {
@@ -158,140 +171,428 @@ export default function TournamentDetailPage() {
       .catch(() => setError("Gagal mengekspor leaderboard."));
   }
 
-  if (loading) return <div className="card text-sm text-arena-outline">Memuat detail turnamen...</div>;
-  if (!detail) return <div className="card text-sm text-arena-error">Turnamen tidak ditemukan.</div>;
+  if (loading) {
+    return (
+      <div className="space-y-4">
+        <div className="surface-panel h-32 animate-pulse" />
+        <div className="surface-panel h-64 animate-pulse" />
+      </div>
+    );
+  }
+
+  if (!detail) {
+    return (
+      <div className="surface-panel p-6 text-sm text-[#FF858F]">
+        Turnamen tidak ditemukan.
+      </div>
+    );
+  }
+
+  const slotPercent = Math.min(
+    100,
+    Math.round((detail.participants / Math.max(detail.max_participants, 1)) * 100)
+  );
+  const checkedInCount = registrations.filter((r) => r.checked_in).length;
+
+  const tabs: Array<{ id: TabId; label: string; count?: number }> = [
+    { id: "bracket", label: "Bracket & Match", count: matches.length },
+    { id: "standings", label: "Klasemen", count: leaderboard.length },
+    { id: "register", label: "Pendaftaran & Check-In", count: registrations.length },
+    { id: "rules", label: "Aturan & Info" },
+  ];
 
   return (
     <div className="space-y-6">
-      <div className="card space-y-3">
+      <div>
+        <Link
+          href="/tournaments"
+          className="inline-flex items-center gap-1.5 text-xs font-medium text-[#9A9FA8] transition-colors hover:text-[#F4F6F8]"
+        >
+          <ArrowLeft className="h-3.5 w-3.5" />
+          Kembali ke Turnamen
+        </Link>
+      </div>
+
+      {/* Header Card */}
+      <div
+        className="relative overflow-hidden rounded-lg border border-white/[0.08] bg-[#0C0E12] p-6"
+        style={{ boxShadow: "inset 0 1px 0 rgba(255,255,255,0.08)" }}
+      >
+        {detail.status === "ongoing" ? (
+          <div
+            aria-hidden="true"
+            className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-[#FF4655]/70 to-transparent"
+          />
+        ) : null}
+
         <div className="flex flex-wrap items-start justify-between gap-4">
-          <div>
-            <div className="flex items-center gap-2">
-              <h1 className="text-2xl font-bold text-arena-text">{detail.name}</h1>
-              <StatusBadge status={detail.status} />
+          <div className="flex items-start gap-4">
+            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-md border border-white/[0.12] bg-[#11141A] font-mono text-xs font-semibold text-[#F4F6F8]">
+              {getGameMonogram(detail.game.name)}
             </div>
-            <p className="mt-1 text-sm text-arena-muted">
-              {detail.game.name} • {detail.format} • {detail.game.participant_type} (team_size:{" "}
-              {detail.game.team_size}) • {detail.participants}/{detail.max_participants} peserta
-            </p>
+            <div className="space-y-1.5">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <h1 className="text-2xl font-semibold tracking-tight text-[#F4F6F8]">
+                  {detail.name}
+                </h1>
+                <StatusBadge status={detail.status} />
+              </div>
+              <div className="flex flex-wrap items-center gap-2 text-xs text-[#9A9FA8]">
+                <span>{detail.game.name}</span>
+                <span className="text-[#636A75]">·</span>
+                <span className="font-mono">{formatTournamentFormat(detail.format)}</span>
+                <span className="text-[#636A75]">·</span>
+                <span className="capitalize">
+                  {detail.game.participant_type === "team"
+                    ? `Tim (${detail.game.team_size}v${detail.game.team_size})`
+                    : "Individu"}
+                </span>
+                <span className="text-[#636A75]">·</span>
+                <span className="font-mono">BO{detail.game.default_best_of}</span>
+              </div>
+            </div>
           </div>
+
           <div className="flex flex-wrap gap-2">
-            <button type="button" onClick={() => handleExport("csv")} className="btn-secondary text-xs">
-              Ekspor CSV
+            <button
+              type="button"
+              onClick={() => handleExport("csv")}
+              className="btn-secondary h-8 px-3 text-xs"
+            >
+              <Download className="h-3.5 w-3.5" />
+              Export CSV
             </button>
-            <button type="button" onClick={() => handleExport("json")} className="btn-secondary text-xs">
-              Ekspor JSON
+            <button
+              type="button"
+              onClick={() => handleExport("json")}
+              className="btn-secondary h-8 px-3 text-xs"
+            >
+              <Download className="h-3.5 w-3.5" />
+              Export JSON
             </button>
           </div>
         </div>
-        {detail.description ? <p className="text-sm text-arena-muted">{detail.description}</p> : null}
-        {detail.rules ? (
-          <div className="rounded-lg border border-arena-border bg-arena-bg p-3 text-xs text-arena-muted">
-            <span className="font-semibold text-arena-text">Aturan: </span>
-            {detail.rules}
+
+        {/* Participant Slot Bar */}
+        <div className="mt-5 space-y-1.5">
+          <div className="flex items-center justify-between font-mono text-[11px] text-[#636A75]">
+            <span>
+              Peserta Terdaftar · Check-in: {checkedInCount}
+            </span>
+            <span className="tabular-nums text-[#9A9FA8]">
+              {detail.participants} / {detail.max_participants} slot ({slotPercent}%)
+            </span>
           </div>
-        ) : null}
+          <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/[0.06]">
+            <div
+              className={`h-full rounded-full transition-all duration-300 ${
+                detail.status === "ongoing" ? "bg-[#FF4655]" : "bg-[#F4F6F8]"
+              }`}
+              style={{ width: `${slotPercent}%` }}
+            />
+          </div>
+        </div>
       </div>
 
+      {/* Feedback banners */}
       {message ? (
-        <div className="rounded-lg border border-arena-accent/60 bg-arena-card p-3 text-sm text-arena-accent">
+        <div className="rounded-md border border-[#34D399]/30 bg-[#34D399]/[0.08] px-4 py-3 text-sm text-[#A7F3D0]">
           {message}
         </div>
       ) : null}
       {error ? (
-        <div role="alert" className="rounded-lg border border-arena-error/50 bg-arena-errorBg/40 p-3 text-sm text-arena-error">
+        <div
+          role="alert"
+          className="rounded-md border border-[#FF4655]/40 bg-[#FF4655]/10 px-4 py-3 text-sm text-[#FF858F]"
+        >
           {error}
         </div>
       ) : null}
-      {aiResult ? (
-        <div className="card border-arena-accent/60">
-          <h2 className="text-sm font-semibold text-arena-accent">Hasil AI Evaluator</h2>
-          <pre className="mt-2 overflow-auto text-xs text-arena-text">{aiResult}</pre>
+
+      {/* Hairline Tab Bar */}
+      <div className="flex gap-1 overflow-x-auto border-b border-white/[0.08]">
+        {tabs.map((tab) => {
+          const active = activeTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setActiveTab(tab.id)}
+              className={`relative inline-flex items-center gap-2 whitespace-nowrap px-4 py-2.5 text-sm font-medium transition-colors ${
+                active ? "text-[#F4F6F8]" : "text-[#636A75] hover:text-[#9A9FA8]"
+              }`}
+            >
+              <span>{tab.label}</span>
+              {typeof tab.count === "number" ? (
+                <span className="rounded bg-white/[0.05] px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-[#9A9FA8]">
+                  {tab.count}
+                </span>
+              ) : null}
+              {active ? (
+                <span className="absolute inset-x-0 bottom-0 h-[2px] bg-[#F4F6F8]" />
+              ) : null}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Tab 1: Bracket & Match */}
+      {activeTab === "bracket" ? (
+        <div className="space-y-5">
+          <BracketTree
+            matches={matches}
+            format={detail.format}
+            canInteract={Boolean(user)}
+            isOrganizerOrAdmin={isOrganizerOrAdmin}
+            onSelectReport={(id) => setReportMatchId(id)}
+            onVerify={(id) =>
+              void runAction(
+                () => apiFetch(`/api/matches/${id}/verify`, { method: "POST" }),
+                `Match #${id} diverifikasi.`
+              )
+            }
+            onEvaluate={(id) => void handleEvaluateMatch(id)}
+          />
+
+          {reportMatchId ? (
+            <form
+              onSubmit={(e) => handleReportOrCorrect(e, Boolean(correctionReason.trim()))}
+              className="card-elevated space-y-4"
+            >
+              <div className="flex items-center justify-between border-b border-white/[0.07] pb-3">
+                <h3 className="text-sm font-semibold text-[#F4F6F8]">
+                  Input Skor Match <span className="font-mono text-[#9A9FA8]">#{reportMatchId}</span>
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setReportMatchId(null)}
+                  className="text-xs text-[#9A9FA8] hover:text-[#F4F6F8]"
+                >
+                  Tutup
+                </button>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-3">
+                <div>
+                  <label className="mb-1 block text-xs text-[#9A9FA8]">Skor P1 / T1</label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={scoreP1}
+                    onChange={(e) => setScoreP1(Number(e.target.value))}
+                    className="input-field font-mono tabular-nums"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs text-[#9A9FA8]">Skor P2 / T2</label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={scoreP2}
+                    onChange={(e) => setScoreP2(Number(e.target.value))}
+                    className="input-field font-mono tabular-nums"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs text-[#9A9FA8]">
+                    Evidence URL (https://)
+                  </label>
+                  <input
+                    type="url"
+                    value={evidenceUrl}
+                    onChange={(e) => setEvidenceUrl(e.target.value)}
+                    className="input-field"
+                    placeholder="https://..."
+                  />
+                </div>
+              </div>
+              {isOrganizerOrAdmin ? (
+                <div>
+                  <label className="mb-1 block text-xs text-[#9A9FA8]">
+                    Alasan Koreksi (opsional untuk lapor biasa; wajib min 5 karakter untuk koreksi)
+                  </label>
+                  <input
+                    type="text"
+                    value={correctionReason}
+                    onChange={(e) => setCorrectionReason(e.target.value)}
+                    className="input-field"
+                    placeholder="Contoh: Revisi bukti screenshot round 3"
+                  />
+                </div>
+              ) : null}
+              <button type="submit" className="btn-primary text-xs">
+                {correctionReason.trim() ? "Koreksi Skor (PATCH)" : "Kirim Laporan Skor"}
+              </button>
+            </form>
+          ) : null}
+
+          {aiResult ? (
+            <div className="surface-panel space-y-2 p-5">
+              <div className="flex items-center justify-between">
+                <h3 className="font-mono text-xs font-semibold uppercase tracking-wider text-[#9A9FA8]">
+                  Hasil AI Evaluator
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setAiResult(null)}
+                  className="text-xs text-[#636A75] hover:text-[#F4F6F8]"
+                >
+                  Tutup
+                </button>
+              </div>
+              <pre className="overflow-auto rounded-md border border-white/[0.06] bg-[#07080A] p-3 font-mono text-xs text-[#D4D8DF]">
+                {aiResult}
+              </pre>
+            </div>
+          ) : null}
         </div>
       ) : null}
 
-      {user ? (
-        <div className="grid gap-6 lg:grid-cols-2">
-          <form onSubmit={handleRegister} className="card space-y-3">
-            <h2 className="text-lg font-semibold text-arena-text">Pendaftaran &amp; Check-In</h2>
-            {detail.game.participant_type === "team" ? (
-              <div>
-                <label className="mb-1 block text-xs text-arena-muted">Pilih Tim</label>
-                <select
-                  value={selectedTeamId}
-                  onChange={(e) => setSelectedTeamId(e.target.value ? Number(e.target.value) : "")}
-                  className="input-field"
-                  required
-                >
-                  <option value="">-- Pilih Tim --</option>
-                  {myTeams.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      [{t.tag}] {t.name}
-                    </option>
+      {/* Tab 2: Standings */}
+      {activeTab === "standings" ? (
+        <div className="space-y-3">
+          {leaderboard.length === 0 ? (
+            <div className="surface-panel p-8 text-center text-sm text-[#636A75]">
+              Belum ada skor terverifikasi untuk klasemen.
+            </div>
+          ) : (
+            <div className="overflow-hidden rounded-lg border border-white/[0.07] bg-[#0C0E12]">
+              <table className="w-full text-left text-sm tabular-nums">
+                <thead className="border-b border-white/[0.07] bg-white/[0.015] font-mono text-[11px] uppercase tracking-wider text-[#636A75]">
+                  <tr>
+                    <th className="px-4 py-3">Rank</th>
+                    <th className="px-4 py-3">Peserta</th>
+                    <th className="px-4 py-3">Main</th>
+                    <th className="px-4 py-3">W - D - L</th>
+                    <th className="px-4 py-3 text-right">Points</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-white/[0.05]">
+                  {leaderboard.map((row) => (
+                    <tr key={row.participant_id} className="hover:bg-white/[0.025]">
+                      <td
+                        className={`px-4 py-3 font-mono font-semibold ${
+                          row.rank === 1 ? "text-[#FBBF24]" : "text-[#636A75]"
+                        }`}
+                      >
+                        #{row.rank}
+                      </td>
+                      <td className="px-4 py-3 font-medium text-[#F4F6F8]">{row.name}</td>
+                      <td className="px-4 py-3 font-mono text-[#9A9FA8]">{row.played}</td>
+                      <td className="px-4 py-3 font-mono text-[#9A9FA8]">
+                        {row.wins} - {row.draws} - {row.losses}
+                      </td>
+                      <td className="px-4 py-3 text-right font-mono font-semibold text-[#F4F6F8]">
+                        {row.points}
+                      </td>
+                    </tr>
                   ))}
-                </select>
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      ) : null}
+
+      {/* Tab 3: Registration & Organizer Controls */}
+      {activeTab === "register" ? (
+        <div className="grid gap-6 lg:grid-cols-2">
+          {user ? (
+            <form onSubmit={handleRegister} className="card space-y-4">
+              <h2 className="text-base font-semibold text-[#F4F6F8]">
+                Pendaftaran &amp; Check-In
+              </h2>
+              {detail.game.participant_type === "team" ? (
+                <div>
+                  <label className="mb-1 block text-xs text-[#9A9FA8]">Pilih Tim</label>
+                  <select
+                    value={selectedTeamId}
+                    onChange={(e) =>
+                      setSelectedTeamId(e.target.value ? Number(e.target.value) : "")
+                    }
+                    className="input-field"
+                    required
+                  >
+                    <option value="">-- Pilih Tim --</option>
+                    {myTeams.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        [{t.tag}] {t.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              ) : null}
+              <div>
+                <label className="mb-1 block text-xs text-[#9A9FA8]">
+                  In-Game ID (opsional)
+                </label>
+                <input
+                  type="text"
+                  value={inGameId}
+                  onChange={(e) => setInGameId(e.target.value)}
+                  className="input-field"
+                  placeholder="IGN#1234"
+                />
               </div>
-            ) : null}
-            <div>
-              <label className="mb-1 block text-xs text-arena-muted">In-Game ID (opsional)</label>
-              <input
-                type="text"
-                value={inGameId}
-                onChange={(e) => setInGameId(e.target.value)}
-                className="input-field"
-                placeholder="IGN#1234"
-              />
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <button type="submit" className="btn-primary">
-                Daftar Turnamen
-              </button>
-              <button
-                type="button"
-                onClick={() =>
-                  runAction(
-                    () =>
-                      apiFetch(`/api/tournaments/${tournamentId}/check-in`, {
-                        method: "POST",
-                        body: JSON.stringify({
-                          team_id: selectedTeamId ? Number(selectedTeamId) : null,
+              <div className="flex flex-wrap gap-2">
+                <button type="submit" className="btn-primary text-xs">
+                  Daftar Turnamen
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    void runAction(
+                      () =>
+                        apiFetch(`/api/tournaments/${tournamentId}/check-in`, {
+                          method: "POST",
+                          body: JSON.stringify({
+                            team_id: selectedTeamId ? Number(selectedTeamId) : null,
+                          }),
                         }),
-                      }),
-                    "Check-in berhasil!"
-                  )
-                }
-                className="btn-secondary"
-              >
-                Check-In
-              </button>
-              <button
-                type="button"
-                onClick={() =>
-                  runAction(
-                    () =>
-                      apiFetch(`/api/tournaments/${tournamentId}/register`, {
-                        method: "DELETE",
-                      }),
-                    "Pendaftaran dibatalkan."
-                  )
-                }
-                className="btn-secondary text-arena-error"
-              >
-                Batal Daftar
-              </button>
+                      "Check-in berhasil!"
+                    )
+                  }
+                  className="btn-secondary text-xs"
+                >
+                  Check-In
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    void runAction(
+                      () =>
+                        apiFetch(`/api/tournaments/${tournamentId}/register`, {
+                          method: "DELETE",
+                        }),
+                      "Pendaftaran dibatalkan."
+                    )
+                  }
+                  className="btn-secondary text-xs text-[#FF858F] hover:border-[#FF4655]/40"
+                >
+                  Batal Daftar
+                </button>
+              </div>
+            </form>
+          ) : (
+            <div className="card space-y-3 text-sm text-[#9A9FA8]">
+              <p>Masuk ke akun Anda untuk mendaftar atau melakukan check-in turnamen.</p>
+              <Link href="/auth/login" className="btn-primary text-xs">
+                Masuk Sekarang
+              </Link>
             </div>
-          </form>
+          )}
 
           {isOrganizerOrAdmin ? (
-            <div className="card space-y-3">
-              <h2 className="text-lg font-semibold text-arena-text">Kontrol Organizer / Admin</h2>
+            <div className="card space-y-4">
+              <h2 className="text-base font-semibold text-[#F4F6F8]">
+                Kontrol Organizer / Admin
+              </h2>
               <div className="flex flex-wrap gap-2">
                 {(["open", "check_in", "ongoing", "finished"] as const).map((st) => (
                   <button
                     key={st}
                     type="button"
                     onClick={() =>
-                      runAction(
+                      void runAction(
                         () =>
                           apiFetch(`/api/tournaments/${tournamentId}/status`, {
                             method: "POST",
@@ -300,7 +601,7 @@ export default function TournamentDetailPage() {
                         `Status diubah ke ${st}.`
                       )
                     }
-                    className="btn-secondary text-xs"
+                    className="btn-secondary px-3 py-1.5 font-mono text-xs"
                   >
                     Set {st}
                   </button>
@@ -308,7 +609,7 @@ export default function TournamentDetailPage() {
                 <button
                   type="button"
                   onClick={() =>
-                    runAction(
+                    void runAction(
                       () =>
                         apiFetch(`/api/tournaments/${tournamentId}/start`, {
                           method: "POST",
@@ -316,179 +617,36 @@ export default function TournamentDetailPage() {
                       "Turnamen dimulai & bracket dibuat!"
                     )
                   }
-                  className="btn-primary text-xs"
+                  className="btn-crimson px-3 py-1.5 text-xs"
                 >
                   Start Turnamen
                 </button>
               </div>
-              <div className="text-xs text-arena-outline">
-                Total terdaftar: {registrations.length} (Check-in:{" "}
-                {registrations.filter((r) => r.checked_in).length})
+              <div className="font-mono text-xs text-[#636A75]">
+                Total terdaftar: {registrations.length} · Check-in: {checkedInCount}
               </div>
             </div>
           ) : null}
         </div>
       ) : null}
 
-      <section className="card space-y-4">
-        <h2 className="text-lg font-semibold text-arena-text">Bracket &amp; Jadwal Match ({matches.length})</h2>
-        {matches.length === 0 ? (
-          <p className="text-sm text-arena-outline">Match belum dibuat. Turnamen harus dimulai terlebih dahulu.</p>
-        ) : (
-          <div className="grid gap-3 md:grid-cols-2">
-            {matches.map((m) => (
-              <div key={m.id} className="rounded-lg border border-arena-border bg-arena-bg p-3.5 text-sm">
-                <div className="flex items-center justify-between">
-                  <span className="font-semibold text-arena-text">
-                    Round {m.round_number} • Match #{m.match_number}
-                  </span>
-                  <StatusBadge status={m.status} />
-                </div>
-                <div className="mt-2 text-xs text-arena-muted">
-                  {m.team1_id || m.team2_id
-                    ? `Team #${m.team1_id ?? "-"} vs Team #${m.team2_id ?? "BYE"}`
-                    : `Player #${m.player1_id ?? "-"} vs Player #${m.player2_id ?? "BYE"}`}
-                </div>
-                {user ? (
-                  <div className="mt-3 flex flex-wrap gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setReportMatchId(m.id)}
-                      className="btn-secondary px-2.5 py-1 text-xs"
-                    >
-                      Lapor / Koreksi Skor
-                    </button>
-                    {isOrganizerOrAdmin ? (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            runAction(
-                              () => apiFetch(`/api/matches/${m.id}/verify`, { method: "POST" }),
-                              `Match #${m.id} diverifikasi.`
-                            )
-                          }
-                          className="btn-primary px-2.5 py-1 text-xs"
-                        >
-                          Verify
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => void handleEvaluateMatch(m.id)}
-                          className="btn-secondary px-2.5 py-1 text-xs"
-                        >
-                          AI Evaluate
-                        </button>
-                      </>
-                    ) : null}
-                  </div>
-                ) : null}
-              </div>
-            ))}
+      {/* Tab 4: Rules & Info */}
+      {activeTab === "rules" ? (
+        <div className="grid gap-6 lg:grid-cols-2">
+          <div className="card space-y-3">
+            <h2 className="text-sm font-semibold text-[#F4F6F8]">Deskripsi Turnamen</h2>
+            <p className="text-sm leading-relaxed text-[#9A9FA8]">
+              {detail.description || "Turnamen esports kompetitif BattleHub."}
+            </p>
           </div>
-        )}
-
-        {reportMatchId ? (
-          <form
-            onSubmit={(e) => handleReportOrCorrect(e, Boolean(correctionReason.trim()))}
-            className="space-y-3 rounded-lg border border-arena-accent/60 bg-arena-surface p-4"
-          >
-            <div className="flex items-center justify-between">
-              <h3 className="font-semibold text-arena-text">Input Skor Match #{reportMatchId}</h3>
-              <button
-                type="button"
-                onClick={() => setReportMatchId(null)}
-                className="text-xs text-arena-outline hover:text-arena-text"
-              >
-                Tutup
-              </button>
-            </div>
-            <div className="grid gap-3 sm:grid-cols-3">
-              <div>
-                <label className="mb-1 block text-xs text-arena-muted">Skor P1 / T1</label>
-                <input
-                  type="number"
-                  min={0}
-                  value={scoreP1}
-                  onChange={(e) => setScoreP1(Number(e.target.value))}
-                  className="input-field"
-                />
-              </div>
-              <div>
-                <label className="mb-1 block text-xs text-arena-muted">Skor P2 / T2</label>
-                <input
-                  type="number"
-                  min={0}
-                  value={scoreP2}
-                  onChange={(e) => setScoreP2(Number(e.target.value))}
-                  className="input-field"
-                />
-              </div>
-              <div>
-                <label className="mb-1 block text-xs text-arena-muted">Evidence URL (https://)</label>
-                <input
-                  type="url"
-                  value={evidenceUrl}
-                  onChange={(e) => setEvidenceUrl(e.target.value)}
-                  className="input-field"
-                  placeholder="https://..."
-                />
-              </div>
-            </div>
-            {isOrganizerOrAdmin ? (
-              <div>
-                <label className="mb-1 block text-xs text-arena-muted">
-                  Alasan Koreksi (isi jika koreksi skor oleh organizer, min 5 karakter)
-                </label>
-                <input
-                  type="text"
-                  value={correctionReason}
-                  onChange={(e) => setCorrectionReason(e.target.value)}
-                  className="input-field"
-                  placeholder="Opsional untuk lapor biasa; wajib untuk koreksi"
-                />
-              </div>
-            ) : null}
-            <button type="submit" className="btn-primary text-xs">
-              {correctionReason.trim() ? "Koreksi Skor (PATCH)" : "Kirim Laporan Skor"}
-            </button>
-          </form>
-        ) : null}
-      </section>
-
-      <section className="card space-y-3">
-        <h2 className="text-lg font-semibold text-arena-text">Leaderboard</h2>
-        {leaderboard.length === 0 ? (
-          <p className="text-sm text-arena-outline">Belum ada skor terverifikasi.</p>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead className="border-b border-arena-border text-xs uppercase text-arena-outline">
-                <tr>
-                  <th className="px-3 py-2">Rank</th>
-                  <th className="px-3 py-2">Peserta</th>
-                  <th className="px-3 py-2">Main</th>
-                  <th className="px-3 py-2">M / S / K</th>
-                  <th className="px-3 py-2">Poin</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-arena-border">
-                {leaderboard.map((row) => (
-                  <tr key={row.participant_id}>
-                    <td className="px-3 py-2 font-semibold text-arena-text">#{row.rank}</td>
-                    <td className="px-3 py-2 text-arena-text">{row.name}</td>
-                    <td className="px-3 py-2 text-arena-muted">{row.played}</td>
-                    <td className="px-3 py-2 text-arena-muted">
-                      {row.wins} / {row.draws} / {row.losses}
-                    </td>
-                    <td className="px-3 py-2 font-bold text-arena-accent">{row.points}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          <div className="card space-y-3">
+            <h2 className="text-sm font-semibold text-[#F4F6F8]">Aturan Kompetisi</h2>
+            <p className="whitespace-pre-line text-sm leading-relaxed text-[#9A9FA8]">
+              {detail.rules || "Ikuti sportivitas dan verifikasi skor melalui organizer resmi."}
+            </p>
           </div>
-        )}
-      </section>
+        </div>
+      ) : null}
     </div>
   );
 }
