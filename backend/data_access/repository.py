@@ -1,4 +1,4 @@
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from models import Game, Match, MatchResult, Registration, Team, TeamMember, Tournament, User
@@ -120,3 +120,86 @@ class TournamentRepository:
             )
         )
         return set(self.db.scalars(stmt).all())
+
+    def find_user_team_registrations_in_tournament(
+        self, tournament_id: int, user_id: int
+    ) -> list[Registration]:
+        stmt = (
+            select(Registration)
+            .join(TeamMember, TeamMember.team_id == Registration.team_id)
+            .where(
+                Registration.tournament_id == tournament_id,
+                TeamMember.user_id == user_id,
+            )
+        )
+        return list(self.db.scalars(stmt).all())
+
+    def list_user_registrations(self, user_id: int) -> list[Registration]:
+        stmt = (
+            select(Registration)
+            .where(Registration.user_id == user_id)
+            .order_by(Registration.id.desc())
+        )
+        return list(self.db.scalars(stmt).all())
+
+    def list_user_team_ids(self, user_id: int) -> list[int]:
+        stmt = select(TeamMember.team_id).where(TeamMember.user_id == user_id)
+        return list(self.db.scalars(stmt).all())
+
+    def list_team_registrations_for_teams(self, team_ids: list[int]) -> list[Registration]:
+        if not team_ids:
+            return []
+        stmt = (
+            select(Registration)
+            .where(Registration.team_id.in_(team_ids))
+            .order_by(Registration.id.desc())
+        )
+        return list(self.db.scalars(stmt).all())
+
+    def list_user_individual_matches(self, user_id: int) -> list[Match]:
+        direct_stmt = select(Match).where(
+            or_(Match.player1_id == user_id, Match.player2_id == user_id)
+        )
+        br_stmt = (
+            select(Match)
+            .join(Tournament, Match.tournament_id == Tournament.id)
+            .join(Registration, Registration.tournament_id == Tournament.id)
+            .where(
+                Registration.user_id == user_id,
+                Tournament.format == "battle_royale_points",
+            )
+        )
+        by_id: dict[int, Match] = {}
+        for m in self.db.scalars(direct_stmt).all():
+            by_id[m.id] = m
+        for m in self.db.scalars(br_stmt).all():
+            by_id[m.id] = m
+        return sorted(
+            by_id.values(),
+            key=lambda m: (-m.tournament_id, m.round_number, m.match_number),
+        )
+
+    def list_matches_for_teams(self, team_ids: list[int]) -> list[Match]:
+        if not team_ids:
+            return []
+        direct_stmt = select(Match).where(
+            or_(Match.team1_id.in_(team_ids), Match.team2_id.in_(team_ids))
+        )
+        br_stmt = (
+            select(Match)
+            .join(Tournament, Match.tournament_id == Tournament.id)
+            .join(Registration, Registration.tournament_id == Tournament.id)
+            .where(
+                Registration.team_id.in_(team_ids),
+                Tournament.format == "battle_royale_points",
+            )
+        )
+        by_id: dict[int, Match] = {}
+        for m in self.db.scalars(direct_stmt).all():
+            by_id[m.id] = m
+        for m in self.db.scalars(br_stmt).all():
+            by_id[m.id] = m
+        return sorted(
+            by_id.values(),
+            key=lambda m: (-m.tournament_id, m.round_number, m.match_number),
+        )

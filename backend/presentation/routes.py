@@ -1,23 +1,26 @@
+from typing import Literal
+
 from fastapi import APIRouter, Depends, Query, Request, Response
 
 from business_logic.audit_service import AuditService
 from business_logic.auth_service import AuthService
 from business_logic.dashboard_service import DashboardService
 from business_logic.game_service import GameService
-from business_logic.reports import IReportGenerator
+from business_logic.reports import IDataExporter, IReportGenerator
 from business_logic.team_service import TeamService
 from business_logic.tournament_service import TournamentService
 from models import User
 from presentation.dependencies import (
     get_audit_service, get_auth_service, get_current_user, get_dashboard_service,
-    get_game_service, get_report_generator, get_tournament_service, require_roles,
+    get_exporters, get_game_service, get_report_generator, get_tournament_service, require_roles,
     get_evaluation_service, get_chat_service, get_publisher, get_team_service,
 )
 from schemas.api_schemas import (
-    AuditLogOut, AuditSummaryOut, BattleRoyaleRoundOut, BattleRoyaleRoundRequest, DashboardOut,
+    AuditLogOut, AuditSummaryOut, BattleRoyaleCorrectionRequest, BattleRoyaleRoundOut,
+    BattleRoyaleRoundRequest, CheckInRequest, DashboardOut,
     GameCreate, GameOut, LeaderboardRow, LoginRequest, MatchOut, RegisterRequest,
-    RegistrationOut, ReportOut, ResultCreate, ResultOut, StatusChange, TokenResponse,
-    TournamentCreate, TournamentDetailOut, TournamentOut, TournamentUpdate, UserOut,
+    RegistrationOut, ReportOut, ResultCreate, ResultOut, ScoreCorrectionRequest, StatusChange, TokenResponse,
+    TournamentCreate, TournamentDetailOut, TournamentOut, TournamentUpdate, UserHistoryOut, UserOut,
     RegistrationCreate, ChatCreate, ChatMessageOut, TeamCreate, TeamDetailOut,
     TeamHistoryOut, TeamMemberAdd, TeamMemberOut, TeamOut,
 )
@@ -33,6 +36,11 @@ router = APIRouter(prefix="/api")
 def _label(request: Request, action: str) -> None:
     """Beri nama pada aktivitas penting agar tercatat jelas di audit log."""
     request.state.action = action
+
+
+def _audit_details(request: Request, details: dict) -> None:
+    """Simpan snapshot before/after dan alasan pada audit_logs.details."""
+    request.state.audit_details = details
     
 def _emit(publisher: IEventPublisher, tournament_id: int, reason: str, match_id: int | None = None) -> None:
     """Kabari klien yang memantau turnamen ini agar memuat ulang datanya."""
@@ -129,8 +137,13 @@ def change_status(tournament_id: int, body: StatusChange, request: Request,
                   user: User = Depends(get_current_user),
                   svc: TournamentService = Depends(get_tournament_service),
                   publisher: IEventPublisher = Depends(get_publisher)):
+    old_status = svc.get_tournament(tournament_id).status
     t = svc.change_status(tournament_id, user.id, body.status)
     _label(request, f"CHANGE_STATUS tournament={t.id} status={t.status}")
+    details = {"old_value": {"status": old_status}, "new_value": {"status": t.status}}
+    if user.role == "admin" and t.organizer_id != user.id:
+        details["admin_override"] = True
+    _audit_details(request, details)
     _emit(publisher, t.id, "status_changed")
     return t
 
@@ -148,6 +161,26 @@ def register_to_tournament(tournament_id: int, request: Request,
         team_id=body.team_id if body else None,
     )
     _label(request, f"REGISTER_TOURNAMENT tournament={tournament_id}")
+    return reg
+
+
+@router.delete("/tournaments/{tournament_id}/register", status_code=204, tags=["Tournaments"])
+def cancel_registration(tournament_id: int, request: Request,
+                        team_id: int | None = Query(default=None, gt=0),
+                        user: User = Depends(get_current_user),
+                        svc: TournamentService = Depends(get_tournament_service)):
+    svc.cancel_registration(tournament_id, user.id, team_id=team_id)
+    _label(request, f"CANCEL_REGISTRATION tournament={tournament_id}")
+    return Response(status_code=204)
+
+
+@router.post("/tournaments/{tournament_id}/check-in", response_model=RegistrationOut, tags=["Tournaments"])
+def check_in_tournament(tournament_id: int, request: Request,
+                        body: CheckInRequest | None = None,
+                        user: User = Depends(get_current_user),
+                        svc: TournamentService = Depends(get_tournament_service)):
+    reg = svc.check_in(tournament_id, user.id, team_id=body.team_id if body else None)
+    _label(request, f"CHECK_IN tournament={tournament_id}")
     return reg
 
 
@@ -178,6 +211,22 @@ def leaderboard(tournament_id: int, svc: TournamentService = Depends(get_tournam
     return svc.leaderboard(tournament_id)
 
 
+@router.get("/tournaments/{tournament_id}/leaderboard/export", tags=["Reports"])
+def export_leaderboard(tournament_id: int,
+                       format: Literal["csv", "json"] = Query(default="json"),
+                       svc: TournamentService = Depends(get_tournament_service),
+                       exporters: dict[str, IDataExporter] = Depends(get_exporters)):
+    rows = svc.leaderboard(tournament_id)
+    content = exporters[format].export(rows)
+    media_type = "text/csv; charset=utf-8" if format == "csv" else "application/json"
+    filename = f"leaderboard_tournament_{tournament_id}.{format}"
+    return Response(
+        content=content,
+        media_type=media_type,
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
 @router.get("/tournaments/{tournament_id}/report", response_model=ReportOut, tags=["Reports"])
 def tournament_report(tournament_id: int,
                       svc: TournamentService = Depends(get_tournament_service),
@@ -204,7 +253,32 @@ def verify_result(match_id: int, request: Request,
                   publisher: IEventPublisher = Depends(get_publisher)):
     match = svc.verify_result(match_id, user.id)
     _label(request, f"VERIFY_RESULT match={match_id}")
+    _audit_details(
+        request,
+        {
+            "old_value": {"status": "reported"},
+            "new_value": {
+                "status": match.status,
+                "winner_id": match.winner_id,
+                "winner_team_id": match.winner_team_id,
+            },
+        },
+    )
     _emit(publisher, match.tournament_id, "result_verified", match_id)
+    return match
+
+
+@router.patch("/matches/{match_id}/score", response_model=MatchOut, tags=["Matches"])
+def correct_match_score(match_id: int, body: ScoreCorrectionRequest, request: Request,
+                        user: User = Depends(get_current_user),
+                        svc: TournamentService = Depends(get_tournament_service),
+                        publisher: IEventPublisher = Depends(get_publisher)):
+    match, details = svc.correct_match_score(
+        match_id, user.id, body.score_p1, body.score_p2, body.reason, body.evidence_url
+    )
+    _label(request, f"CORRECT_SCORE match={match_id}")
+    _audit_details(request, details)
+    _emit(publisher, match.tournament_id, "score_corrected", match_id)
     return match
 
 
@@ -217,6 +291,21 @@ def record_battle_royale_round(match_id: int, body: BattleRoyaleRoundRequest, re
         match_id, user.id, [e.model_dump() for e in body.entries])
     _label(request, f"RECORD_BR_ROUND match={match_id}")
     _emit(publisher, svc.get_match(match_id).tournament_id, "round_recorded", match_id)
+    return BattleRoyaleRoundOut(match_id=match_id, standings=standings)
+
+
+@router.patch("/matches/{match_id}/placements", response_model=BattleRoyaleRoundOut, tags=["Matches"])
+def correct_battle_royale_placements(match_id: int, body: BattleRoyaleCorrectionRequest,
+                                     request: Request,
+                                     user: User = Depends(get_current_user),
+                                     svc: TournamentService = Depends(get_tournament_service),
+                                     publisher: IEventPublisher = Depends(get_publisher)):
+    standings, details = svc.correct_battle_royale_round(
+        match_id, user.id, [e.model_dump() for e in body.entries], body.reason
+    )
+    _label(request, f"CORRECT_BR_ROUND match={match_id}")
+    _audit_details(request, details)
+    _emit(publisher, svc.get_match(match_id).tournament_id, "round_corrected", match_id)
     return BattleRoyaleRoundOut(match_id=match_id, standings=standings)
 
 # ================= DASHBOARD & AUDIT =================
@@ -328,3 +417,9 @@ def leave_team(team_id: int, request: Request,
 @router.get("/teams/{team_id}/history", response_model=TeamHistoryOut, tags=["Teams"])
 def get_team_history(team_id: int, svc: TeamService = Depends(get_team_service)):
     return svc.get_team_history(team_id)
+
+
+# ================= USERS =================
+@router.get("/users/{user_id}/history", response_model=UserHistoryOut, tags=["Users"])
+def get_user_history(user_id: int, svc: TournamentService = Depends(get_tournament_service)):
+    return svc.get_user_history(user_id)

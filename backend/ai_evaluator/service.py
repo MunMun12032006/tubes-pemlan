@@ -59,10 +59,13 @@ class EvaluationService:
         source = "fallback" if outcome.used_fallback else "ai"
         return EvaluationOutcome(outcome.value, source, outcome.attempts)
 
-    @staticmethod
-    def _require_organizer(tournament, actor_id: int) -> None:
-        if tournament.organizer_id != actor_id:
-            raise PermissionDeniedError("Hanya organizer turnamen ini yang boleh meminta evaluasi")
+    def _require_organizer(self, tournament, actor_id: int) -> None:
+        if tournament.organizer_id == actor_id:
+            return
+        actor = self.repo.get_user(actor_id)
+        if actor is not None and actor.role == "admin":
+            return
+        raise PermissionDeniedError("Hanya organizer turnamen ini yang boleh meminta evaluasi")
 
     # ---------- use case ----------
     def evaluate_registration(self, registration_id: int, actor_id: int) -> EvaluationResult:
@@ -97,6 +100,7 @@ class EvaluationService:
 
         outcome = self.evaluate_resilient(EvaluationRequest("match_report", {
             "score_p1": result.score_p1, "score_p2": result.score_p2,
-            "evidence_url": result.evidence_url}))
+            "evidence_url": result.evidence_url,
+            "allow_draw": t.format == "round_robin"}))
         return EvaluationResult(**outcome.summary.model_dump(), kind="match_report",
                                 subject_id=match.id, source=outcome.source, attempts=outcome.attempts)

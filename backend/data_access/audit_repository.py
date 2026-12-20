@@ -11,13 +11,15 @@ class AuditLogRepository:
     def __init__(self, db: Session):
         self.db = db
 
-    def save(self, entry: LogEntry, action: str | None = None, user_id: int | None = None) -> AuditLog:
+    def save(self, entry: LogEntry, action: str | None = None,
+             user_id: int | None = None, details: dict | None = None) -> AuditLog:
         row = AuditLog(
             ip_address=entry.ip_address,
             endpoint=entry.endpoint,
             status_code=entry.status_code,
             action=action,
             user_id=user_id,
+            details=details,
         )
         self.db.add(row)
         self.db.commit()

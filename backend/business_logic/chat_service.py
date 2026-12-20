@@ -36,6 +36,9 @@ class ChatService:
         if match is None:
             raise NotFoundError(f"Match {match_id} tidak ditemukan")
         tournament = self.repo.get_tournament(match.tournament_id)
+        actor = self.repo.get_user(user_id)
+        if actor is not None and actor.role == "admin":
+            return match
         allowed = self._participants(tournament, match) | {tournament.organizer_id}
         if user_id not in allowed:
             raise PermissionDeniedError("Hanya peserta pertandingan dan organizer yang boleh mengakses chat ini")
