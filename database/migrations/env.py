@@ -24,7 +24,13 @@ from database import Base
 import models  # noqa: F401
 
 load_dotenv()
-config.set_main_option("sqlalchemy.url", os.getenv("DATABASE_URL"))
+database_url = (os.getenv("DATABASE_URL") or "").strip()
+if not database_url:
+    raise RuntimeError(
+        "DATABASE_URL belum dikonfigurasi. Set environment variable DATABASE_URL "
+        "sebelum menjalankan migrasi Alembic."
+    )
+config.set_main_option("sqlalchemy.url", database_url)
 target_metadata = Base.metadata
 
 # other values from the config, defined by the needs of env.py,

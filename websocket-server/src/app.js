@@ -5,7 +5,7 @@ const express = require("express");
 const { Server } = require("socket.io");
 
 const ALLOWED_EVENTS = new Set(["notification", "tournament_update", "chat_message"]);
-const ROOM_PATTERN = /^(user|tournament|match|team):\d+$/;
+const ROOM_PATTERN = /^(user|tournament|chat_tournament|match|team):\d+$/;
 const MAX_PUBLIC_MESSAGE = 200;
 const HISTORY_LIMIT = 50;
 const RATE_LIMIT = 5;
@@ -88,6 +88,7 @@ function createRealtimeServer(options = {}) {
   }
 
   function targetRoomName(roomType, targetId) {
+    if (roomType === "tournament") return `chat_tournament:${targetId}`;
     return `${roomType}:${targetId}`;
   }
 

@@ -2,10 +2,14 @@
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
-import { Heart, MessageCircle, Trash2 } from "lucide-react";
+import { Flag, Heart, MessageCircle, Search, Trash2 } from "lucide-react";
 import { apiFetch, ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
-import type { GameOut, PostDetailOut, PostOut } from "@/lib/types";
+import type { GameOut, GlobalSearchOut, PostDetailOut, PostOut } from "@/lib/types";
+
+function isSafeHttpUrl(url?: string | null): url is string {
+  return Boolean(url && /^https?:\/\//i.test(url.trim()));
+}
 
 export default function SocialFeedPage() {
   const { user } = useAuth();
@@ -15,9 +19,20 @@ export default function SocialFeedPage() {
   const [content, setContent] = useState("");
   const [postGameId, setPostGameId] = useState<string>("");
   const [imageUrl, setImageUrl] = useState("");
+  const [brokenImages, setBrokenImages] = useState<Record<number, boolean>>({});
   const [activePost, setActivePost] = useState<PostDetailOut | null>(null);
   const [commentText, setCommentText] = useState("");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [userMatches, setUserMatches] = useState<GlobalSearchOut["users"]>([]);
+  const [reportTarget, setReportTarget] = useState<{
+    type: "post" | "comment";
+    id: number;
+  } | null>(null);
+  const [reportReason, setReportReason] = useState("");
+  const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  const isAdmin = user?.role === "admin";
 
   const loadFeed = useCallback(async () => {
     setError(null);
@@ -37,6 +52,48 @@ export default function SocialFeedPage() {
   useEffect(() => {
     void loadFeed();
   }, [loadFeed]);
+
+  useEffect(() => {
+    const term = searchQuery.trim();
+    if (!term) {
+      setUserMatches([]);
+      return;
+    }
+    const timer = window.setTimeout(async () => {
+      try {
+        const res = await apiFetch<GlobalSearchOut>(
+          `/api/search?q=${encodeURIComponent(term)}`,
+          { token: null }
+        );
+        setUserMatches(res.users);
+      } catch {
+        setUserMatches([]);
+      }
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [searchQuery]);
+
+  async function handleSubmitReport(e: FormEvent) {
+    e.preventDefault();
+    if (!reportTarget) return;
+    setError(null);
+    setNotice(null);
+    try {
+      await apiFetch("/api/reports", {
+        method: "POST",
+        body: JSON.stringify({
+          target_type: reportTarget.type,
+          target_id: reportTarget.id,
+          reason: reportReason.trim(),
+        }),
+      });
+      setReportTarget(null);
+      setReportReason("");
+      setNotice("Laporan berhasil dikirim ke antrean moderasi Admin.");
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Gagal mengirim laporan.");
+    }
+  }
 
   async function handleCreatePost(e: FormEvent) {
     e.preventDefault();
@@ -95,6 +152,17 @@ export default function SocialFeedPage() {
     }
   }
 
+  async function handleDeleteComment(postId: number, commentId: number) {
+    setError(null);
+    try {
+      await apiFetch(`/api/posts/${postId}/comments/${commentId}`, { method: "DELETE" });
+      await openComments(postId);
+      await loadFeed();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Gagal menghapus komentar.");
+    }
+  }
+
   return (
     <div className="space-y-6">
       <div className="border-b border-white/[0.07] pb-5">
@@ -109,8 +177,33 @@ export default function SocialFeedPage() {
         </p>
       </div>
 
-      {/* Game Pill Filter */}
-      <div className="flex flex-wrap items-center gap-1.5">
+      {/* Search & Game Pill Filter */}
+      <div className="space-y-3">
+        <div className="relative max-w-md">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#636A75]" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Cari postingan atau username pemain..."
+            className="input-field pl-9 text-xs"
+          />
+        </div>
+        {userMatches.length > 0 ? (
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span className="font-mono text-[10px] uppercase text-[#636A75]">Pemain:</span>
+            {userMatches.map((u) => (
+              <Link
+                key={u.user_id}
+                href={`/profile/${u.user_id}`}
+                className="rounded-full border border-white/[0.12] bg-white/[0.04] px-2.5 py-0.5 text-[#F4F6F8] hover:border-white/[0.25]"
+              >
+                @{u.username}
+              </Link>
+            ))}
+          </div>
+        ) : null}
+        <div className="flex flex-wrap items-center gap-1.5">
         <button
           type="button"
           onClick={() => setGameFilter("all")}
@@ -139,8 +232,14 @@ export default function SocialFeedPage() {
             </button>
           );
         })}
+        </div>
       </div>
 
+      {notice ? (
+        <div className="rounded-md border border-[#34D399]/30 bg-[#34D399]/[0.08] px-4 py-3 text-sm text-[#A7F3D0]">
+          {notice}
+        </div>
+      ) : null}
       {error ? (
         <div
           role="alert"
@@ -148,6 +247,36 @@ export default function SocialFeedPage() {
         >
           {error}
         </div>
+      ) : null}
+
+      {reportTarget ? (
+        <form onSubmit={handleSubmitReport} className="card space-y-2.5">
+          <div className="text-xs font-semibold text-[#FF858F]">
+            Laporkan {reportTarget.type} #{reportTarget.id}
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <input
+              type="text"
+              required
+              minLength={5}
+              maxLength={300}
+              value={reportReason}
+              onChange={(e) => setReportReason(e.target.value)}
+              placeholder="Alasan laporan (5-300 karakter)..."
+              className="input-field flex-1 text-xs"
+            />
+            <button type="submit" className="btn-crimson text-xs">
+              Kirim
+            </button>
+            <button
+              type="button"
+              onClick={() => setReportTarget(null)}
+              className="btn-secondary text-xs"
+            >
+              Batal
+            </button>
+          </div>
+        </form>
       ) : null}
 
       <div className="grid gap-6 lg:grid-cols-12">
@@ -195,7 +324,16 @@ export default function SocialFeedPage() {
                 Belum ada postingan pada filter ini.
               </div>
             ) : (
-              posts.map((p) => (
+              posts
+                .filter((p) => {
+                  const q = searchQuery.trim().toLowerCase();
+                  if (!q) return true;
+                  return (
+                    p.content.toLowerCase().includes(q) ||
+                    p.author_username.toLowerCase().includes(q)
+                  );
+                })
+                .map((p) => (
                 <article
                   key={p.id}
                   className="space-y-3 p-5 transition-colors hover:bg-white/[0.015]"
@@ -210,13 +348,16 @@ export default function SocialFeedPage() {
                       </Link>
                       {p.game_name ? <span className="badge">{p.game_name}</span> : null}
                     </div>
-                    {user?.id === p.author_id ? (
+                    {user && (user.id === p.author_id || isAdmin) ? (
                       <button
                         type="button"
                         aria-label="Hapus postingan"
                         onClick={() =>
                           apiFetch(`/api/posts/${p.id}`, { method: "DELETE" })
-                            .then(() => loadFeed())
+                            .then(() => {
+                              if (activePost?.id === p.id) setActivePost(null);
+                              return loadFeed();
+                            })
                             .catch((err) => setError(err.message))
                         }
                         className="text-[#636A75] transition-colors hover:text-[#FF4655]"
@@ -226,6 +367,24 @@ export default function SocialFeedPage() {
                     ) : null}
                   </div>
                   <p className="text-sm leading-relaxed text-[#D4D8DF]">{p.content}</p>
+                  {isSafeHttpUrl(p.image_url) ? (
+                    brokenImages[p.id] ? (
+                      <div className="rounded-md border border-white/[0.08] bg-[#07080A] px-3 py-4 text-center font-mono text-[11px] text-[#636A75]">
+                        Gambar tidak dapat dimuat
+                      </div>
+                    ) : (
+                      /* eslint-disable-next-line @next/next/no-img-element */
+                      <img
+                        src={p.image_url}
+                        alt={`Lampiran dari @${p.author_username}`}
+                        loading="lazy"
+                        onError={() =>
+                          setBrokenImages((prev) => ({ ...prev, [p.id]: true }))
+                        }
+                        className="max-h-96 w-full rounded-md border border-white/[0.08] bg-[#07080A] object-cover"
+                      />
+                    )
+                  ) : null}
                   <div className="flex items-center gap-5 font-mono text-xs text-[#636A75]">
                     <button
                       type="button"
@@ -245,6 +404,19 @@ export default function SocialFeedPage() {
                       <MessageCircle className="h-3.5 w-3.5" />
                       <span className="tabular-nums">{p.comments_count}</span>
                     </button>
+                    {user && user.id !== p.author_id ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setReportTarget({ type: "post", id: p.id });
+                          setReportReason("");
+                        }}
+                        className="ml-auto inline-flex items-center gap-1 text-[11px] transition-colors hover:text-[#FF858F]"
+                      >
+                        <Flag className="h-3 w-3" />
+                        Laporkan
+                      </button>
+                    ) : null}
                   </div>
                 </article>
               ))
@@ -271,7 +443,36 @@ export default function SocialFeedPage() {
                         key={c.id}
                         className="rounded-md border border-white/[0.06] bg-[#07080A] p-2.5 text-xs"
                       >
-                        <div className="font-semibold text-[#F4F6F8]">@{c.author_username}</div>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-semibold text-[#F4F6F8]">
+                            @{c.author_username}
+                          </span>
+                          <div className="flex items-center gap-2">
+                            {user && user.id !== c.author_id ? (
+                              <button
+                                type="button"
+                                aria-label="Laporkan komentar"
+                                onClick={() => {
+                                  setReportTarget({ type: "comment", id: c.id });
+                                  setReportReason("");
+                                }}
+                                className="text-[#636A75] transition-colors hover:text-[#FF858F]"
+                              >
+                                <Flag className="h-3 w-3" />
+                              </button>
+                            ) : null}
+                            {user && (user.id === c.author_id || isAdmin) ? (
+                              <button
+                                type="button"
+                                aria-label="Hapus komentar"
+                                onClick={() => void handleDeleteComment(activePost.id, c.id)}
+                                className="text-[#636A75] transition-colors hover:text-[#FF4655]"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            ) : null}
+                          </div>
+                        </div>
                         <p className="mt-1 text-[#9A9FA8]">{c.content}</p>
                       </div>
                     ))

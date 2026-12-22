@@ -3,22 +3,41 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { ArrowLeft, Download } from "lucide-react";
+import { ArrowLeft, Calendar, Copy, Download, Link2, Lock, Megaphone, Trash2, Users } from "lucide-react";
 import { apiFetch, ApiError, getPublicApiUrl, getStoredToken } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
-import { formatTournamentFormat } from "@/lib/format";
+import { formatShortDate, formatTournamentFormat } from "@/lib/format";
+import { createBattleHubSocket } from "@/lib/ws";
 import type {
+  EvaluationResult,
   LeaderboardRow,
   MatchOut,
   RegistrationOut,
   TeamOut,
+  TournamentAnnouncementOut,
   TournamentDetailOut,
+  TournamentStaffOut,
+  UserGameAccountOut,
 } from "@/lib/types";
 import { BracketTree } from "@/components/BracketTree";
 import { GameBadge } from "@/components/GameBadge";
 import { StatusBadge } from "@/components/StatusBadge";
 
 type TabId = "bracket" | "standings" | "register" | "rules";
+
+interface BrFormRow {
+  participant_id: number;
+  name: string;
+  placement: number;
+  kills: number;
+}
+
+const GRADE_STYLE: Record<string, string> = {
+  A: "border-[#34D399]/40 bg-[#34D399]/15 text-[#A7F3D0]",
+  B: "border-[#60A5FA]/40 bg-[#60A5FA]/15 text-[#BFDBFE]",
+  C: "border-[#FBBF24]/40 bg-[#FBBF24]/15 text-[#FDE68A]",
+  D: "border-[#FF4655]/40 bg-[#FF4655]/15 text-[#FF858F]",
+};
 
 export default function TournamentDetailPage() {
   const params = useParams<{ id: string }>();
@@ -30,56 +49,148 @@ export default function TournamentDetailPage() {
   const [registrations, setRegistrations] = useState<RegistrationOut[]>([]);
   const [matches, setMatches] = useState<MatchOut[]>([]);
   const [leaderboard, setLeaderboard] = useState<LeaderboardRow[]>([]);
+  const [staff, setStaff] = useState<TournamentStaffOut[]>([]);
+  const [announcements, setAnnouncements] = useState<TournamentAnnouncementOut[]>([]);
   const [myTeams, setMyTeams] = useState<TeamOut[]>([]);
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  // Forms
+  // Registration form
   const [inGameId, setInGameId] = useState("");
   const [selectedTeamId, setSelectedTeamId] = useState<number | "">("");
+  const [joinCodeInput, setJoinCodeInput] = useState("");
+  const [customAnswers, setCustomAnswers] = useState<Record<string, string>>({});
+
+  // Reject registration form (E6)
+  const [rejectRegId, setRejectRegId] = useState<number | null>(null);
+  const [rejectRegReason, setRejectRegReason] = useState("");
+
+  // Staff management form (E2)
+  const [staffUsername, setStaffUsername] = useState("");
+  const [staffRoleInput, setStaffRoleInput] = useState<"co_organizer" | "referee">("referee");
+
+  // Announcement form (E3)
+  const [showAnnForm, setShowAnnForm] = useState(false);
+  const [annTitle, setAnnTitle] = useState("");
+  const [annContent, setAnnContent] = useState("");
+  const [annPinned, setAnnPinned] = useState(true);
+
+  // Match meta (lobby_info & scheduled_at) form (E3)
+  const [metaMatch, setMetaMatch] = useState<MatchOut | null>(null);
+  const [metaScheduledAt, setMetaScheduledAt] = useState("");
+  const [metaRoomId, setMetaRoomId] = useState("");
+  const [metaPassword, setMetaPassword] = useState("");
+  const [metaServer, setMetaServer] = useState("");
+
+  // Cancel tournament form
+  const [showCancelForm, setShowCancelForm] = useState(false);
+  const [cancelReason, setCancelReason] = useState("");
+
+  // Report / Correct score form
   const [reportMatchId, setReportMatchId] = useState<number | null>(null);
+  const [scoreMode, setScoreMode] = useState<"report" | "correct">("report");
   const [scoreP1, setScoreP1] = useState(0);
   const [scoreP2, setScoreP2] = useState(0);
   const [evidenceUrl, setEvidenceUrl] = useState("");
   const [correctionReason, setCorrectionReason] = useState("");
-  const [aiResult, setAiResult] = useState<string | null>(null);
 
-  const isOrganizerOrAdmin = Boolean(
+  // Reject match report form
+  const [rejectMatchId, setRejectMatchId] = useState<number | null>(null);
+  const [rejectReason, setRejectReason] = useState("");
+
+  // Walkover form
+  const [walkoverMatch, setWalkoverMatch] = useState<MatchOut | null>(null);
+  const [walkoverWinnerId, setWalkoverWinnerId] = useState<number | "">("");
+  const [walkoverReason, setWalkoverReason] = useState("");
+
+  // Battle Royale placements form
+  const [brMatch, setBrMatch] = useState<MatchOut | null>(null);
+  const [brRows, setBrRows] = useState<BrFormRow[]>([]);
+  const [brReason, setBrReason] = useState("");
+
+  // AI Evaluator structured result
+  const [aiResult, setAiResult] = useState<EvaluationResult | null>(null);
+
+  const isPrimaryOrganizerOrAdmin = Boolean(
     user && (user.role === "admin" || (detail && user.id === detail.organizer_id))
   );
+  const isCoOrganizerOrHigher = Boolean(
+    isPrimaryOrganizerOrAdmin || detail?.my_staff_role === "co_organizer"
+  );
+  const isMatchOfficial = Boolean(
+    isCoOrganizerOrHigher || detail?.my_staff_role === "referee"
+  );
+  const isOrganizerOrAdmin = isCoOrganizerOrHigher;
 
-  const loadAll = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const [d, regs, ms, lb] = await Promise.all([
-        apiFetch<TournamentDetailOut>(`/api/tournaments/${tournamentId}`, { token: null }),
-        apiFetch<RegistrationOut[]>(`/api/tournaments/${tournamentId}/registrations`, {
-          token: null,
-        }),
-        apiFetch<MatchOut[]>(`/api/tournaments/${tournamentId}/matches`, { token: null }),
-        apiFetch<LeaderboardRow[]>(`/api/tournaments/${tournamentId}/leaderboard`, {
-          token: null,
-        }),
-      ]);
-      setDetail(d);
-      setRegistrations(regs);
-      setMatches(ms);
-      setLeaderboard(lb);
-      if (user) {
-        const teams = await apiFetch<TeamOut[]>("/api/teams");
-        setMyTeams(teams.filter((t) => t.game_id === d.game_id));
+  const loadAll = useCallback(
+    async (silent = false) => {
+      if (!silent) {
+        setLoading(true);
+        setError(null);
       }
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Gagal memuat detail turnamen.");
-    } finally {
-      setLoading(false);
-    }
-  }, [tournamentId, user]);
+      try {
+        const [d, regs, ms, lb, stList, annList] = await Promise.all([
+          apiFetch<TournamentDetailOut>(`/api/tournaments/${tournamentId}`),
+          apiFetch<RegistrationOut[]>(`/api/tournaments/${tournamentId}/registrations`),
+          apiFetch<MatchOut[]>(`/api/tournaments/${tournamentId}/matches`),
+          apiFetch<LeaderboardRow[]>(`/api/tournaments/${tournamentId}/leaderboard`),
+          apiFetch<TournamentStaffOut[]>(`/api/tournaments/${tournamentId}/staff`, { token: null }),
+          apiFetch<TournamentAnnouncementOut[]>(`/api/tournaments/${tournamentId}/announcements`, {
+            token: null,
+          }),
+        ]);
+        setDetail(d);
+        setRegistrations(regs);
+        setMatches(ms);
+        setLeaderboard(lb);
+        setStaff(stList);
+        setAnnouncements(annList);
+        if (user) {
+          const [teams, accs] = await Promise.all([
+            apiFetch<TeamOut[]>("/api/teams"),
+            apiFetch<UserGameAccountOut[]>(`/api/users/${user.id}/game-accounts`, { token: null }),
+          ]);
+          setMyTeams(teams.filter((t) => t.game_id === d.game_id && t.leader_id === user.id));
+          const matchedAcc = accs.find((a) => a.game_id === d.game_id);
+          if (matchedAcc) {
+            setInGameId((prev) => prev || matchedAcc.in_game_id);
+          }
+        } else {
+          setMyTeams([]);
+        }
+      } catch (err) {
+        if (!silent) {
+          setError(err instanceof ApiError ? err.message : "Gagal memuat detail turnamen.");
+        }
+      } finally {
+        if (!silent) setLoading(false);
+      }
+    },
+    [tournamentId, user]
+  );
 
   useEffect(() => {
     if (!Number.isNaN(tournamentId)) void loadAll();
+  }, [tournamentId, loadAll]);
+
+  useEffect(() => {
+    if (Number.isNaN(tournamentId)) return;
+    const socket = createBattleHubSocket();
+    const joinTournament = () => {
+      socket.emit("join_tournament", tournamentId);
+    };
+    socket.on("connect", joinTournament);
+    if (socket.connected) joinTournament();
+    socket.on("tournament_update", (payload?: { tournament_id?: number }) => {
+      if (payload?.tournament_id === tournamentId) {
+        void loadAll(true);
+      }
+    });
+    return () => {
+      socket.emit("leave_tournament", tournamentId);
+      socket.disconnect();
+    };
   }, [tournamentId, loadAll]);
 
   async function runAction(fn: () => Promise<void>, successMsg: string) {
@@ -97,19 +208,179 @@ export default function TournamentDetailPage() {
   async function handleRegister(e: FormEvent) {
     e.preventDefault();
     await runAction(async () => {
+      const cleanedAnswers: Record<string, string> = {};
+      for (const [k, v] of Object.entries(customAnswers)) {
+        if (v.trim()) cleanedAnswers[k] = v.trim();
+      }
       await apiFetch(`/api/tournaments/${tournamentId}/register`, {
         method: "POST",
         body: JSON.stringify({
           in_game_id: inGameId || null,
           team_id: selectedTeamId ? Number(selectedTeamId) : null,
+          join_code: detail?.is_private ? joinCodeInput.trim() || null : null,
+          custom_answers: Object.keys(cleanedAnswers).length > 0 ? cleanedAnswers : null,
         }),
       });
+      setJoinCodeInput("");
     }, "Berhasil mendaftar ke turnamen.");
   }
 
-  async function handleReportOrCorrect(e: FormEvent, isCorrection: boolean) {
+  async function handleAddStaff(e: FormEvent) {
+    e.preventDefault();
+    if (!staffUsername.trim()) return;
+    await runAction(async () => {
+      await apiFetch(`/api/tournaments/${tournamentId}/staff`, {
+        method: "POST",
+        body: JSON.stringify({
+          username: staffUsername.trim(),
+          staff_role: staffRoleInput,
+        }),
+      });
+      setStaffUsername("");
+    }, "Staf turnamen berhasil ditambahkan.");
+  }
+
+  async function handleCreateAnnouncement(e: FormEvent) {
+    e.preventDefault();
+    await runAction(async () => {
+      await apiFetch(`/api/tournaments/${tournamentId}/announcements`, {
+        method: "POST",
+        body: JSON.stringify({
+          title: annTitle.trim(),
+          content: annContent.trim(),
+          is_pinned: annPinned,
+        }),
+      });
+      setAnnTitle("");
+      setAnnContent("");
+      setAnnPinned(true);
+      setShowAnnForm(false);
+    }, "Pengumuman turnamen dipublikasikan.");
+  }
+
+  async function handleRejectRegistration(e: FormEvent) {
+    e.preventDefault();
+    if (!rejectRegId) return;
+    await runAction(async () => {
+      await apiFetch(`/api/registrations/${rejectRegId}/reject`, {
+        method: "POST",
+        body: JSON.stringify({ reason: rejectRegReason.trim() }),
+      });
+      setRejectRegId(null);
+      setRejectRegReason("");
+    }, "Pendaftaran ditolak.");
+  }
+
+  function openMetaForm(m: MatchOut) {
+    closeMatchForms();
+    setMetaMatch(m);
+    if (m.scheduled_at) {
+      const dt = new Date(m.scheduled_at);
+      const localIso = new Date(dt.getTime() - dt.getTimezoneOffset() * 60000)
+        .toISOString()
+        .slice(0, 16);
+      setMetaScheduledAt(localIso);
+    } else {
+      setMetaScheduledAt("");
+    }
+    setMetaRoomId(m.lobby_info?.room_id || "");
+    setMetaPassword(m.lobby_info?.password || "");
+    setMetaServer(m.lobby_info?.server || "");
+  }
+
+  async function handleSaveMeta(e: FormEvent) {
+    e.preventDefault();
+    if (!metaMatch) return;
+    const lobby: Record<string, string> = {};
+    if (metaRoomId.trim()) lobby.room_id = metaRoomId.trim();
+    if (metaPassword.trim()) lobby.password = metaPassword.trim();
+    if (metaServer.trim()) lobby.server = metaServer.trim();
+    await runAction(async () => {
+      await apiFetch(`/api/matches/${metaMatch.id}/meta`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          scheduled_at: metaScheduledAt ? new Date(metaScheduledAt).toISOString() : null,
+          lobby_info: Object.keys(lobby).length > 0 ? lobby : null,
+        }),
+      });
+      setMetaMatch(null);
+    }, `Jadwal / info lobby Match #${metaMatch.id} diperbarui.`);
+  }
+
+  function handleCopyShareLink() {
+    if (typeof window === "undefined" || !navigator.clipboard) return;
+    void navigator.clipboard.writeText(window.location.href).then(() => {
+      setMessage("Link turnamen berhasil disalin ke clipboard.");
+    });
+  }
+
+  function closeMatchForms() {
+    setReportMatchId(null);
+    setRejectMatchId(null);
+    setWalkoverMatch(null);
+    setBrMatch(null);
+    setMetaMatch(null);
+  }
+
+  function openReportForm(matchId: number) {
+    closeMatchForms();
+    setScoreMode("report");
+    setScoreP1(0);
+    setScoreP2(0);
+    setEvidenceUrl("");
+    setCorrectionReason("");
+    setReportMatchId(matchId);
+  }
+
+  function openCorrectForm(m: MatchOut) {
+    closeMatchForms();
+    setScoreMode("correct");
+    setScoreP1(m.score_p1 ?? 0);
+    setScoreP2(m.score_p2 ?? 0);
+    setEvidenceUrl("");
+    setCorrectionReason("");
+    setReportMatchId(m.id);
+  }
+
+  function openRejectForm(matchId: number) {
+    closeMatchForms();
+    setRejectReason("");
+    setRejectMatchId(matchId);
+  }
+
+  function openWalkoverForm(m: MatchOut) {
+    closeMatchForms();
+    setWalkoverReason("");
+    setWalkoverWinnerId("");
+    setWalkoverMatch(m);
+  }
+
+  function openBattleRoyaleForm(m: MatchOut) {
+    closeMatchForms();
+    const isTeam = detail?.game.participant_type === "team";
+    const activeRegs = registrations.filter((r) => r.is_active !== false);
+    const existingMap = new Map(
+      (m.br_standings ?? []).map((s) => [s.participant_id, s])
+    );
+    const rows: BrFormRow[] = activeRegs.map((r, idx) => {
+      const pid = (isTeam ? r.team_id : r.user_id) ?? r.id;
+      const existing = existingMap.get(pid);
+      return {
+        participant_id: pid,
+        name: r.participant_name || `${isTeam ? "Team" : "Player"} #${pid}`,
+        placement: existing ? existing.placement : idx + 1,
+        kills: existing ? existing.kills : 0,
+      };
+    });
+    setBrRows(rows);
+    setBrReason("");
+    setBrMatch(m);
+  }
+
+  async function handleReportOrCorrect(e: FormEvent) {
     e.preventDefault();
     if (!reportMatchId) return;
+    const isCorrection = scoreMode === "correct";
     await runAction(
       async () => {
         if (isCorrection) {
@@ -118,7 +389,7 @@ export default function TournamentDetailPage() {
             body: JSON.stringify({
               score_p1: Number(scoreP1),
               score_p2: Number(scoreP2),
-              reason: correctionReason,
+              reason: correctionReason.trim(),
               evidence_url: evidenceUrl || null,
             }),
           });
@@ -141,14 +412,99 @@ export default function TournamentDetailPage() {
     );
   }
 
+  async function handleRejectSubmit(e: FormEvent) {
+    e.preventDefault();
+    if (!rejectMatchId) return;
+    await runAction(async () => {
+      await apiFetch(`/api/matches/${rejectMatchId}/reject`, {
+        method: "POST",
+        body: JSON.stringify({ reason: rejectReason.trim() }),
+      });
+      setRejectMatchId(null);
+      setRejectReason("");
+    }, `Laporan Match #${rejectMatchId} ditolak dan dikembalikan ke pending.`);
+  }
+
+  async function handleWalkoverSubmit(e: FormEvent) {
+    e.preventDefault();
+    if (!walkoverMatch || !walkoverWinnerId) return;
+    const isTeam = walkoverMatch.team1_id != null || walkoverMatch.team2_id != null;
+    await runAction(async () => {
+      await apiFetch(`/api/matches/${walkoverMatch.id}/walkover`, {
+        method: "POST",
+        body: JSON.stringify({
+          winner_id: isTeam ? null : Number(walkoverWinnerId),
+          winner_team_id: isTeam ? Number(walkoverWinnerId) : null,
+          reason: walkoverReason.trim(),
+        }),
+      });
+      setWalkoverMatch(null);
+      setWalkoverWinnerId("");
+      setWalkoverReason("");
+    }, `Walkover (WO) ditetapkan untuk Match #${walkoverMatch.id}.`);
+  }
+
+  async function handleBattleRoyaleSubmit(e: FormEvent) {
+    e.preventDefault();
+    if (!brMatch) return;
+    const isCorrection = brMatch.status === "verified";
+    await runAction(
+      async () => {
+        const entries = brRows.map((row) => ({
+          participant_id: row.participant_id,
+          placement: Number(row.placement),
+          kills: Number(row.kills),
+        }));
+        await apiFetch(`/api/matches/${brMatch.id}/placements`, {
+          method: isCorrection ? "PATCH" : "POST",
+          body: JSON.stringify(
+            isCorrection ? { entries, reason: brReason.trim() } : { entries }
+          ),
+        });
+        setBrMatch(null);
+        setBrReason("");
+      },
+      isCorrection
+        ? `Placements Ronde ${brMatch.round_number} berhasil dikoreksi.`
+        : `Placements Ronde ${brMatch.round_number} berhasil disimpan.`
+    );
+  }
+
+  async function handleCancelTournament(e: FormEvent) {
+    e.preventDefault();
+    await runAction(async () => {
+      await apiFetch(`/api/tournaments/${tournamentId}/status`, {
+        method: "POST",
+        body: JSON.stringify({ status: "cancelled", reason: cancelReason.trim() }),
+      });
+      setShowCancelForm(false);
+      setCancelReason("");
+    }, "Turnamen berhasil dibatalkan.");
+  }
+
   async function handleEvaluateMatch(matchId: number) {
     setError(null);
     setAiResult(null);
     try {
-      const res = await apiFetch<Record<string, unknown>>(`/api/matches/${matchId}/evaluate`, {
+      const res = await apiFetch<EvaluationResult>(`/api/matches/${matchId}/evaluate`, {
         method: "POST",
       });
-      setAiResult(JSON.stringify(res, null, 2));
+      setAiResult(res);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "AI Evaluator gagal dijalankan.");
+    }
+  }
+
+  async function handleEvaluateRegistration(registrationId: number) {
+    setError(null);
+    setAiResult(null);
+    try {
+      const res = await apiFetch<EvaluationResult>(
+        `/api/registrations/${registrationId}/evaluate`,
+        { method: "POST" }
+      );
+      setAiResult(res);
+      setActiveTab("bracket");
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "AI Evaluator gagal dijalankan.");
     }
@@ -194,6 +550,7 @@ export default function TournamentDetailPage() {
     Math.round((detail.participants / Math.max(detail.max_participants, 1)) * 100)
   );
   const checkedInCount = registrations.filter((r) => r.checked_in).length;
+  const isTeamTournament = detail.game.participant_type === "team";
 
   const tabs: Array<{ id: TabId; label: string; count?: number }> = [
     { id: "bracket", label: "Bracket & Match", count: matches.length },
@@ -201,6 +558,30 @@ export default function TournamentDetailPage() {
     { id: "register", label: "Pendaftaran & Check-In", count: registrations.length },
     { id: "rules", label: "Aturan & Info" },
   ];
+
+  const woOptions = walkoverMatch
+    ? walkoverMatch.team1_id != null || walkoverMatch.team2_id != null
+      ? [
+          {
+            id: walkoverMatch.team1_id,
+            label: walkoverMatch.team1_name || `Team #${walkoverMatch.team1_id}`,
+          },
+          {
+            id: walkoverMatch.team2_id,
+            label: walkoverMatch.team2_name || `Team #${walkoverMatch.team2_id}`,
+          },
+        ].filter((o): o is { id: number; label: string } => o.id != null)
+      : [
+          {
+            id: walkoverMatch.player1_id,
+            label: walkoverMatch.player1_name || `Player #${walkoverMatch.player1_id}`,
+          },
+          {
+            id: walkoverMatch.player2_id,
+            label: walkoverMatch.player2_name || `Player #${walkoverMatch.player2_id}`,
+          },
+        ].filter((o): o is { id: number; label: string } => o.id != null)
+    : [];
 
   return (
     <div className="space-y-6">
@@ -232,24 +613,80 @@ export default function TournamentDetailPage() {
                   {detail.name}
                 </h1>
                 <StatusBadge status={detail.status} />
+                {detail.is_private ? (
+                  <span className="inline-flex items-center gap-1 rounded border border-[#FBBF24]/30 bg-[#FBBF24]/10 px-2 py-0.5 font-mono text-[10px] font-semibold uppercase text-[#FDE68A]">
+                    <Lock className="h-3 w-3" />
+                    Privat
+                  </span>
+                ) : null}
+                {detail.my_staff_role ? (
+                  <span className="rounded border border-[#60A5FA]/30 bg-[#60A5FA]/10 px-2 py-0.5 font-mono text-[10px] uppercase text-[#BFDBFE]">
+                    Staf: {detail.my_staff_role}
+                  </span>
+                ) : null}
               </div>
+              {detail.is_private && detail.join_code ? (
+                <div className="inline-flex items-center gap-1.5 rounded border border-[#FBBF24]/30 bg-[#FBBF24]/10 px-2 py-0.5 font-mono text-[11px] text-[#FDE68A]">
+                  <span>Join Code:</span>
+                  <strong className="tracking-wider">{detail.join_code}</strong>
+                  <button
+                    type="button"
+                    aria-label="Salin join code"
+                    onClick={() => {
+                      if (typeof navigator !== "undefined" && navigator.clipboard) {
+                        void navigator.clipboard.writeText(detail.join_code!).then(() => {
+                          setMessage("Join code turnamen disalin.");
+                        });
+                      }
+                    }}
+                    className="ml-1 hover:text-white"
+                  >
+                    <Copy className="h-3 w-3" />
+                  </button>
+                </div>
+              ) : null}
               <div className="flex flex-wrap items-center gap-2 text-xs text-[#9A9FA8]">
                 <span>{detail.game.name}</span>
                 <span className="text-[#636A75]">·</span>
                 <span className="font-mono">{formatTournamentFormat(detail.format)}</span>
                 <span className="text-[#636A75]">·</span>
                 <span className="capitalize">
-                  {detail.game.participant_type === "team"
+                  {isTeamTournament
                     ? `Tim (${detail.game.team_size}v${detail.game.team_size})`
                     : "Individu"}
                 </span>
                 <span className="text-[#636A75]">·</span>
-                <span className="font-mono">BO{detail.game.default_best_of}</span>
+                <span className="font-mono">
+                  {detail.format === "battle_royale_points"
+                    ? `${detail.total_rounds ?? 3} Ronde`
+                    : `BO${detail.game.default_best_of}`}
+                </span>
               </div>
+              {detail.start_at || detail.registration_close_at ? (
+                <div className="flex flex-wrap items-center gap-3 pt-0.5 font-mono text-[11px] text-[#9A9FA8]">
+                  {detail.start_at ? (
+                    <span className="inline-flex items-center gap-1">
+                      <Calendar className="h-3 w-3 text-[#636A75]" />
+                      Mulai: {formatShortDate(detail.start_at)}
+                    </span>
+                  ) : null}
+                  {detail.registration_close_at ? (
+                    <span>Tutup Daftar: {formatShortDate(detail.registration_close_at)}</span>
+                  ) : null}
+                </div>
+              ) : null}
             </div>
           </div>
 
           <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={handleCopyShareLink}
+              className="btn-secondary h-8 px-3 text-xs"
+            >
+              <Link2 className="h-3.5 w-3.5" />
+              Salin Link
+            </button>
             <button
               type="button"
               onClick={() => handleExport("csv")}
@@ -272,9 +709,7 @@ export default function TournamentDetailPage() {
         {/* Participant Slot Bar */}
         <div className="mt-5 space-y-1.5">
           <div className="flex items-center justify-between font-mono text-[11px] text-[#636A75]">
-            <span>
-              Peserta Terdaftar · Check-in: {checkedInCount}
-            </span>
+            <span>Peserta Terdaftar · Check-in: {checkedInCount}</span>
             <span className="tabular-nums text-[#9A9FA8]">
               {detail.participants} / {detail.max_participants} slot ({slotPercent}%)
             </span>
@@ -302,6 +737,113 @@ export default function TournamentDetailPage() {
           className="rounded-md border border-[#FF4655]/40 bg-[#FF4655]/10 px-4 py-3 text-sm text-[#FF858F]"
         >
           {error}
+        </div>
+      ) : null}
+
+      {/* Pinned Announcements (E3) */}
+      {(announcements.length > 0 || isCoOrganizerOrHigher) ? (
+        <div className="surface-panel space-y-3 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 font-mono text-[11px] font-semibold uppercase tracking-wider text-[#FDE68A]">
+              <Megaphone className="h-3.5 w-3.5" />
+              Pengumuman Panitia ({announcements.length})
+            </div>
+            {isCoOrganizerOrHigher ? (
+              <button
+                type="button"
+                onClick={() => setShowAnnForm((v) => !v)}
+                className="btn-secondary px-2.5 py-1 text-[11px]"
+              >
+                {showAnnForm ? "Tutup Form" : "+ Buat Pengumuman"}
+              </button>
+            ) : null}
+          </div>
+          {showAnnForm && isCoOrganizerOrHigher ? (
+            <form
+              onSubmit={handleCreateAnnouncement}
+              className="space-y-2 rounded-md border border-white/[0.08] bg-[#07080A] p-3"
+            >
+              <input
+                type="text"
+                required
+                minLength={3}
+                maxLength={120}
+                value={annTitle}
+                onChange={(e) => setAnnTitle(e.target.value)}
+                placeholder="Judul pengumuman"
+                className="input-field py-1.5 text-xs"
+              />
+              <textarea
+                required
+                rows={2}
+                maxLength={2000}
+                value={annContent}
+                onChange={(e) => setAnnContent(e.target.value)}
+                placeholder="Isi pengumuman penting untuk peserta..."
+                className="input-field py-1.5 text-xs"
+              />
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="flex items-center gap-1.5 text-xs text-[#9A9FA8]">
+                  <input
+                    type="checkbox"
+                    checked={annPinned}
+                    onChange={(e) => setAnnPinned(e.target.checked)}
+                  />
+                  Pin di atas
+                </label>
+                <button type="submit" className="btn-primary px-3 py-1 text-xs">
+                  Publikasikan
+                </button>
+              </div>
+            </form>
+          ) : null}
+          {announcements.length > 0 ? (
+            <div className="space-y-2">
+              {announcements.map((a) => (
+                <div
+                  key={a.id}
+                  className={`flex items-start justify-between gap-3 rounded-md border px-3.5 py-2.5 text-xs ${
+                    a.is_pinned
+                      ? "border-[#FBBF24]/30 bg-[#FBBF24]/[0.06]"
+                      : "border-white/[0.07] bg-white/[0.02]"
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 font-semibold text-[#F4F6F8]">
+                      {a.is_pinned ? (
+                        <span className="font-mono text-[9px] uppercase text-[#FDE68A]">
+                          PIN
+                        </span>
+                      ) : null}
+                      <span>{a.title}</span>
+                    </div>
+                    <p className="mt-0.5 whitespace-pre-line text-[#CBD2DC]">{a.content}</p>
+                    <div className="mt-1 font-mono text-[10px] text-[#636A75]">
+                      oleh @{a.author_username}
+                    </div>
+                  </div>
+                  {isCoOrganizerOrHigher ? (
+                    <button
+                      type="button"
+                      aria-label="Hapus pengumuman"
+                      onClick={() =>
+                        void runAction(
+                          () =>
+                            apiFetch(`/api/tournaments/${tournamentId}/announcements/${a.id}`, {
+                              method: "DELETE",
+                            }),
+                          "Pengumuman dihapus."
+                        )
+                      }
+                      className="shrink-0 text-[#636A75] hover:text-[#FF4655]"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  ) : null}
+                </div>
+              ))}
+            </div>
+          ) : null}
         </div>
       ) : null}
 
@@ -338,26 +880,108 @@ export default function TournamentDetailPage() {
           <BracketTree
             matches={matches}
             format={detail.format}
+            tournamentStatus={detail.status}
             canInteract={Boolean(user)}
-            isOrganizerOrAdmin={isOrganizerOrAdmin}
-            onSelectReport={(id) => setReportMatchId(id)}
+            isOrganizerOrAdmin={isCoOrganizerOrHigher}
+            isMatchOfficial={isMatchOfficial}
+            canCorrectScore={isCoOrganizerOrHigher}
+            onSelectReport={openReportForm}
+            onSelectCorrect={openCorrectForm}
+            onReady={(id) =>
+              void runAction(
+                () => apiFetch(`/api/matches/${id}/ready`, { method: "POST" }),
+                `Status ready Match #${id} tercatat!`
+              )
+            }
+            onEditMeta={openMetaForm}
+            onConfirm={(id) =>
+              void runAction(
+                () => apiFetch(`/api/matches/${id}/confirm`, { method: "POST" }),
+                `Laporan Match #${id} dikonfirmasi.`
+              )
+            }
             onVerify={(id) =>
               void runAction(
                 () => apiFetch(`/api/matches/${id}/verify`, { method: "POST" }),
                 `Match #${id} diverifikasi.`
               )
             }
+            onReject={openRejectForm}
+            onWalkover={openWalkoverForm}
             onEvaluate={(id) => void handleEvaluateMatch(id)}
+            onSelectBattleRoyale={openBattleRoyaleForm}
           />
 
-          {reportMatchId ? (
-            <form
-              onSubmit={(e) => handleReportOrCorrect(e, Boolean(correctionReason.trim()))}
-              className="card-elevated space-y-4"
-            >
+          {/* Match Meta (Schedule & Lobby Info) Form */}
+          {metaMatch ? (
+            <form onSubmit={handleSaveMeta} className="card-elevated space-y-4">
               <div className="flex items-center justify-between border-b border-white/[0.07] pb-3">
                 <h3 className="text-sm font-semibold text-[#F4F6F8]">
-                  Input Skor Match <span className="font-mono text-[#9A9FA8]">#{reportMatchId}</span>
+                  Atur Jadwal &amp; Lobby Match{" "}
+                  <span className="font-mono text-[#9A9FA8]">#{metaMatch.id}</span>
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setMetaMatch(null)}
+                  className="text-xs text-[#9A9FA8] hover:text-[#F4F6F8]"
+                >
+                  Tutup
+                </button>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs text-[#9A9FA8]">Jadwal Pertandingan</label>
+                  <input
+                    type="datetime-local"
+                    value={metaScheduledAt}
+                    onChange={(e) => setMetaScheduledAt(e.target.value)}
+                    className="input-field font-mono text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs text-[#9A9FA8]">Server / Region</label>
+                  <input
+                    type="text"
+                    value={metaServer}
+                    onChange={(e) => setMetaServer(e.target.value)}
+                    placeholder="Mis. Singapore"
+                    className="input-field text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs text-[#9A9FA8]">Room ID</label>
+                  <input
+                    type="text"
+                    value={metaRoomId}
+                    onChange={(e) => setMetaRoomId(e.target.value)}
+                    placeholder="Mis. 992817"
+                    className="input-field font-mono text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs text-[#9A9FA8]">Password Lobby</label>
+                  <input
+                    type="text"
+                    value={metaPassword}
+                    onChange={(e) => setMetaPassword(e.target.value)}
+                    placeholder="Mis. bh2026"
+                    className="input-field font-mono text-xs"
+                  />
+                </div>
+              </div>
+              <button type="submit" className="btn-primary text-xs">
+                Simpan Jadwal &amp; Lobby
+              </button>
+            </form>
+          ) : null}
+
+          {/* Report / Correct Score Form */}
+          {reportMatchId ? (
+            <form onSubmit={handleReportOrCorrect} className="card-elevated space-y-4">
+              <div className="flex items-center justify-between border-b border-white/[0.07] pb-3">
+                <h3 className="text-sm font-semibold text-[#F4F6F8]">
+                  {scoreMode === "correct" ? "Koreksi Skor Match" : "Laporkan Skor Match"}{" "}
+                  <span className="font-mono text-[#9A9FA8]">#{reportMatchId}</span>
                 </h3>
                 <button
                   type="button"
@@ -373,6 +997,7 @@ export default function TournamentDetailPage() {
                   <input
                     type="number"
                     min={0}
+                    max={999}
                     value={scoreP1}
                     onChange={(e) => setScoreP1(Number(e.target.value))}
                     className="input-field font-mono tabular-nums"
@@ -383,6 +1008,7 @@ export default function TournamentDetailPage() {
                   <input
                     type="number"
                     min={0}
+                    max={999}
                     value={scoreP2}
                     onChange={(e) => setScoreP2(Number(e.target.value))}
                     className="input-field font-mono tabular-nums"
@@ -401,32 +1027,226 @@ export default function TournamentDetailPage() {
                   />
                 </div>
               </div>
-              {isOrganizerOrAdmin ? (
+              {scoreMode === "correct" ? (
                 <div>
                   <label className="mb-1 block text-xs text-[#9A9FA8]">
-                    Alasan Koreksi (opsional untuk lapor biasa; wajib min 5 karakter untuk koreksi)
+                    Alasan Koreksi (wajib 5-300 karakter)
                   </label>
                   <input
                     type="text"
+                    required
+                    minLength={5}
+                    maxLength={300}
                     value={correctionReason}
                     onChange={(e) => setCorrectionReason(e.target.value)}
                     className="input-field"
-                    placeholder="Contoh: Revisi bukti screenshot round 3"
+                    placeholder="Contoh: Revisi bukti screenshot ronde 3"
                   />
                 </div>
               ) : null}
               <button type="submit" className="btn-primary text-xs">
-                {correctionReason.trim() ? "Koreksi Skor (PATCH)" : "Kirim Laporan Skor"}
+                {scoreMode === "correct" ? "Simpan Koreksi Skor" : "Kirim Laporan Skor"}
               </button>
             </form>
           ) : null}
 
-          {aiResult ? (
-            <div className="surface-panel space-y-2 p-5">
-              <div className="flex items-center justify-between">
-                <h3 className="font-mono text-xs font-semibold uppercase tracking-wider text-[#9A9FA8]">
-                  Hasil AI Evaluator
+          {/* Reject Report Form */}
+          {rejectMatchId ? (
+            <form onSubmit={handleRejectSubmit} className="card-elevated space-y-4">
+              <div className="flex items-center justify-between border-b border-white/[0.07] pb-3">
+                <h3 className="text-sm font-semibold text-[#FF858F]">
+                  Tolak Laporan Match <span className="font-mono">#{rejectMatchId}</span>
                 </h3>
+                <button
+                  type="button"
+                  onClick={() => setRejectMatchId(null)}
+                  className="text-xs text-[#9A9FA8] hover:text-[#F4F6F8]"
+                >
+                  Tutup
+                </button>
+              </div>
+              <div>
+                <label className="mb-1 block text-xs text-[#9A9FA8]">
+                  Alasan Penolakan (wajib 5-300 karakter)
+                </label>
+                <input
+                  type="text"
+                  required
+                  minLength={5}
+                  maxLength={300}
+                  value={rejectReason}
+                  onChange={(e) => setRejectReason(e.target.value)}
+                  className="input-field"
+                  placeholder="Contoh: Bukti screenshot tidak sesuai skor"
+                />
+              </div>
+              <button type="submit" className="btn-crimson text-xs">
+                Tolak &amp; Kembalikan ke Pending
+              </button>
+            </form>
+          ) : null}
+
+          {/* Walkover (WO) Form */}
+          {walkoverMatch ? (
+            <form onSubmit={handleWalkoverSubmit} className="card-elevated space-y-4">
+              <div className="flex items-center justify-between border-b border-white/[0.07] pb-3">
+                <h3 className="text-sm font-semibold text-[#FDE68A]">
+                  Tetapkan Walkover (WO) Match <span className="font-mono">#{walkoverMatch.id}</span>
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setWalkoverMatch(null)}
+                  className="text-xs text-[#9A9FA8] hover:text-[#F4F6F8]"
+                >
+                  Tutup
+                </button>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs text-[#9A9FA8]">Pemenang WO</label>
+                  <select
+                    required
+                    value={walkoverWinnerId}
+                    onChange={(e) =>
+                      setWalkoverWinnerId(e.target.value ? Number(e.target.value) : "")
+                    }
+                    className="input-field"
+                  >
+                    <option value="">-- Pilih Pemenang --</option>
+                    {woOptions.map((o) => (
+                      <option key={o.id} value={o.id}>
+                        {o.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs text-[#9A9FA8]">
+                    Alasan WO (wajib 5-300 karakter)
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    minLength={5}
+                    maxLength={300}
+                    value={walkoverReason}
+                    onChange={(e) => setWalkoverReason(e.target.value)}
+                    className="input-field"
+                    placeholder="Contoh: Lawan tidak hadir melebihi batas waktu"
+                  />
+                </div>
+              </div>
+              <button type="submit" className="btn-primary text-xs">
+                Konfirmasi Walkover (WO)
+              </button>
+            </form>
+          ) : null}
+
+          {/* Battle Royale Placements Form */}
+          {brMatch ? (
+            <form onSubmit={handleBattleRoyaleSubmit} className="card-elevated space-y-4">
+              <div className="flex items-center justify-between border-b border-white/[0.07] pb-3">
+                <h3 className="text-sm font-semibold text-[#F4F6F8]">
+                  {brMatch.status === "verified" ? "Koreksi Placements" : "Input Placements"}{" "}
+                  <span className="font-mono text-[#9A9FA8]">Ronde {brMatch.round_number}</span>
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setBrMatch(null)}
+                  className="text-xs text-[#9A9FA8] hover:text-[#F4F6F8]"
+                >
+                  Tutup
+                </button>
+              </div>
+              {brRows.length === 0 ? (
+                <p className="text-xs text-[#9A9FA8]">Tidak ada peserta aktif untuk ronde ini.</p>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs tabular-nums">
+                    <thead className="border-b border-white/[0.08] font-mono text-[10px] uppercase tracking-wider text-[#636A75]">
+                      <tr>
+                        <th className="py-2 pr-3">Peserta / Tim</th>
+                        <th className="w-32 py-2 pr-3">Placement</th>
+                        <th className="w-32 py-2">Kills</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-white/[0.05]">
+                      {brRows.map((row, idx) => (
+                        <tr key={row.participant_id}>
+                          <td className="py-2 pr-3 font-medium text-[#F4F6F8]">{row.name}</td>
+                          <td className="py-2 pr-3">
+                            <input
+                              type="number"
+                              required
+                              min={1}
+                              max={100}
+                              value={row.placement}
+                              onChange={(e) => {
+                                const val = Number(e.target.value);
+                                setBrRows((prev) =>
+                                  prev.map((r, i) => (i === idx ? { ...r, placement: val } : r))
+                                );
+                              }}
+                              className="input-field py-1 font-mono"
+                            />
+                          </td>
+                          <td className="py-2">
+                            <input
+                              type="number"
+                              required
+                              min={0}
+                              max={100}
+                              value={row.kills}
+                              onChange={(e) => {
+                                const val = Number(e.target.value);
+                                setBrRows((prev) =>
+                                  prev.map((r, i) => (i === idx ? { ...r, kills: val } : r))
+                                );
+                              }}
+                              className="input-field py-1 font-mono"
+                            />
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+              {brMatch.status === "verified" ? (
+                <div>
+                  <label className="mb-1 block text-xs text-[#9A9FA8]">
+                    Alasan Koreksi Placements (wajib 5-300 karakter)
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    minLength={5}
+                    maxLength={300}
+                    value={brReason}
+                    onChange={(e) => setBrReason(e.target.value)}
+                    className="input-field"
+                    placeholder="Contoh: Koreksi jumlah eliminasi berdasarkan rekaman"
+                  />
+                </div>
+              ) : null}
+              <button type="submit" disabled={brRows.length < 2} className="btn-primary text-xs">
+                {brMatch.status === "verified" ? "Simpan Koreksi Ronde" : "Simpan Hasil Ronde"}
+              </button>
+            </form>
+          ) : null}
+
+          {/* Structured AI Evaluator Result Card */}
+          {aiResult ? (
+            <div className="surface-panel space-y-4 p-5">
+              <div className="flex items-center justify-between border-b border-white/[0.07] pb-3">
+                <div className="flex items-center gap-2.5">
+                  <h3 className="font-mono text-xs font-semibold uppercase tracking-wider text-[#F4F6F8]">
+                    Hasil AI Evaluator
+                  </h3>
+                  <span className="badge font-mono text-[10px]">
+                    {aiResult.kind} #{aiResult.subject_id}
+                  </span>
+                </div>
                 <button
                   type="button"
                   onClick={() => setAiResult(null)}
@@ -435,9 +1255,46 @@ export default function TournamentDetailPage() {
                   Tutup
                 </button>
               </div>
-              <pre className="overflow-auto rounded-md border border-white/[0.06] bg-[#07080A] p-3 font-mono text-xs text-[#D4D8DF]">
-                {aiResult}
-              </pre>
+              <div className="grid gap-4 sm:grid-cols-4">
+                <div className="flex flex-col items-start justify-center rounded-md border border-white/[0.07] bg-[#07080A] px-4 py-3">
+                  <span className="font-mono text-[10px] uppercase text-[#636A75]">Grade</span>
+                  <span
+                    className={`mt-1 inline-flex rounded border px-2.5 py-0.5 font-mono text-lg font-bold ${
+                      GRADE_STYLE[aiResult.grade] || "border-white/[0.14] text-[#F4F6F8]"
+                    }`}
+                  >
+                    {aiResult.grade}
+                  </span>
+                </div>
+                <div className="rounded-md border border-white/[0.07] bg-[#07080A] px-4 py-3 sm:col-span-2">
+                  <div className="flex items-center justify-between font-mono text-[10px] uppercase text-[#636A75]">
+                    <span>Similarity Score</span>
+                    <span className="text-[#F4F6F8]">
+                      {Math.round(aiResult.similarity_score * 100)}%
+                    </span>
+                  </div>
+                  <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-white/[0.06]">
+                    <div
+                      className="h-full rounded-full bg-[#34D399]"
+                      style={{
+                        width: `${Math.min(100, Math.max(0, Math.round(aiResult.similarity_score * 100)))}%`,
+                      }}
+                    />
+                  </div>
+                </div>
+                <div className="rounded-md border border-white/[0.07] bg-[#07080A] px-4 py-3 font-mono text-xs">
+                  <div className="text-[10px] uppercase text-[#636A75]">Sumber</div>
+                  <div className="mt-1 font-semibold text-[#F4F6F8]">
+                    {aiResult.source === "fallback" ? "Fallback Rule" : "AI Primary"}
+                  </div>
+                  <div className="mt-0.5 text-[10px] text-[#636A75]">
+                    {aiResult.attempts} percobaan
+                  </div>
+                </div>
+              </div>
+              <div className="rounded-md border border-white/[0.07] bg-[#07080A] px-4 py-3 text-xs leading-relaxed text-[#D4D8DF]">
+                {aiResult.notes}
+              </div>
             </div>
           ) : null}
         </div>
@@ -497,140 +1354,443 @@ export default function TournamentDetailPage() {
 
       {/* Tab 3: Registration & Organizer Controls */}
       {activeTab === "register" ? (
-        <div className="grid gap-6 lg:grid-cols-2">
-          {user ? (
-            <form onSubmit={handleRegister} className="card space-y-4">
-              <h2 className="text-base font-semibold text-[#F4F6F8]">
-                Pendaftaran &amp; Check-In
-              </h2>
-              {detail.game.participant_type === "team" ? (
+        <div className="space-y-6">
+          <div className="grid gap-6 lg:grid-cols-2">
+            {user ? (
+              <form onSubmit={handleRegister} className="card space-y-4">
+                <h2 className="text-base font-semibold text-[#F4F6F8]">
+                  Pendaftaran &amp; Check-In
+                </h2>
+                {isTeamTournament ? (
+                  <div>
+                    <label className="mb-1 block text-xs text-[#9A9FA8]">
+                      Pilih Tim (khusus tim yang Anda pimpin)
+                    </label>
+                    <select
+                      value={selectedTeamId}
+                      onChange={(e) =>
+                        setSelectedTeamId(e.target.value ? Number(e.target.value) : "")
+                      }
+                      className="input-field"
+                      required
+                    >
+                      <option value="">-- Pilih Tim --</option>
+                      {myTeams.map((t) => (
+                        <option key={t.id} value={t.id}>
+                          [{t.tag}] {t.name}
+                        </option>
+                      ))}
+                    </select>
+                    {myTeams.length === 0 ? (
+                      <p className="mt-1 text-[11px] text-[#636A75]">
+                        Belum ada tim {detail.game.name} yang Anda pimpin.{" "}
+                        <Link href="/teams" className="text-[#CBD2DC] underline">
+                          Buat tim dulu
+                        </Link>
+                      </p>
+                    ) : null}
+                  </div>
+                ) : null}
                 <div>
-                  <label className="mb-1 block text-xs text-[#9A9FA8]">Pilih Tim</label>
-                  <select
-                    value={selectedTeamId}
-                    onChange={(e) =>
-                      setSelectedTeamId(e.target.value ? Number(e.target.value) : "")
-                    }
+                  <label className="mb-1 block text-xs text-[#9A9FA8]">
+                    In-Game ID (opsional — otomatis terisi dari profil akun game)
+                  </label>
+                  <input
+                    type="text"
+                    value={inGameId}
+                    onChange={(e) => setInGameId(e.target.value)}
                     className="input-field"
-                    required
-                  >
-                    <option value="">-- Pilih Tim --</option>
-                    {myTeams.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        [{t.tag}] {t.name}
-                      </option>
-                    ))}
-                  </select>
+                    placeholder="IGN#1234"
+                  />
                 </div>
-              ) : null}
-              <div>
-                <label className="mb-1 block text-xs text-[#9A9FA8]">
-                  In-Game ID (opsional)
-                </label>
-                <input
-                  type="text"
-                  value={inGameId}
-                  onChange={(e) => setInGameId(e.target.value)}
-                  className="input-field"
-                  placeholder="IGN#1234"
-                />
-              </div>
-              <div className="flex flex-wrap gap-2">
-                <button type="submit" className="btn-primary text-xs">
-                  Daftar Turnamen
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    void runAction(
-                      () =>
-                        apiFetch(`/api/tournaments/${tournamentId}/check-in`, {
-                          method: "POST",
-                          body: JSON.stringify({
-                            team_id: selectedTeamId ? Number(selectedTeamId) : null,
-                          }),
-                        }),
-                      "Check-in berhasil!"
-                    )
-                  }
-                  className="btn-secondary text-xs"
-                >
-                  Check-In
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    void runAction(
-                      () => {
-                        const qs = selectedTeamId ? `?team_id=${selectedTeamId}` : "";
-                        return apiFetch(`/api/tournaments/${tournamentId}/register${qs}`, {
-                          method: "DELETE",
-                        });
-                      },
-                      "Pendaftaran dibatalkan."
-                    )
-                  }
-                  className="btn-secondary text-xs text-[#FF858F] hover:border-[#FF4655]/40"
-                >
-                  Batal Daftar
-                </button>
-              </div>
-            </form>
-          ) : (
-            <div className="card space-y-3 text-sm text-[#9A9FA8]">
-              <p>Masuk ke akun Anda untuk mendaftar atau melakukan check-in turnamen.</p>
-              <Link href="/auth/login" className="btn-primary text-xs">
-                Masuk Sekarang
-              </Link>
-            </div>
-          )}
-
-          {isOrganizerOrAdmin ? (
-            <div className="card space-y-4">
-              <h2 className="text-base font-semibold text-[#F4F6F8]">
-                Kontrol Organizer / Admin
-              </h2>
-              <div className="flex flex-wrap gap-2">
-                {(["open", "check_in", "ongoing", "finished"] as const).map((st) => (
+                {detail.is_private ? (
+                  <div>
+                    <label className="mb-1 block text-xs text-[#FDE68A]">
+                      Join Code Turnamen Privat (wajib)
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={joinCodeInput}
+                      onChange={(e) => setJoinCodeInput(e.target.value)}
+                      className="input-field font-mono text-xs"
+                      placeholder="Masukkan kode undangan panitia"
+                    />
+                  </div>
+                ) : null}
+                {detail.registration_fields && detail.registration_fields.length > 0 ? (
+                  <div className="space-y-2.5 rounded-md border border-white/[0.08] bg-white/[0.02] p-3">
+                    <div className="font-mono text-[10px] uppercase text-[#9A9FA8]">
+                      Informasi Tambahan Panitia
+                    </div>
+                    {detail.registration_fields.map((field) => (
+                      <div key={field.key}>
+                        <label className="mb-1 block text-xs text-[#CBD2DC]">
+                          {field.label} {field.required ? "*" : ""}
+                        </label>
+                        <input
+                          type="text"
+                          required={field.required}
+                          value={customAnswers[field.key] || ""}
+                          onChange={(e) =>
+                            setCustomAnswers((prev) => ({
+                              ...prev,
+                              [field.key]: e.target.value,
+                            }))
+                          }
+                          className="input-field py-1.5 text-xs"
+                        />
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
+                <div className="flex flex-wrap gap-2">
+                  <button type="submit" className="btn-primary text-xs">
+                    Daftar Turnamen
+                  </button>
                   <button
-                    key={st}
                     type="button"
                     onClick={() =>
                       void runAction(
                         () =>
-                          apiFetch(`/api/tournaments/${tournamentId}/status`, {
+                          apiFetch(`/api/tournaments/${tournamentId}/check-in`, {
                             method: "POST",
-                            body: JSON.stringify({ status: st }),
+                            body: JSON.stringify({
+                              team_id: selectedTeamId ? Number(selectedTeamId) : null,
+                            }),
                           }),
-                        `Status diubah ke ${st}.`
+                        "Check-in berhasil!"
                       )
                     }
-                    className="btn-secondary px-3 py-1.5 font-mono text-xs"
+                    className="btn-secondary text-xs"
                   >
-                    Set {st}
+                    Check-In
                   </button>
-                ))}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void runAction(
+                        () => {
+                          const qs = selectedTeamId ? `?team_id=${selectedTeamId}` : "";
+                          return apiFetch(`/api/tournaments/${tournamentId}/register${qs}`, {
+                            method: "DELETE",
+                          });
+                        },
+                        "Pendaftaran dibatalkan."
+                      )
+                    }
+                    className="btn-secondary text-xs text-[#FF858F] hover:border-[#FF4655]/40"
+                  >
+                    Batal Daftar
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <div className="card space-y-3 text-sm text-[#9A9FA8]">
+                <p>Masuk ke akun Anda untuk mendaftar atau melakukan check-in turnamen.</p>
+                <Link href="/auth/login" className="btn-primary text-xs">
+                  Masuk Sekarang
+                </Link>
+              </div>
+            )}
+
+            {isOrganizerOrAdmin ? (
+              <div className="card space-y-4">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-base font-semibold text-[#F4F6F8]">
+                    Kontrol Organizer / Admin
+                  </h2>
+                  <StatusBadge status={detail.status} />
+                </div>
+
+                {detail.status === "finished" || detail.status === "cancelled" ? (
+                  <p className="text-xs text-[#9A9FA8]">
+                    Turnamen berstatus <strong>{detail.status}</strong> (final). Tidak ada transisi
+                    status lanjutan.
+                  </p>
+                ) : (
+                  <div className="flex flex-wrap gap-2">
+                    {detail.status === "draft" ? (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void runAction(
+                            () =>
+                              apiFetch(`/api/tournaments/${tournamentId}/status`, {
+                                method: "POST",
+                                body: JSON.stringify({ status: "open" }),
+                              }),
+                            "Pendaftaran turnamen dibuka."
+                          )
+                        }
+                        className="btn-primary px-3 py-1.5 text-xs"
+                      >
+                        Buka Pendaftaran (open)
+                      </button>
+                    ) : null}
+
+                    {detail.status === "open" ? (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void runAction(
+                            () =>
+                              apiFetch(`/api/tournaments/${tournamentId}/status`, {
+                                method: "POST",
+                                body: JSON.stringify({ status: "check_in" }),
+                              }),
+                            "Tahap check-in dibuka."
+                          )
+                        }
+                        className="btn-secondary px-3 py-1.5 text-xs"
+                      >
+                        Buka Check-In
+                      </button>
+                    ) : null}
+
+                    {detail.status === "open" || detail.status === "check_in" ? (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void runAction(
+                            () =>
+                              apiFetch(`/api/tournaments/${tournamentId}/start`, {
+                                method: "POST",
+                              }),
+                            "Turnamen dimulai & bracket dibuat!"
+                          )
+                        }
+                        className="btn-crimson px-3 py-1.5 text-xs"
+                      >
+                        Start Turnamen
+                      </button>
+                    ) : null}
+
+                    {detail.status === "ongoing" ? (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void runAction(
+                            () =>
+                              apiFetch(`/api/tournaments/${tournamentId}/status`, {
+                                method: "POST",
+                                body: JSON.stringify({ status: "finished" }),
+                              }),
+                            "Turnamen selesai!"
+                          )
+                        }
+                        className="btn-primary px-3 py-1.5 text-xs"
+                      >
+                        Selesaikan Turnamen (finished)
+                      </button>
+                    ) : null}
+
+                    <button
+                      type="button"
+                      onClick={() => setShowCancelForm((v) => !v)}
+                      className="btn-secondary px-3 py-1.5 text-xs text-[#FF858F] hover:border-[#FF4655]/40"
+                    >
+                      Batalkan Turnamen
+                    </button>
+                  </div>
+                )}
+
+                {showCancelForm ? (
+                  <form
+                    onSubmit={handleCancelTournament}
+                    className="space-y-2.5 rounded-md border border-[#FF4655]/30 bg-[#FF4655]/[0.06] p-3"
+                  >
+                    <label className="block text-xs text-[#FF858F]">
+                      Alasan Pembatalan Turnamen (wajib 5-300 karakter)
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      minLength={5}
+                      maxLength={300}
+                      value={cancelReason}
+                      onChange={(e) => setCancelReason(e.target.value)}
+                      className="input-field text-xs"
+                      placeholder="Contoh: Jumlah peserta tidak memenuhi kuota minimum"
+                    />
+                    <div className="flex gap-2">
+                      <button type="submit" className="btn-crimson text-xs">
+                        Konfirmasi Batalkan
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setShowCancelForm(false)}
+                        className="btn-secondary text-xs"
+                      >
+                        Batal
+                      </button>
+                    </div>
+                  </form>
+                ) : null}
+
+                <div className="font-mono text-xs text-[#636A75]">
+                  Total terdaftar: {registrations.length} · Check-in: {checkedInCount}
+                </div>
+              </div>
+            ) : null}
+          </div>
+
+          {/* Registered Participants Table */}
+          <div className="surface-panel overflow-hidden">
+            <div className="flex items-center justify-between border-b border-white/[0.08] px-5 py-3">
+              <h3 className="text-sm font-semibold text-[#F4F6F8]">
+                Daftar Peserta Terdaftar ({registrations.length})
+              </h3>
+              <span className="font-mono text-[11px] text-[#636A75]">
+                Check-in: {checkedInCount}
+              </span>
+            </div>
+            {registrations.length === 0 ? (
+              <div className="p-8 text-center text-sm text-[#636A75]">
+                Belum ada peserta terdaftar.
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs tabular-nums">
+                  <thead className="border-b border-white/[0.06] bg-white/[0.015] font-mono text-[10px] uppercase tracking-wider text-[#636A75]">
+                    <tr>
+                      <th className="px-4 py-2.5">#</th>
+                      <th className="px-4 py-2.5">Peserta / Tim</th>
+                      <th className="px-4 py-2.5">IGN</th>
+                      <th className="px-4 py-2.5">Check-In</th>
+                      <th className="px-4 py-2.5">Status</th>
+                      <th className="px-4 py-2.5">Token</th>
+                      {isMatchOfficial ? (
+                        <th className="px-4 py-2.5 text-right">Aksi</th>
+                      ) : null}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-white/[0.05]">
+                    {registrations.map((r, idx) => (
+                      <tr key={r.id} className="hover:bg-white/[0.02]">
+                        <td className="px-4 py-2.5 font-mono text-[#636A75]">{idx + 1}</td>
+                        <td className="px-4 py-2.5">
+                          <div className="font-medium text-[#F4F6F8]">
+                            {r.participant_name ||
+                              (r.team_id ? `Team #${r.team_id}` : `User #${r.user_id}`)}
+                          </div>
+                          {r.roster_snapshot && r.roster_snapshot.length > 0 ? (
+                            <div className="mt-1 flex flex-wrap gap-1">
+                              {r.roster_snapshot.map((m) => (
+                                <span
+                                  key={m.user_id}
+                                  className="rounded border border-white/[0.08] bg-white/[0.03] px-1.5 py-0.5 font-mono text-[10px] text-[#9A9FA8]"
+                                >
+                                  {m.username}: {m.in_game_id || "-"}
+                                </span>
+                              ))}
+                            </div>
+                          ) : null}
+                          {r.custom_answers && Object.keys(r.custom_answers).length > 0 ? (
+                            <div className="mt-1 flex flex-wrap gap-1.5 font-mono text-[10px] text-[#CBD2DC]">
+                              {Object.entries(r.custom_answers).map(([k, v]) => (
+                                <span key={k}>
+                                  <span className="text-[#636A75]">{k}:</span> {v}
+                                </span>
+                              ))}
+                            </div>
+                          ) : null}
+                        </td>
+                        <td className="px-4 py-2.5 font-mono text-[#9A9FA8]">
+                          {r.in_game_id || "-"}
+                        </td>
+                        <td className="px-4 py-2.5 font-mono">
+                          {r.checked_in ? (
+                            <span className="text-[#34D399]">Ya</span>
+                          ) : (
+                            <span className="text-[#636A75]">Belum</span>
+                          )}
+                        </td>
+                        <td className="px-4 py-2.5">
+                          <StatusBadge status={r.approval_status || "approved"} />
+                        </td>
+                        <td className="px-4 py-2.5 font-mono text-[11px] text-[#636A75]">
+                          {r.token ? r.token.slice(0, 8) + "…" : "-"}
+                        </td>
+                        {isMatchOfficial ? (
+                          <td className="px-4 py-2.5 text-right">
+                            <div className="inline-flex flex-wrap justify-end gap-1.5">
+                              {isCoOrganizerOrHigher &&
+                              (r.approval_status === "pending" ||
+                                r.approval_status === "waitlisted") ? (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      void runAction(
+                                        () =>
+                                          apiFetch(`/api/registrations/${r.id}/approve`, {
+                                            method: "POST",
+                                          }),
+                                        "Pendaftaran disetujui."
+                                      )
+                                    }
+                                    className="btn-primary px-2 py-1 text-[10px]"
+                                  >
+                                    Approve
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setRejectRegId(r.id);
+                                      setRejectRegReason("");
+                                    }}
+                                    className="btn-secondary px-2 py-1 text-[10px] text-[#FF858F]"
+                                  >
+                                    Reject
+                                  </button>
+                                </>
+                              ) : null}
+                              <button
+                                type="button"
+                                onClick={() => void handleEvaluateRegistration(r.id)}
+                                className="btn-secondary px-2 py-1 font-mono text-[10px]"
+                              >
+                                AI Eval
+                              </button>
+                            </div>
+                          </td>
+                        ) : null}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            {rejectRegId ? (
+              <form
+                onSubmit={handleRejectRegistration}
+                className="flex flex-wrap items-center gap-2 border-t border-white/[0.08] bg-[#FF4655]/[0.05] px-5 py-3"
+              >
+                <span className="text-xs text-[#FF858F]">Tolak Reg #{rejectRegId}:</span>
+                <input
+                  type="text"
+                  required
+                  minLength={5}
+                  maxLength={300}
+                  value={rejectRegReason}
+                  onChange={(e) => setRejectRegReason(e.target.value)}
+                  placeholder="Alasan penolakan (5-300 karakter)..."
+                  className="input-field flex-1 py-1 text-xs"
+                />
+                <button type="submit" className="btn-crimson px-3 py-1 text-xs">
+                  Konfirmasi Tolak
+                </button>
                 <button
                   type="button"
-                  onClick={() =>
-                    void runAction(
-                      () =>
-                        apiFetch(`/api/tournaments/${tournamentId}/start`, {
-                          method: "POST",
-                        }),
-                      "Turnamen dimulai & bracket dibuat!"
-                    )
-                  }
-                  className="btn-crimson px-3 py-1.5 text-xs"
+                  onClick={() => setRejectRegId(null)}
+                  className="btn-secondary px-2.5 py-1 text-xs"
                 >
-                  Start Turnamen
+                  Batal
                 </button>
-              </div>
-              <div className="font-mono text-xs text-[#636A75]">
-                Total terdaftar: {registrations.length} · Check-in: {checkedInCount}
-              </div>
-            </div>
-          ) : null}
+              </form>
+            ) : null}
+          </div>
         </div>
       ) : null}
 
@@ -642,12 +1802,95 @@ export default function TournamentDetailPage() {
             <p className="text-sm leading-relaxed text-[#9A9FA8]">
               {detail.description || "Turnamen esports kompetitif BattleHub."}
             </p>
+            <div className="border-t border-white/[0.06] pt-3 font-mono text-xs text-[#9A9FA8]">
+              <div>Mulai: {detail.start_at ? formatShortDate(detail.start_at) : "TBA"}</div>
+              <div className="mt-1">
+                Tutup Pendaftaran:{" "}
+                {detail.registration_close_at
+                  ? formatShortDate(detail.registration_close_at)
+                  : "TBA"}
+              </div>
+            </div>
           </div>
           <div className="card space-y-3">
             <h2 className="text-sm font-semibold text-[#F4F6F8]">Aturan Kompetisi</h2>
             <p className="whitespace-pre-line text-sm leading-relaxed text-[#9A9FA8]">
               {detail.rules || "Ikuti sportivitas dan verifikasi skor melalui organizer resmi."}
             </p>
+          </div>
+          <div className="card space-y-3 lg:col-span-2">
+            <div className="flex items-center gap-2">
+              <Users className="h-4 w-4 text-[#9A9FA8]" />
+              <h2 className="text-sm font-semibold text-[#F4F6F8]">
+                Staf Turnamen ({staff.length})
+              </h2>
+            </div>
+            {staff.length === 0 ? (
+              <p className="text-xs text-[#636A75]">
+                Belum ada co-organizer atau wasit yang ditunjuk.
+              </p>
+            ) : (
+              <div className="divide-y divide-white/[0.05] overflow-hidden rounded-md border border-white/[0.07] bg-[#07080A]">
+                {staff.map((s) => (
+                  <div
+                    key={s.user_id}
+                    className="flex items-center justify-between gap-2 px-4 py-2.5 text-xs"
+                  >
+                    <div className="flex items-center gap-2">
+                      <Link
+                        href={`/profile/${s.user_id}`}
+                        className="font-medium text-[#F4F6F8] hover:underline"
+                      >
+                        @{s.username}
+                      </Link>
+                      <span className="badge">{s.staff_role}</span>
+                    </div>
+                    {isPrimaryOrganizerOrAdmin ? (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void runAction(
+                            () =>
+                              apiFetch(`/api/tournaments/${tournamentId}/staff/${s.user_id}`, {
+                                method: "DELETE",
+                              }),
+                            `Staf @${s.username} dihapus.`
+                          )
+                        }
+                        className="text-[#FF858F] hover:underline"
+                      >
+                        Hapus
+                      </button>
+                    ) : null}
+                  </div>
+                ))}
+              </div>
+            )}
+            {isPrimaryOrganizerOrAdmin ? (
+              <form onSubmit={handleAddStaff} className="flex flex-wrap gap-2 pt-1">
+                <input
+                  type="text"
+                  required
+                  value={staffUsername}
+                  onChange={(e) => setStaffUsername(e.target.value)}
+                  placeholder="Username staf..."
+                  className="input-field max-w-xs py-1.5 text-xs"
+                />
+                <select
+                  value={staffRoleInput}
+                  onChange={(e) =>
+                    setStaffRoleInput(e.target.value as "co_organizer" | "referee")
+                  }
+                  className="input-field w-auto py-1.5 text-xs"
+                >
+                  <option value="referee">referee (wasit)</option>
+                  <option value="co_organizer">co_organizer</option>
+                </select>
+                <button type="submit" className="btn-primary px-3 py-1.5 text-xs">
+                  Tambah Staf
+                </button>
+              </form>
+            ) : null}
           </div>
         </div>
       ) : null}

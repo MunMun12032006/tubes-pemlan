@@ -9,6 +9,7 @@ class MatchPlan:
     player1_id: int | None = None
     player2_id: int | None = None
     next_match_number: int | None = None  # nomor match di ronde berikutnya
+    is_third_place: bool = False
 
 
 class ITournamentFormat(ABC):

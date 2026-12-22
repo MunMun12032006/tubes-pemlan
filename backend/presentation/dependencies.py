@@ -9,6 +9,7 @@ from business_logic.exceptions import AuthenticationError, PermissionDeniedError
 from business_logic.game_service import GameService
 from business_logic.notifier import CompositeNotifier, DatabaseNotifier, INotifier
 from business_logic.notification_service import NotificationService
+from business_logic.rate_limiter import IRateLimiter
 from business_logic.reports import CsvExporter, IDataExporter, IReportGenerator, JsonExporter, TournamentSummaryReport
 from business_logic.tournament_service import TournamentService
 from business_logic.chat_service import ChatService
@@ -42,6 +43,10 @@ def get_db(request: Request):
 
 def get_publisher(request: Request) -> IEventPublisher:
     return request.app.state.publisher
+
+
+def get_rate_limiter(request: Request) -> IRateLimiter:
+    return request.app.state.rate_limiter
 
 
 def get_notifier(db: Session = Depends(get_db),
@@ -94,6 +99,8 @@ def get_current_user(request: Request,
     user = UserRepository(db).get_by_id(user_id)
     if user is None:
         raise AuthenticationError("Pengguna tidak valid")
+    if not user.is_active:
+        raise PermissionDeniedError("Akun kamu sedang dinonaktifkan")
     request.state.user_id = user.id            # dipakai audit log
     return user
 
@@ -121,9 +128,12 @@ def get_optional_current_user(request: Request,
                               db: Session = Depends(get_db)) -> User | None:
     if credentials is None:
         return None
-    user_id = decode_access_token(credentials.credentials)
+    try:
+        user_id = decode_access_token(credentials.credentials)
+    except AuthenticationError:
+        return None
     user = UserRepository(db).get_by_id(user_id)
-    if user is None:
+    if user is None or not user.is_active:
         return None
     request.state.user_id = user.id
     return user

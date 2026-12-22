@@ -1,7 +1,7 @@
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
-from models import User
+from models import User, UserProfile
 
 
 class UserRepository:
@@ -25,3 +25,22 @@ class UserRepository:
 
     def commit(self) -> None:
         self.db.commit()
+
+    def search_users(self, q: str, limit: int = 10) -> list[tuple[User, UserProfile | None]]:
+        term = (q or "").strip().lower()
+        if not term:
+            return []
+        stmt = (
+            select(User, UserProfile)
+            .outerjoin(UserProfile, UserProfile.user_id == User.id)
+            .where(
+                User.is_active.is_(True),
+                or_(
+                    func.lower(User.username).contains(term),
+                    func.lower(func.coalesce(UserProfile.display_name, "")).contains(term),
+                ),
+            )
+            .order_by(User.id.asc())
+            .limit(limit)
+        )
+        return list(self.db.execute(stmt).all())

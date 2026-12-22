@@ -27,12 +27,22 @@ export function formatStatusLabel(status: string): string {
       return "Live";
     case "finished":
       return "Finished";
-    case "scheduled":
-      return "Scheduled";
+    case "cancelled":
+      return "Cancelled";
+    case "pending":
+      return "Pending";
     case "reported":
       return "Reported";
+    case "disputed":
+      return "Disputed";
     case "verified":
       return "Verified";
+    case "approved":
+      return "Approved";
+    case "waitlisted":
+      return "Waitlisted";
+    case "rejected":
+      return "Rejected";
     default:
       return status
         .split("_")

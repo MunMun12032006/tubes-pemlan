@@ -6,6 +6,28 @@ _URL_PATTERN = re.compile(r"^https?://\S+$")
 
 
 def registration_checks(data: dict) -> list[tuple[bool, str]]:
+    if data.get("is_team"):
+        team_name = (data.get("team_name") or data.get("username") or "").strip()
+        leader_email = (data.get("leader_email") or data.get("email") or "").strip()
+        member_count = int(data.get("member_count") or 0)
+        team_size = int(data.get("team_size") or 1)
+        roster_igns = data.get("roster_igns") or []
+        in_game_id = (data.get("in_game_id") or "").strip()
+        if roster_igns:
+            ign_ok = len(roster_igns) >= team_size and all(
+                isinstance(x, str) and len(x.strip()) >= 4 for x in roster_igns
+            )
+            ign_msg = "IGN roster tim belum lengkap"
+        else:
+            ign_ok = len(in_game_id) >= 4
+            ign_msg = "in-game ID minimal 4 karakter"
+        return [
+            (bool(team_name), "nama tim kosong"),
+            (bool(leader_email), "email kapten kosong"),
+            (member_count >= team_size, "jumlah anggota tim kurang dari batas minimum"),
+            (ign_ok, ign_msg),
+        ]
+
     username = (data.get("username") or "").strip()
     email = (data.get("email") or "").strip()
     in_game_id = (data.get("in_game_id") or "").strip()

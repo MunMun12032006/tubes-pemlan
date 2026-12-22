@@ -76,8 +76,8 @@ def upgrade() -> None:
     # Data migration: create match rooms for existing chat_messages rows
     op.execute(
         """
-        INSERT INTO chat_rooms (room_type, match_id, tournament_id, team_id)
-        SELECT DISTINCT 'match', match_id, NULL, NULL
+        INSERT INTO chat_rooms (room_type, match_id)
+        SELECT DISTINCT 'match', match_id
         FROM chat_messages
         WHERE match_id IS NOT NULL
         """

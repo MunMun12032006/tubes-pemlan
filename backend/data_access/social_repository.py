@@ -1,14 +1,18 @@
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from models import (
+    ContentReport,
     Follow,
     Match,
+    MatchResult,
     Post,
     PostComment,
     PostLike,
     Registration,
     TeamMember,
+    Tournament,
+    UserGameAccount,
     UserProfile,
 )
 
@@ -35,6 +39,13 @@ class SocialRepository:
     def get_profile(self, user_id: int) -> UserProfile | None:
         return self.db.get(UserProfile, user_id)
 
+    def get_profiles_by_user_ids(self, user_ids: list[int]) -> dict[int, UserProfile]:
+        ids = list(set(user_ids))
+        if not ids:
+            return {}
+        rows = self.db.scalars(select(UserProfile).where(UserProfile.user_id.in_(ids))).all()
+        return {p.user_id: p for p in rows}
+
     # ---------- follow ----------
     def get_follow(self, follower_id: int, following_id: int) -> Follow | None:
         stmt = select(Follow).where(
@@ -54,6 +65,7 @@ class SocialRepository:
     def list_followers(self, user_id: int, limit: int = 20, offset: int = 0) -> list[Follow]:
         stmt = (
             select(Follow)
+            .options(joinedload(Follow.follower))
             .where(Follow.following_id == user_id)
             .order_by(Follow.created_at.desc(), Follow.follower_id.desc())
             .limit(limit)
@@ -64,6 +76,7 @@ class SocialRepository:
     def list_following(self, user_id: int, limit: int = 20, offset: int = 0) -> list[Follow]:
         stmt = (
             select(Follow)
+            .options(joinedload(Follow.following))
             .where(Follow.follower_id == user_id)
             .order_by(Follow.created_at.desc(), Follow.following_id.desc())
             .limit(limit)
@@ -82,7 +95,7 @@ class SocialRepository:
         limit: int = 20,
         offset: int = 0,
     ) -> list[Post]:
-        stmt = select(Post)
+        stmt = select(Post).options(joinedload(Post.author), joinedload(Post.game))
         if game_id is not None:
             stmt = stmt.where(Post.game_id == game_id)
         if author_id is not None:
@@ -101,6 +114,7 @@ class SocialRepository:
     def list_comments(self, post_id: int, limit: int = 50, offset: int = 0) -> list[PostComment]:
         stmt = (
             select(PostComment)
+            .options(joinedload(PostComment.author))
             .where(PostComment.post_id == post_id)
             .order_by(PostComment.id.asc())
             .limit(limit)
@@ -111,6 +125,17 @@ class SocialRepository:
     def count_comments(self, post_id: int) -> int:
         stmt = select(func.count()).select_from(PostComment).where(PostComment.post_id == post_id)
         return self.db.scalar(stmt) or 0
+
+    def count_comments_for_posts(self, post_ids: list[int]) -> dict[int, int]:
+        ids = list(set(post_ids))
+        if not ids:
+            return {}
+        stmt = (
+            select(PostComment.post_id, func.count())
+            .where(PostComment.post_id.in_(ids))
+            .group_by(PostComment.post_id)
+        )
+        return {pid: cnt for pid, cnt in self.db.execute(stmt).all()}
 
     # ---------- likes ----------
     def get_like(self, post_id: int, user_id: int) -> PostLike | None:
@@ -123,6 +148,27 @@ class SocialRepository:
     def count_likes(self, post_id: int) -> int:
         stmt = select(func.count()).select_from(PostLike).where(PostLike.post_id == post_id)
         return self.db.scalar(stmt) or 0
+
+    def count_likes_for_posts(self, post_ids: list[int]) -> dict[int, int]:
+        ids = list(set(post_ids))
+        if not ids:
+            return {}
+        stmt = (
+            select(PostLike.post_id, func.count())
+            .where(PostLike.post_id.in_(ids))
+            .group_by(PostLike.post_id)
+        )
+        return {pid: cnt for pid, cnt in self.db.execute(stmt).all()}
+
+    def list_liked_post_ids(self, post_ids: list[int], user_id: int) -> set[int]:
+        ids = list(set(post_ids))
+        if not ids:
+            return set()
+        stmt = select(PostLike.post_id).where(
+            PostLike.post_id.in_(ids),
+            PostLike.user_id == user_id,
+        )
+        return set(self.db.scalars(stmt).all())
 
     # ---------- gaming summary stats ----------
     def count_user_tournaments(self, user_id: int) -> int:
@@ -146,10 +192,16 @@ class SocialRepository:
         return ind + team_cnt
 
     def count_user_wins(self, user_id: int) -> int:
+        # Kemenangan individu non-bye
         ind = self.db.scalar(
             select(func.count())
             .select_from(Match)
-            .where(Match.status == "verified", Match.winner_id == user_id)
+            .where(
+                Match.status == "verified",
+                Match.winner_id == user_id,
+                Match.player1_id.is_not(None),
+                Match.player2_id.is_not(None),
+            )
         ) or 0
         team_ids = list(
             self.db.scalars(
@@ -158,9 +210,108 @@ class SocialRepository:
         )
         team_wins = 0
         if team_ids:
+            # Kemenangan tim non-bye
             team_wins = self.db.scalar(
                 select(func.count())
                 .select_from(Match)
-                .where(Match.status == "verified", Match.winner_team_id.in_(team_ids))
+                .where(
+                    Match.status == "verified",
+                    Match.winner_team_id.in_(team_ids),
+                    Match.team1_id.is_not(None),
+                    Match.team2_id.is_not(None),
+                )
             ) or 0
-        return ind + team_wins
+
+        # Kemenangan Battle Royale (placement == 1 berdasarkan result terbaru per match, batch query)
+        br_wins = 0
+        ind_br_match_ids = set(
+            self.db.scalars(
+                select(Match.id)
+                .join(Tournament, Match.tournament_id == Tournament.id)
+                .join(Registration, Registration.tournament_id == Tournament.id)
+                .where(
+                    Match.status == "verified",
+                    Tournament.format == "battle_royale_points",
+                    Registration.user_id == user_id,
+                )
+            ).all()
+        )
+        team_br_match_ids: set[int] = set()
+        if team_ids:
+            team_br_match_ids = set(
+                self.db.scalars(
+                    select(Match.id)
+                    .join(Tournament, Match.tournament_id == Tournament.id)
+                    .join(Registration, Registration.tournament_id == Tournament.id)
+                    .where(
+                        Match.status == "verified",
+                        Tournament.format == "battle_royale_points",
+                        Registration.team_id.in_(team_ids),
+                    )
+                ).all()
+            )
+        all_br_ids = list(ind_br_match_ids | team_br_match_ids)
+        if all_br_ids:
+            latest_by_match: dict[int, MatchResult] = {}
+            for res in self.db.scalars(
+                select(MatchResult)
+                .where(MatchResult.match_id.in_(all_br_ids))
+                .order_by(MatchResult.id.desc())
+            ).all():
+                if res.match_id not in latest_by_match:
+                    latest_by_match[res.match_id] = res
+            for mid in ind_br_match_ids:
+                latest = latest_by_match.get(mid)
+                entries = (latest.details or {}).get("entries", []) if latest else []
+                if any(
+                    e.get("participant_id") == user_id and e.get("placement") == 1 for e in entries
+                ):
+                    br_wins += 1
+            team_id_set = set(team_ids)
+            for mid in team_br_match_ids:
+                latest = latest_by_match.get(mid)
+                entries = (latest.details or {}).get("entries", []) if latest else []
+                if any(
+                    e.get("participant_id") in team_id_set and e.get("placement") == 1
+                    for e in entries
+                ):
+                    br_wins += 1
+
+        return ind + team_wins + br_wins
+
+    # ---------- user game accounts (E1) ----------
+    def list_user_game_accounts(self, user_id: int) -> list[UserGameAccount]:
+        stmt = (
+            select(UserGameAccount)
+            .options(joinedload(UserGameAccount.game))
+            .where(UserGameAccount.user_id == user_id)
+            .order_by(UserGameAccount.game_id.asc())
+        )
+        return list(self.db.scalars(stmt).all())
+
+    def get_user_game_account(self, user_id: int, game_id: int) -> UserGameAccount | None:
+        stmt = select(UserGameAccount).where(
+            UserGameAccount.user_id == user_id,
+            UserGameAccount.game_id == game_id,
+        )
+        return self.db.scalars(stmt).first()
+
+    # ---------- content reports (E5) ----------
+    def get_report(self, report_id: int) -> ContentReport | None:
+        stmt = (
+            select(ContentReport)
+            .options(joinedload(ContentReport.reporter), joinedload(ContentReport.resolver))
+            .where(ContentReport.id == report_id)
+        )
+        return self.db.scalars(stmt).first()
+
+    def list_reports(
+        self, status: str | None = None, limit: int = 50, offset: int = 0
+    ) -> list[ContentReport]:
+        stmt = select(ContentReport).options(
+            joinedload(ContentReport.reporter), joinedload(ContentReport.resolver)
+        )
+        if status:
+            stmt = stmt.where(ContentReport.status == status)
+        stmt = stmt.order_by(ContentReport.id.desc()).limit(limit).offset(offset)
+        return list(self.db.scalars(stmt).all())

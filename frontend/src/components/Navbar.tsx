@@ -1,10 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Bell, LogOut, Menu, User, X } from "lucide-react";
+import { Bell, LogOut, Menu, Search, User, X } from "lucide-react";
+import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { createBattleHubSocket } from "@/lib/ws";
+import type { GlobalSearchOut, NotificationOut } from "@/lib/types";
 import { BattleHubLogo } from "@/components/BattleHubLogo";
 
 const PRIMARY_LINKS = [
@@ -17,8 +20,70 @@ const PRIMARY_LINKS = [
 
 export function Navbar() {
   const pathname = usePathname();
-  const { user, logout } = useAuth();
+  const { user, token, logout } = useAuth();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [unreadCount, setUnreadCount] = useState(0);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [searchResults, setSearchResults] = useState<GlobalSearchOut | null>(null);
+  const [searching, setSearching] = useState(false);
+
+  useEffect(() => {
+    if (!searchOpen) return;
+    const term = searchQuery.trim();
+    if (!term) {
+      setSearchResults(null);
+      return;
+    }
+    const timer = window.setTimeout(async () => {
+      setSearching(true);
+      try {
+        const res = await apiFetch<GlobalSearchOut>(
+          `/api/search?q=${encodeURIComponent(term)}`,
+          { token: null }
+        );
+        setSearchResults(res);
+      } catch {
+        setSearchResults(null);
+      } finally {
+        setSearching(false);
+      }
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [searchOpen, searchQuery]);
+
+  const loadUnreadCount = useCallback(async () => {
+    if (!user) {
+      setUnreadCount(0);
+      return;
+    }
+    try {
+      const list = await apiFetch<NotificationOut[]>("/api/notifications?unread_only=true");
+      setUnreadCount(list.length);
+    } catch {
+      // ignore transient navbar badge fetch errors
+    }
+  }, [user]);
+
+  useEffect(() => {
+    void loadUnreadCount();
+  }, [loadUnreadCount]);
+
+  useEffect(() => {
+    if (!user) return;
+    const handleUpdated = () => {
+      void loadUnreadCount();
+    };
+    window.addEventListener("battlehub:notifications-updated", handleUpdated);
+    const socket = createBattleHubSocket(token);
+    socket.on("notification", () => {
+      setUnreadCount((prev) => prev + 1);
+    });
+    return () => {
+      window.removeEventListener("battlehub:notifications-updated", handleUpdated);
+      socket.disconnect();
+    };
+  }, [user, token, loadUnreadCount]);
 
   const isOrganizerOrAdmin = user?.role === "organizer" || user?.role === "admin";
   const desktopLinks = isOrganizerOrAdmin
@@ -70,6 +135,15 @@ export function Navbar() {
 
         {/* Right Actions */}
         <div className="flex shrink-0 items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setSearchOpen((v) => !v)}
+            className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-white/[0.14] bg-white/[0.05] text-[#CBD2DC] transition-colors hover:border-white/[0.24] hover:text-white"
+            aria-label="Pencarian global"
+            title="Cari turnamen, tim, atau pemain"
+          >
+            <Search className="h-3.5 w-3.5" />
+          </button>
           <div
             className="hidden items-center overflow-hidden rounded-full border border-white/[0.14] bg-white/[0.05] font-mono text-[11px] text-[#CBD2DC] lg:inline-flex"
             style={{ boxShadow: "inset 0 1px 0 rgba(255,255,255,0.16)" }}
@@ -101,11 +175,16 @@ export function Navbar() {
             <div className="hidden items-center gap-1.5 md:flex">
               <Link
                 href="/notifications"
-                className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-white/[0.14] bg-white/[0.05] text-[#CBD2DC] transition-colors hover:border-white/[0.24] hover:text-white"
+                className="relative inline-flex h-8 w-8 items-center justify-center rounded-full border border-white/[0.14] bg-white/[0.05] text-[#CBD2DC] transition-colors hover:border-white/[0.24] hover:text-white"
                 aria-label="Notifikasi"
                 title="Notifikasi"
               >
                 <Bell className="h-3.5 w-3.5" />
+                {unreadCount > 0 ? (
+                  <span className="absolute -right-1 -top-1 inline-flex min-w-[16px] items-center justify-center rounded-full bg-[#FF4655] px-1 text-[9px] font-bold leading-4 text-white">
+                    {unreadCount > 99 ? "99+" : unreadCount}
+                  </span>
+                ) : null}
               </Link>
               <Link
                 href={`/profile/${user.id}`}
@@ -149,6 +228,100 @@ export function Navbar() {
       </div>
 
       {/* Mobile Floating Dropdown */}
+      {searchOpen ? (
+        <div className="pointer-events-auto mx-auto mt-2 max-w-[540px] rounded-2xl border border-white/[0.14] bg-[#0B0D14]/95 p-3 backdrop-blur-2xl">
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#636A75]" />
+            <input
+              type="text"
+              autoFocus
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Cari turnamen, tim, atau username pemain..."
+              className="input-field pl-9 pr-8 text-xs"
+            />
+            <button
+              type="button"
+              aria-label="Tutup pencarian"
+              onClick={() => {
+                setSearchOpen(false);
+                setSearchQuery("");
+                setSearchResults(null);
+              }}
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#636A75] hover:text-white"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+          {searching ? (
+            <p className="mt-2 px-1 text-xs text-[#636A75]">Mencari...</p>
+          ) : searchResults ? (
+            <div className="mt-2 max-h-72 space-y-2.5 overflow-y-auto px-1 text-xs">
+              {searchResults.tournaments.length === 0 &&
+              searchResults.teams.length === 0 &&
+              searchResults.users.length === 0 ? (
+                <p className="py-2 text-center text-[#636A75]">Tidak ada hasil ditemukan.</p>
+              ) : null}
+              {searchResults.tournaments.length > 0 ? (
+                <div className="space-y-1">
+                  <div className="font-mono text-[10px] uppercase text-[#636A75]">Turnamen</div>
+                  {searchResults.tournaments.map((t) => (
+                    <Link
+                      key={t.id}
+                      href={`/tournaments/${t.id}`}
+                      onClick={() => setSearchOpen(false)}
+                      className="flex items-center justify-between rounded px-2 py-1.5 text-[#F4F6F8] hover:bg-white/[0.06]"
+                    >
+                      <span className="truncate">{t.name}</span>
+                      <span className="ml-2 font-mono text-[10px] text-[#9A9FA8]">{t.status}</span>
+                    </Link>
+                  ))}
+                </div>
+              ) : null}
+              {searchResults.teams.length > 0 ? (
+                <div className="space-y-1">
+                  <div className="font-mono text-[10px] uppercase text-[#636A75]">Tim</div>
+                  {searchResults.teams.map((tm) => (
+                    <Link
+                      key={tm.id}
+                      href="/teams"
+                      onClick={() => setSearchOpen(false)}
+                      className="flex items-center justify-between rounded px-2 py-1.5 text-[#F4F6F8] hover:bg-white/[0.06]"
+                    >
+                      <span className="truncate">
+                        [{tm.tag}] {tm.name}
+                      </span>
+                      <span className="ml-2 font-mono text-[10px] text-[#9A9FA8]">
+                        {tm.member_count} anggota
+                      </span>
+                    </Link>
+                  ))}
+                </div>
+              ) : null}
+              {searchResults.users.length > 0 ? (
+                <div className="space-y-1">
+                  <div className="font-mono text-[10px] uppercase text-[#636A75]">Pengguna</div>
+                  {searchResults.users.map((u) => (
+                    <Link
+                      key={u.user_id}
+                      href={`/profile/${u.user_id}`}
+                      onClick={() => setSearchOpen(false)}
+                      className="flex items-center justify-between rounded px-2 py-1.5 text-[#F4F6F8] hover:bg-white/[0.06]"
+                    >
+                      <span className="truncate">
+                        {u.display_name || u.username}{" "}
+                        <span className="font-mono text-[10px] text-[#636A75]">@{u.username}</span>
+                      </span>
+                      <span className="ml-2 font-mono text-[10px] text-[#9A9FA8]">{u.role}</span>
+                    </Link>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
       {mobileOpen ? (
         <div className="pointer-events-auto mx-auto mt-2 max-w-[1180px] rounded-2xl border border-white/[0.14] bg-[#0B0D14]/90 p-4 backdrop-blur-2xl md:hidden">
           <div className="flex flex-col gap-1">
@@ -192,9 +365,14 @@ export function Navbar() {
                 <Link
                   href="/notifications"
                   onClick={() => setMobileOpen(false)}
-                  className="rounded-lg px-3 py-2 text-sm text-[#CBD2DC] hover:bg-white/[0.05] hover:text-white"
+                  className="flex items-center justify-between rounded-lg px-3 py-2 text-sm text-[#CBD2DC] hover:bg-white/[0.05] hover:text-white"
                 >
-                  Notifikasi
+                  <span>Notifikasi</span>
+                  {unreadCount > 0 ? (
+                    <span className="inline-flex min-w-[18px] items-center justify-center rounded-full bg-[#FF4655] px-1.5 text-[10px] font-bold leading-4 text-white">
+                      {unreadCount > 99 ? "99+" : unreadCount}
+                    </span>
+                  ) : null}
                 </Link>
                 <Link
                   href={`/profile/${user.id}`}

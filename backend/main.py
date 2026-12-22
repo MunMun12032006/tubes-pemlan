@@ -5,6 +5,7 @@ import os
 from fastapi import FastAPI, Header, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from sqlalchemy import text
 from starlette.concurrency import run_in_threadpool
 
 from ai_evaluator.factory import build_primary_evaluator
@@ -12,6 +13,7 @@ from ai_evaluator.fallback_evaluator import LocalRuleFallbackEvaluator
 from audit_log.memory_tracker import MemoryLogTracker
 from business_logic.audit_service import AuditService
 from business_logic.dashboard_service import DashboardService
+from business_logic.rate_limiter import IRateLimiter, NullRateLimiter, SlidingWindowRateLimiter
 from data_access.audit_repository import AuditLogRepository
 from data_access.stats_repository import StatsRepository
 from database import SessionLocal
@@ -38,7 +40,8 @@ def _record_audit(app: FastAPI, ip: str, path: str, status_code: int,
 
 def create_app(session_factory=SessionLocal, evaluator=None, fallback_evaluator=None,
                retry_policy=None, event_logger=None, publisher=None,
-               internal_api_key: str | None = None) -> FastAPI:
+               internal_api_key: str | None = None,
+               rate_limiter: IRateLimiter | None = None) -> FastAPI:
     app = FastAPI(title="BattleHub API", version="1.0.0")
     app.state.session_factory = session_factory
     app.state.tracker = MemoryLogTracker()              # struktur data di memori (Materi 1)
@@ -49,6 +52,12 @@ def create_app(session_factory=SessionLocal, evaluator=None, fallback_evaluator=
     app.state.retry_policy = retry_policy or RetryPolicy()
     app.state.event_logger = event_logger or JsonFileLogger(default_log_path())
     app.state.publisher = publisher or build_publisher(app.state.event_logger)
+    if rate_limiter is not None:
+        app.state.rate_limiter = rate_limiter
+    elif os.getenv("AUTH_RATE_LIMIT_ENABLED", "true").lower() in ("0", "false", "no"):
+        app.state.rate_limiter = NullRateLimiter()
+    else:
+        app.state.rate_limiter = SlidingWindowRateLimiter()
     app.state.internal_api_key = (
         os.getenv("INTERNAL_API_KEY", "").strip()
         if internal_api_key is None
@@ -89,6 +98,21 @@ def create_app(session_factory=SessionLocal, evaluator=None, fallback_evaluator=
     def health():
         return {"status": "ok"}
 
+    @app.get("/health/ready")
+    def health_ready():
+        db = app.state.session_factory()
+        try:
+            db.execute(text("SELECT 1"))
+            return {"status": "ready", "database": "ok"}
+        except Exception:
+            logger.exception("Database readiness check gagal")
+            return JSONResponse(
+                status_code=503,
+                content={"status": "not_ready", "database": "error"},
+            )
+        finally:
+            db.close()
+
     @app.get("/internal/live-stats")
     def internal_live_stats(x_internal_key: str | None = Header(default=None, alias="X-Internal-Key")):
         expected = app.state.internal_api_key
@@ -125,7 +149,11 @@ def create_app(session_factory=SessionLocal, evaluator=None, fallback_evaluator=
             "tournaments": summary["tournaments"],
             "active_tournaments": t_status.get("ongoing", 0),
             "registrations": summary["registrations"],
-            "live_matches": m_status.get("pending", 0) + m_status.get("reported", 0),
+            "live_matches": (
+                m_status.get("pending", 0)
+                + m_status.get("reported", 0)
+                + m_status.get("disputed", 0)
+            ),
             "tournaments_by_status": t_status,
             "matches_by_status": m_status,
         }

@@ -2,8 +2,24 @@ from business_logic.exceptions import InvalidInputError
 from business_logic.formats.base import ITournamentFormat, MatchPlan
 
 
+def _fold_seed_order(size: int) -> list[int]:
+    """Hasilkan urutan seed standar turnamen: [1,8,4,5,2,7,3,6] untuk size=8."""
+    order = [1, 2]
+    while len(order) < size:
+        nxt_size = len(order) * 2
+        nxt = []
+        for seed in order:
+            nxt.append(seed)
+            nxt.append(nxt_size + 1 - seed)
+        order = nxt
+    return order
+
+
 class SingleEliminationFormat(ITournamentFormat):
     name = "single_elimination"
+
+    def __init__(self, has_third_place_match: bool = False):
+        self.has_third_place_match = has_third_place_match
 
     def generate_matches(self, participant_ids: list[int]) -> list[MatchPlan]:
         n = len(participant_ids)
@@ -12,12 +28,11 @@ class SingleEliminationFormat(ITournamentFormat):
 
         size = 1 << (n - 1).bit_length()          # pangkat 2 terdekat
         total_rounds = size.bit_length() - 1
-        byes = size - n
 
-        # peserta teratas dapat bye, sisanya dipasangkan berurutan
-        pairs = [(p, None) for p in participant_ids[:byes]]
-        rest = participant_ids[byes:]
-        pairs += [(rest[i], rest[i + 1]) for i in range(0, len(rest), 2)]
+        # Standard fold seeding agar bye tersebar merata di paruh atas & bawah bracket
+        seed_order = _fold_seed_order(size)
+        slots = [participant_ids[s - 1] if s <= n else None for s in seed_order]
+        pairs = [(slots[i], slots[i + 1]) for i in range(0, size, 2)]
 
         plans = []
         for r in range(1, total_rounds + 1):
@@ -25,6 +40,8 @@ class SingleEliminationFormat(ITournamentFormat):
                 p1, p2 = pairs[m - 1] if r == 1 else (None, None)
                 nxt = (m + 1) // 2 if r < total_rounds else None
                 plans.append(MatchPlan(r, m, p1, p2, nxt))
+        if self.has_third_place_match and n >= 4:
+            plans.append(MatchPlan(total_rounds, 2, None, None, None, is_third_place=True))
         return plans
 
 

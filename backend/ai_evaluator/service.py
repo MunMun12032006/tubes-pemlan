@@ -62,10 +62,14 @@ class EvaluationService:
     def _require_organizer(self, tournament, actor_id: int) -> None:
         if tournament.organizer_id == actor_id:
             return
+        if self.repo.get_staff(tournament.id, actor_id) is not None:
+            return
         actor = self.repo.get_user(actor_id)
         if actor is not None and actor.role == "admin":
             return
-        raise PermissionDeniedError("Hanya organizer turnamen ini yang boleh meminta evaluasi")
+        raise PermissionDeniedError(
+            "Hanya organizer atau staf turnamen ini yang boleh meminta evaluasi"
+        )
 
     # ---------- use case ----------
     def evaluate_registration(self, registration_id: int, actor_id: int) -> EvaluationResult:
@@ -80,7 +84,32 @@ class EvaluationService:
         else:
             team = self.repo.get_team(reg.team_id)
             leader = self.repo.get_user(team.leader_id)
-            payload = {"username": team.name, "email": leader.email, "in_game_id": reg.in_game_id}
+            game = self.repo.get_game(t.game_id)
+            members = self.repo.list_team_members(team.id)
+            snapshot = getattr(reg, "roster_snapshot", None) or []
+            if snapshot:
+                roster_igns = [
+                    item.get("in_game_id") for item in snapshot if isinstance(item, dict)
+                ]
+            else:
+                acc_map = self.repo.get_user_game_accounts_map(
+                    [m.user_id for m in members], t.game_id
+                )
+                roster_igns = [
+                    acc_map[m.user_id].in_game_id if m.user_id in acc_map else None
+                    for m in members
+                ]
+            payload = {
+                "is_team": True,
+                "team_name": team.name,
+                "username": team.name,
+                "leader_email": leader.email,
+                "email": leader.email,
+                "member_count": len(members),
+                "team_size": game.team_size if game is not None else 1,
+                "in_game_id": reg.in_game_id,
+                "roster_igns": roster_igns if any(roster_igns) else [],
+            }
 
         outcome = self.evaluate_resilient(EvaluationRequest("registration", payload))
         return EvaluationResult(**outcome.summary.model_dump(), kind="registration",

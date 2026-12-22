@@ -1,4 +1,5 @@
 const TOKEN_KEY = "battlehub_jwt_v1";
+export const UNAUTHORIZED_EVENT = "battlehub:unauthorized";
 
 export function getPublicApiUrl(): string {
   return process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
@@ -120,6 +121,9 @@ export async function apiFetch<T>(
   const payload = isJson ? await res.json().catch(() => null) : await res.text().catch(() => null);
 
   if (!res.ok) {
+    if (res.status === 401 && authToken && typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent(UNAUTHORIZED_EVENT));
+    }
     throw new ApiError(res.status, extractErrorMessage(payload, res.status), payload);
   }
 

@@ -32,11 +32,29 @@ class TeamRepository:
         )
         return self.db.scalars(stmt).first()
 
-    def list_teams(self, game_id: int | None = None) -> list[Team]:
+    def find_by_invite_code(self, invite_code: str) -> Team | None:
+        stmt = select(Team).where(func.upper(Team.invite_code) == invite_code.upper())
+        return self.db.scalars(stmt).first()
+
+    def list_teams(
+        self,
+        game_id: int | None = None,
+        q: str | None = None,
+        limit: int = 100,
+        offset: int = 0,
+    ) -> list[Team]:
         stmt = select(Team)
         if game_id is not None:
             stmt = stmt.where(Team.game_id == game_id)
-        stmt = stmt.order_by(Team.id.desc())
+        term = (q or "").strip().lower()
+        if term:
+            stmt = stmt.where(
+                or_(
+                    func.lower(Team.name).contains(term),
+                    func.lower(Team.tag).contains(term),
+                )
+            )
+        stmt = stmt.order_by(Team.id.desc()).limit(limit).offset(offset)
         return list(self.db.scalars(stmt).all())
 
     def get_member(self, team_id: int, user_id: int) -> TeamMember | None:
@@ -61,6 +79,17 @@ class TeamRepository:
     def count_members(self, team_id: int) -> int:
         stmt = select(func.count()).select_from(TeamMember).where(TeamMember.team_id == team_id)
         return self.db.scalar(stmt) or 0
+
+    def count_members_by_team_ids(self, team_ids: list[int]) -> dict[int, int]:
+        ids = list(set(team_ids))
+        if not ids:
+            return {}
+        stmt = (
+            select(TeamMember.team_id, func.count())
+            .where(TeamMember.team_id.in_(ids))
+            .group_by(TeamMember.team_id)
+        )
+        return {tid: cnt for tid, cnt in self.db.execute(stmt).all()}
 
     def list_active_tournaments_for_team(
         self, team_id: int, statuses: tuple[str, ...]

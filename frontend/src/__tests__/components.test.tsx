@@ -25,12 +25,30 @@ vi.mock("next/link", () => ({
 }));
 
 describe("Komponen & Formatter Obsidian Precision", () => {
-  it("merender StatusBadge sesuai label yang ramah dibaca", () => {
+  it("merender StatusBadge sesuai label dan varian status Fase C", () => {
     const { rerender } = render(<StatusBadge status="ongoing" />);
     expect(screen.getByText("Live")).toBeInTheDocument();
 
     rerender(<StatusBadge status="open" />);
     expect(screen.getByText("Open")).toBeInTheDocument();
+
+    rerender(<StatusBadge status="pending" />);
+    expect(screen.getByText("Pending")).toBeInTheDocument();
+
+    rerender(<StatusBadge status="disputed" />);
+    expect(screen.getByText("Disputed")).toBeInTheDocument();
+
+    rerender(<StatusBadge status="cancelled" />);
+    expect(screen.getByText("Cancelled")).toBeInTheDocument();
+
+    rerender(<StatusBadge status="approved" />);
+    expect(screen.getByText("Approved")).toBeInTheDocument();
+
+    rerender(<StatusBadge status="waitlisted" />);
+    expect(screen.getByText("Waitlisted")).toBeInTheDocument();
+
+    rerender(<StatusBadge status="rejected" />);
+    expect(screen.getByText("Rejected")).toBeInTheDocument();
   });
 
   it("memformat nama format turnamen dan monogram game tanpa snake_case", () => {
@@ -74,7 +92,11 @@ describe("Komponen & Formatter Obsidian Precision", () => {
             match_number: 1,
             team1_id: 1,
             team2_id: 2,
+            team1_name: "Garuda Esports",
+            team2_name: "Nusantara Five",
             winner_team_id: 1,
+            score_p1: 2,
+            score_p2: 1,
             status: "verified",
           },
           {
@@ -84,8 +106,10 @@ describe("Komponen & Formatter Obsidian Precision", () => {
             match_number: 2,
             team1_id: 3,
             team2_id: 4,
+            team1_name: "Valkyrie Tactical",
+            team2_name: "Shadow Strikers",
             winner_team_id: null,
-            status: "scheduled",
+            status: "pending",
           },
           {
             id: 3,
@@ -94,8 +118,9 @@ describe("Komponen & Formatter Obsidian Precision", () => {
             match_number: 1,
             team1_id: 1,
             team2_id: null,
+            team1_name: "Garuda Esports",
             winner_team_id: null,
-            status: "scheduled",
+            status: "pending",
           },
         ]}
       />
@@ -105,7 +130,121 @@ describe("Komponen & Formatter Obsidian Precision", () => {
     expect(screen.getByText("Grand Final")).toBeInTheDocument();
     expect(screen.getAllByText("M#1")).toHaveLength(2);
     expect(screen.getByText("M#2")).toBeInTheDocument();
-    expect(screen.getAllByText("Team #1").length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText("Garuda Esports").length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText("Nusantara Five")).toBeInTheDocument();
+  });
+
+  it("merender BracketTree aksi kontekstual dan mode Battle Royale", () => {
+    const onSelectBr = vi.fn();
+    const { rerender } = render(
+      <BracketTree
+        format="single_elimination"
+        tournamentStatus="ongoing"
+        canInteract={true}
+        isOrganizerOrAdmin={true}
+        onSelectReport={() => {}}
+        onVerify={() => {}}
+        onEvaluate={() => {}}
+        onConfirm={() => {}}
+        onReject={() => {}}
+        onWalkover={() => {}}
+        onSelectCorrect={() => {}}
+        matches={[
+          {
+            id: 10,
+            tournament_id: 1,
+            round_number: 1,
+            match_number: 1,
+            player1_id: 1,
+            player2_id: 2,
+            player1_name: "alice",
+            player2_name: "bob",
+            status: "disputed",
+          },
+        ]}
+      />
+    );
+    expect(screen.getByRole("button", { name: "Verify" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Reject" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "WO" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Koreksi" })).toBeInTheDocument();
+
+    rerender(
+      <BracketTree
+        format="single_elimination"
+        tournamentStatus="ongoing"
+        canInteract={true}
+        isOrganizerOrAdmin={false}
+        isMatchOfficial={true}
+        canCorrectScore={false}
+        onSelectReport={() => {}}
+        onVerify={() => {}}
+        onEvaluate={() => {}}
+        onReady={() => {}}
+        onEditMeta={() => {}}
+        matches={[
+          {
+            id: 11,
+            tournament_id: 1,
+            round_number: 2,
+            match_number: 2,
+            player1_id: 3,
+            player2_id: 4,
+            player1_name: "charlie",
+            player2_name: "dana",
+            p1_ready: true,
+            p2_ready: false,
+            is_third_place: true,
+            lobby_info: { room_id: "990011" },
+            status: "pending",
+          },
+        ]}
+      />
+    );
+    expect(screen.getByText("3rd Place")).toBeInTheDocument();
+    expect(screen.getByText("RDY")).toBeInTheDocument();
+    expect(screen.getByText("990011")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Ready" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Lobby" })).toBeInTheDocument();
+
+    rerender(
+      <BracketTree
+        format="battle_royale_points"
+        tournamentStatus="ongoing"
+        canInteract={true}
+        isOrganizerOrAdmin={true}
+        onSelectReport={() => {}}
+        onVerify={() => {}}
+        onEvaluate={() => {}}
+        onSelectBattleRoyale={onSelectBr}
+        matches={[
+          {
+            id: 20,
+            tournament_id: 2,
+            round_number: 1,
+            match_number: 1,
+            status: "verified",
+            br_standings: [
+              { participant_id: 1, participant_name: "alice", placement: 1, kills: 5, points: 20 },
+            ],
+          },
+          {
+            id: 21,
+            tournament_id: 2,
+            round_number: 2,
+            match_number: 1,
+            status: "pending",
+          },
+        ]}
+      />
+    );
+    expect(screen.getByText("Lobby Ronde 1")).toBeInTheDocument();
+    expect(screen.getByText("Lobby Ronde 2")).toBeInTheDocument();
+    expect(screen.getByText("alice")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Koreksi Placements" })).toBeInTheDocument();
+    const inputBtn = screen.getByRole("button", { name: "Input Placements" });
+    fireEvent.click(inputBtn);
+    expect(onSelectBr).toHaveBeenCalledTimes(1);
   });
 
   it("merender PublicTournamentBoard untuk mode SSR dengan daftar turnamen & leaderboard", () => {

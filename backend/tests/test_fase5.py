@@ -392,9 +392,14 @@ def test_score_correction_admin_override_and_user_history(env):
     m2 = [m for m in matches if m["round_number"] == 1 and m["match_number"] == 2][0]
     final = [m for m in matches if m["round_number"] == 2][0]
 
-    # Verify m1 & m2 (p1 and p3 win)
-    for m, winner_hdr in ((m1, p[0]["headers"]), (m2, p[2]["headers"])):
-        client.post(f"/api/matches/{m['id']}/result", json={"score_p1": 2, "score_p2": 0}, headers=winner_hdr)
+    # Verify m1 & m2 (player1 wins each match)
+    hdr_by_id = {u["id"]: u["headers"] for u in p}
+    for m in (m1, m2):
+        client.post(
+            f"/api/matches/{m['id']}/result",
+            json={"score_p1": 2, "score_p2": 0},
+            headers=hdr_by_id[m["player1_id"]],
+        )
         client.post(f"/api/matches/{m['id']}/verify", headers=org["headers"])
 
     # Validation & auth on PATCH /api/matches/{id}/score
@@ -431,7 +436,7 @@ def test_score_correction_admin_override_and_user_history(env):
     client.post(
         f"/api/matches/{final['id']}/result",
         json={"score_p1": 2, "score_p2": 1},
-        headers=p[1]["headers"],
+        headers=hdr_by_id[m1["player2_id"]],
     )
     assert client.patch(
         f"/api/matches/{m1['id']}/score",

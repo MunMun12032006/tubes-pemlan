@@ -1,18 +1,61 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { apiFetch, ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
-import type { AuditLogOut, AuditSummaryOut, DashboardOut } from "@/lib/types";
+import type { AuditLogOut, AuditSummaryOut, ContentReportOut, DashboardOut } from "@/lib/types";
+import { StatusBadge } from "@/components/StatusBadge";
+
+function formatAuditDetails(details?: Record<string, unknown> | null) {
+  if (!details) return "-";
+  const parts: string[] = [];
+  if (details.admin_override) parts.push("ADMIN_OVERRIDE");
+  if (typeof details.reason === "string" && details.reason) parts.push(`Alasan: ${details.reason}`);
+  if (details.old_value && typeof details.old_value === "object") {
+    parts.push(
+      `Dari: ${Object.entries(details.old_value as Record<string, unknown>)
+        .map(([k, v]) => `${k}=${String(v)}`)
+        .join(", ")}`
+    );
+  }
+  if (details.new_value && typeof details.new_value === "object") {
+    parts.push(
+      `Ke: ${Object.entries(details.new_value as Record<string, unknown>)
+        .map(([k, v]) => `${k}=${String(v)}`)
+        .join(", ")}`
+    );
+  }
+  if (parts.length === 0) {
+    return Object.entries(details)
+      .map(([k, v]) => `${k}: ${String(v)}`)
+      .join(" · ");
+  }
+  return parts.join(" · ");
+}
 
 export default function DashboardPage() {
   const { user } = useAuth();
   const [dashboard, setDashboard] = useState<DashboardOut | null>(null);
   const [summary, setSummary] = useState<AuditSummaryOut | null>(null);
   const [history, setHistory] = useState<AuditLogOut[]>([]);
+  const [reports, setReports] = useState<ContentReportOut[]>([]);
+  const [reportFilter, setReportFilter] = useState<string>("open");
+  const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const isAllowed = user?.role === "organizer" || user?.role === "admin";
+  const isAdmin = user?.role === "admin";
+
+  const loadReports = useCallback(async () => {
+    if (!isAdmin) return;
+    try {
+      const qs = reportFilter === "all" ? "" : `?status=${reportFilter}`;
+      const list = await apiFetch<ContentReportOut[]>(`/api/admin/reports${qs}`);
+      setReports(list);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Gagal memuat antrean laporan.");
+    }
+  }, [isAdmin, reportFilter]);
 
   useEffect(() => {
     if (!isAllowed) return;
@@ -30,6 +73,25 @@ export default function DashboardPage() {
         setError(err instanceof ApiError ? err.message : "Gagal memuat dashboard.");
       });
   }, [isAllowed]);
+
+  useEffect(() => {
+    void loadReports();
+  }, [loadReports]);
+
+  async function handleResolveReport(reportId: number, status: "resolved" | "dismissed") {
+    setError(null);
+    setNotice(null);
+    try {
+      await apiFetch(`/api/admin/reports/${reportId}`, {
+        method: "PATCH",
+        body: JSON.stringify({ status }),
+      });
+      setNotice(`Laporan #${reportId} ditandai ${status}.`);
+      await loadReports();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Gagal memperbarui laporan.");
+    }
+  }
 
   if (!isAllowed) {
     return (
@@ -53,6 +115,11 @@ export default function DashboardPage() {
         </p>
       </div>
 
+      {notice ? (
+        <div className="rounded-md border border-[#34D399]/30 bg-[#34D399]/[0.08] px-4 py-3 text-sm text-[#A7F3D0]">
+          {notice}
+        </div>
+      ) : null}
       {error ? (
         <div
           role="alert"
@@ -99,6 +166,87 @@ export default function DashboardPage() {
         </div>
       ) : null}
 
+      {isAdmin ? (
+        <div className="surface-panel overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] px-5 py-3">
+            <h2 className="text-sm font-semibold text-[#F4F6F8]">
+              Antrean Laporan Pelanggaran ({reports.length})
+            </h2>
+            <select
+              value={reportFilter}
+              onChange={(e) => setReportFilter(e.target.value)}
+              className="input-field w-auto py-1 text-xs"
+            >
+              <option value="open">Open</option>
+              <option value="resolved">Resolved</option>
+              <option value="dismissed">Dismissed</option>
+              <option value="all">Semua</option>
+            </select>
+          </div>
+          {reports.length === 0 ? (
+            <div className="p-6 text-center text-xs text-[#636A75]">
+              Tidak ada laporan pada status ini.
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left font-mono text-xs tabular-nums">
+                <thead className="border-b border-white/[0.06] bg-white/[0.015] text-[10px] uppercase tracking-wider text-[#636A75]">
+                  <tr>
+                    <th className="px-4 py-2.5">ID</th>
+                    <th className="px-4 py-2.5">Target</th>
+                    <th className="px-4 py-2.5">Pelapor</th>
+                    <th className="px-4 py-2.5">Alasan</th>
+                    <th className="px-4 py-2.5">Status</th>
+                    <th className="px-4 py-2.5 text-right">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-white/[0.05]">
+                  {reports.map((rep) => (
+                    <tr key={rep.id} className="hover:bg-white/[0.02]">
+                      <td className="px-4 py-2.5 text-[#636A75]">#{rep.id}</td>
+                      <td className="px-4 py-2.5 text-[#F4F6F8]">
+                        {rep.target_type} #{rep.target_id}
+                      </td>
+                      <td className="px-4 py-2.5 text-[#9A9FA8]">@{rep.reporter_username}</td>
+                      <td className="max-w-xs truncate px-4 py-2.5 font-sans text-[#D4D8DF]">
+                        {rep.reason}
+                      </td>
+                      <td className="px-4 py-2.5">
+                        <StatusBadge status={rep.status} />
+                      </td>
+                      <td className="px-4 py-2.5 text-right">
+                        {rep.status === "open" ? (
+                          <div className="inline-flex gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => void handleResolveReport(rep.id, "resolved")}
+                              className="btn-primary px-2 py-1 text-[10px]"
+                            >
+                              Resolve
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleResolveReport(rep.id, "dismissed")}
+                              className="btn-secondary px-2 py-1 text-[10px]"
+                            >
+                              Dismiss
+                            </button>
+                          </div>
+                        ) : (
+                          <span className="text-[10px] text-[#636A75]">
+                            {rep.resolver_username ? `oleh @${rep.resolver_username}` : "-"}
+                          </span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      ) : null}
+
       <div className="surface-panel overflow-hidden">
         <div className="border-b border-white/[0.08] px-5 py-3">
           <h2 className="text-sm font-semibold text-[#F4F6F8]">
@@ -124,7 +272,7 @@ export default function DashboardPage() {
                   <td className="px-4 py-2.5 text-[#9A9FA8]">{log.status_code}</td>
                   <td className="px-4 py-2.5 text-[#9A9FA8]">{log.action || "-"}</td>
                   <td className="px-4 py-2.5 text-[#636A75]">
-                    {log.details ? JSON.stringify(log.details) : "-"}
+                    {formatAuditDetails(log.details)}
                   </td>
                 </tr>
               ))}

@@ -5,7 +5,7 @@ from business_logic.exceptions import (
     PermissionDeniedError,
 )
 from business_logic.notifier import INotifier
-from models import Follow, Post, PostComment, PostLike, UserProfile
+from models import ContentReport, Follow, Post, PostComment, PostLike, UserGameAccount, UserProfile
 
 
 class SocialService:
@@ -30,12 +30,25 @@ class SocialService:
             raise NotFoundError(f"Post {post_id} tidak ditemukan")
         return post
 
-    def _post_to_dict(self, post: Post, viewer_id: int | None = None) -> dict:
-        liked_by_me = (
-            self.social_repo.get_like(post.id, viewer_id) is not None
-            if viewer_id is not None
-            else False
-        )
+    def _post_to_dict(
+        self,
+        post: Post,
+        viewer_id: int | None = None,
+        *,
+        likes_count: int | None = None,
+        comments_count: int | None = None,
+        liked_by_me: bool | None = None,
+    ) -> dict:
+        if liked_by_me is None:
+            liked_by_me = (
+                self.social_repo.get_like(post.id, viewer_id) is not None
+                if viewer_id is not None
+                else False
+            )
+        if likes_count is None:
+            likes_count = self.social_repo.count_likes(post.id)
+        if comments_count is None:
+            comments_count = self.social_repo.count_comments(post.id)
         return {
             "id": post.id,
             "author_id": post.author_id,
@@ -44,8 +57,8 @@ class SocialService:
             "game_name": post.game.name if post.game is not None else None,
             "content": post.content,
             "image_url": post.image_url,
-            "likes_count": self.social_repo.count_likes(post.id),
-            "comments_count": self.social_repo.count_comments(post.id),
+            "likes_count": likes_count,
+            "comments_count": comments_count,
             "liked_by_me": liked_by_me,
             "created_at": post.created_at,
         }
@@ -62,13 +75,21 @@ class SocialService:
         }
 
     # ---------- profile ----------
-    def get_profile(self, user_id: int) -> dict:
+    def get_profile(self, user_id: int, viewer_id: int | None = None) -> dict:
         user = self._require_user(user_id)
         profile = self.social_repo.get_profile(user_id)
         fav_game_name = None
         if profile is not None and profile.favorite_game_id is not None:
             game = self.tournament_repo.get_game(profile.favorite_game_id)
             fav_game_name = game.name if game is not None else None
+        is_following = (
+            viewer_id is not None
+            and viewer_id != user.id
+            and self.social_repo.get_follow(viewer_id, user.id) is not None
+        )
+        from business_logic.tournament_service import TournamentService
+
+        trophies = TournamentService(self.tournament_repo, self.notifier).get_user_trophies(user.id)
         return {
             "user_id": user.id,
             "username": user.username,
@@ -83,6 +104,8 @@ class SocialService:
             "posts_count": self.social_repo.count_user_posts(user.id),
             "tournaments_played": self.social_repo.count_user_tournaments(user.id),
             "wins": self.social_repo.count_user_wins(user.id),
+            "is_following": is_following,
+            "trophies": trophies,
             "created_at": user.created_at,
         }
 
@@ -128,10 +151,11 @@ class SocialService:
     def list_followers(self, user_id: int, limit: int = 20, offset: int = 0) -> list[dict]:
         self._require_user(user_id)
         rows = self.social_repo.list_followers(user_id, limit=limit, offset=offset)
+        profiles = self.social_repo.get_profiles_by_user_ids([f.follower_id for f in rows])
         result = []
         for f in rows:
             u = f.follower
-            prof = self.social_repo.get_profile(u.id)
+            prof = profiles.get(u.id)
             result.append(
                 {
                     "user_id": u.id,
@@ -146,10 +170,11 @@ class SocialService:
     def list_following(self, user_id: int, limit: int = 20, offset: int = 0) -> list[dict]:
         self._require_user(user_id)
         rows = self.social_repo.list_following(user_id, limit=limit, offset=offset)
+        profiles = self.social_repo.get_profiles_by_user_ids([f.following_id for f in rows])
         result = []
         for f in rows:
             u = f.following
-            prof = self.social_repo.get_profile(u.id)
+            prof = profiles.get(u.id)
             result.append(
                 {
                     "user_id": u.id,
@@ -195,7 +220,24 @@ class SocialService:
         posts = self.social_repo.list_posts(
             game_id=game_id, author_id=author_id, limit=limit, offset=offset
         )
-        return [self._post_to_dict(p, viewer_id=viewer_id) for p in posts]
+        post_ids = [p.id for p in posts]
+        likes_map = self.social_repo.count_likes_for_posts(post_ids)
+        comments_map = self.social_repo.count_comments_for_posts(post_ids)
+        liked_ids = (
+            self.social_repo.list_liked_post_ids(post_ids, viewer_id)
+            if viewer_id is not None
+            else set()
+        )
+        return [
+            self._post_to_dict(
+                p,
+                viewer_id=viewer_id,
+                likes_count=likes_map.get(p.id, 0),
+                comments_count=comments_map.get(p.id, 0),
+                liked_by_me=p.id in liked_ids,
+            )
+            for p in posts
+        ]
 
     def get_post_detail(self, post_id: int, viewer_id: int | None = None) -> dict:
         post = self._require_post(post_id)
@@ -205,12 +247,15 @@ class SocialService:
         ]
         return data
 
-    def delete_post(self, post_id: int, actor_id: int) -> None:
+    def delete_post(self, post_id: int, actor_id: int) -> bool:
         post = self._require_post(post_id)
-        if post.author_id != actor_id:
-            raise PermissionDeniedError("Hanya pemilik post yang boleh menghapus post ini")
+        actor = self._require_user(actor_id)
+        is_admin = actor.role == "admin"
+        if post.author_id != actor_id and not is_admin:
+            raise PermissionDeniedError("Hanya pemilik post atau admin yang boleh menghapus post ini")
         self.social_repo.delete(post)
         self.social_repo.commit()
+        return is_admin and post.author_id != actor_id
 
     # ---------- comments ----------
     def add_comment(self, post_id: int, author_id: int, content: str) -> dict:
@@ -230,15 +275,18 @@ class SocialService:
             self.notifier.notify(post.author_id, f"{author.username} mengomentari post kamu")
         return self._comment_to_dict(comment)
 
-    def delete_comment(self, post_id: int, comment_id: int, actor_id: int) -> None:
+    def delete_comment(self, post_id: int, comment_id: int, actor_id: int) -> bool:
         self._require_post(post_id)
         comment = self.social_repo.get_comment(comment_id)
         if comment is None or comment.post_id != post_id:
             raise NotFoundError(f"Komentar {comment_id} tidak ditemukan")
-        if comment.author_id != actor_id:
-            raise PermissionDeniedError("Hanya pemilik komentar yang boleh menghapus komentar ini")
+        actor = self._require_user(actor_id)
+        is_admin = actor.role == "admin"
+        if comment.author_id != actor_id and not is_admin:
+            raise PermissionDeniedError("Hanya pemilik komentar atau admin yang boleh menghapus komentar ini")
         self.social_repo.delete(comment)
         self.social_repo.commit()
+        return is_admin and comment.author_id != actor_id
 
     # ---------- likes ----------
     def like_post(self, post_id: int, user_id: int) -> dict:
@@ -263,3 +311,135 @@ class SocialService:
             raise NotFoundError("Kamu belum menyukai post ini")
         self.social_repo.delete(like)
         self.social_repo.commit()
+
+    # ---------- user game accounts (E1) ----------
+    def list_game_accounts(self, user_id: int) -> list[dict]:
+        self._require_user(user_id)
+        accounts = self.social_repo.list_user_game_accounts(user_id)
+        return [
+            {
+                "id": acc.id,
+                "user_id": acc.user_id,
+                "game_id": acc.game_id,
+                "game_name": acc.game.name if acc.game is not None else None,
+                "in_game_id": acc.in_game_id,
+                "server_id": acc.server_id,
+                "updated_at": acc.updated_at,
+            }
+            for acc in accounts
+        ]
+
+    def upsert_game_account(
+        self, user_id: int, game_id: int, in_game_id: str, server_id: str | None = None
+    ) -> dict:
+        self._require_user(user_id)
+        game = self.tournament_repo.get_game(game_id)
+        if game is None:
+            raise NotFoundError(f"Game {game_id} tidak ditemukan")
+        ign = (in_game_id or "").strip()
+        if len(ign) < 2 or len(ign) > 60:
+            raise InvalidInputError("in_game_id wajib 2-60 karakter")
+        srv = (server_id or "").strip() or None
+        if srv is not None and len(srv) > 30:
+            raise InvalidInputError("server_id maksimal 30 karakter")
+
+        acc = self.social_repo.get_user_game_account(user_id, game_id)
+        if acc is None:
+            acc = self.social_repo.add(
+                UserGameAccount(user_id=user_id, game_id=game_id, in_game_id=ign, server_id=srv)
+            )
+        else:
+            acc.in_game_id = ign
+            acc.server_id = srv
+        self.social_repo.commit()
+        return {
+            "id": acc.id,
+            "user_id": acc.user_id,
+            "game_id": acc.game_id,
+            "game_name": game.name,
+            "in_game_id": acc.in_game_id,
+            "server_id": acc.server_id,
+            "updated_at": acc.updated_at,
+        }
+
+    # ---------- content reports (E5) ----------
+    @staticmethod
+    def _report_to_dict(report: ContentReport, reporter_username: str | None = None) -> dict:
+        return {
+            "id": report.id,
+            "reporter_id": report.reporter_id,
+            "reporter_username": reporter_username
+            or (report.reporter.username if report.reporter else f"User #{report.reporter_id}"),
+            "target_type": report.target_type,
+            "target_id": report.target_id,
+            "reason": report.reason,
+            "status": report.status,
+            "resolved_by": report.resolved_by,
+            "resolver_username": report.resolver.username if report.resolver else None,
+            "resolution_note": report.resolution_note,
+            "created_at": report.created_at,
+        }
+
+    def create_report(
+        self, reporter_id: int, target_type: str, target_id: int, reason: str
+    ) -> dict:
+        reporter = self._require_user(reporter_id)
+        reason_clean = (reason or "").strip()
+        if len(reason_clean) < 5 or len(reason_clean) > 300:
+            raise InvalidInputError("Alasan laporan wajib 5-300 karakter")
+
+        if target_type == "post":
+            if self.social_repo.get_post(target_id) is None:
+                raise NotFoundError(f"Post {target_id} tidak ditemukan")
+        elif target_type == "comment":
+            if self.social_repo.get_comment(target_id) is None:
+                raise NotFoundError(f"Komentar {target_id} tidak ditemukan")
+        elif target_type == "user":
+            if target_id == reporter_id:
+                raise InvalidInputError("Tidak dapat melaporkan akun sendiri")
+            self._require_user(target_id)
+        elif target_type == "match":
+            if self.tournament_repo.get_match(target_id) is None:
+                raise NotFoundError(f"Match {target_id} tidak ditemukan")
+        else:
+            raise InvalidInputError(f"Tipe target '{target_type}' tidak valid")
+
+        report = self.social_repo.add(
+            ContentReport(
+                reporter_id=reporter_id,
+                target_type=target_type,
+                target_id=target_id,
+                reason=reason_clean,
+                status="open",
+            )
+        )
+        self.social_repo.commit()
+        return self._report_to_dict(report, reporter_username=reporter.username)
+
+    def list_reports(
+        self, status: str | None = None, limit: int = 50, offset: int = 0
+    ) -> list[dict]:
+        rows = self.social_repo.list_reports(status=status, limit=limit, offset=offset)
+        return [self._report_to_dict(r) for r in rows]
+
+    def resolve_report(
+        self, report_id: int, admin_id: int, status: str, resolution_note: str | None = None
+    ) -> tuple[dict, dict]:
+        if status not in ("resolved", "dismissed"):
+            raise InvalidInputError("Status laporan harus 'resolved' atau 'dismissed'")
+        report = self.social_repo.get_report(report_id)
+        if report is None:
+            raise NotFoundError(f"Laporan {report_id} tidak ditemukan")
+        old_status = report.status
+        report.status = status
+        report.resolved_by = admin_id
+        note = (resolution_note or "").strip() or None
+        report.resolution_note = note
+        self.social_repo.commit()
+        refreshed = self.social_repo.get_report(report_id) or report
+        details = {
+            "old_value": {"status": old_status},
+            "new_value": {"status": status, "resolution_note": note},
+            "admin_override": True,
+        }
+        return self._report_to_dict(refreshed), details

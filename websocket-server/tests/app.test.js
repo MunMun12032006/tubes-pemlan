@@ -55,6 +55,7 @@ describe("websocket-server realtime app", () => {
 
     expect(ROOM_PATTERN.test("team:5")).toBe(true);
     expect(ROOM_PATTERN.test("tournament:2")).toBe(true);
+    expect(ROOM_PATTERN.test("chat_tournament:2")).toBe(true);
     expect(ROOM_PATTERN.test("match:10")).toBe(true);
     expect(ROOM_PATTERN.test("user:1")).toBe(true);
     expect(ROOM_PATTERN.test("team:abc")).toBe(false);
@@ -256,5 +257,74 @@ describe("websocket-server realtime app", () => {
     });
     expect(sent.ok).toBe(true);
     expect((await msgPromise).content).toBe("Siap gas!");
+  });
+
+  it("isolates public tournament_update (tournament:{id}) from private chat_message (chat_tournament:{id})", async () => {
+    const mockFetch = vi.fn(async (reqUrl, init) => {
+      if (reqUrl.endsWith("/api/auth/me")) {
+        return new Response(JSON.stringify({ id: 10, username: "peserta" }), { status: 200 });
+      }
+      if (reqUrl.endsWith("/api/chat/rooms") && init.method === "POST") {
+        return new Response(
+          JSON.stringify({ id: 77, room_type: "tournament", tournament_id: 1 }),
+          { status: 200 }
+        );
+      }
+      if (reqUrl.endsWith("/api/chat/rooms/77/messages?limit=50")) {
+        return new Response(JSON.stringify([]), { status: 200 });
+      }
+      return new Response("not found", { status: 404 });
+    });
+
+    const { url } = await setup({ internalKey: "iso-key", fetchImpl: mockFetch });
+
+    const guest = await connectClient(url);
+    clients.push(guest);
+    const guestJoin = await emitAck(guest, "join_tournament", 1);
+    expect(guestJoin.ok).toBe(true);
+
+    const participant = await connectClient(url, { token: "tok-peserta" });
+    clients.push(participant);
+    const partJoin = await emitAck(participant, "join_chat_room", {
+      roomType: "tournament",
+      targetId: 1,
+    });
+    expect(partJoin.ok).toBe(true);
+    expect(partJoin.wsRoom).toBe("chat_tournament:1");
+
+    const guestChatSpy = vi.fn();
+    guest.on("chat_message", guestChatSpy);
+
+    const guestUpdatePromise = onceEvent(guest, "tournament_update");
+    const rUpdate = await fetch(`${url}/internal/events`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Internal-Key": "iso-key" },
+      body: JSON.stringify({
+        event: "tournament_update",
+        rooms: ["tournament:1"],
+        payload: { tournament_id: 1, reason: "started" },
+      }),
+    });
+    expect(rUpdate.status).toBe(200);
+    const receivedUpdate = await guestUpdatePromise;
+    expect(receivedUpdate.tournament_id).toBe(1);
+    expect(receivedUpdate.reason).toBe("started");
+
+    const participantChatPromise = onceEvent(participant, "chat_message");
+    const rChat = await fetch(`${url}/internal/events`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Internal-Key": "iso-key" },
+      body: JSON.stringify({
+        event: "chat_message",
+        rooms: ["chat_tournament:1"],
+        payload: { id: 1, content: "Rahasia lobby", room_type: "tournament" },
+      }),
+    });
+    expect(rChat.status).toBe(200);
+    const receivedChat = await participantChatPromise;
+    expect(receivedChat.content).toBe("Rahasia lobby");
+
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(guestChatSpy).not.toHaveBeenCalled();
   });
 });

@@ -2,11 +2,11 @@
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
-import { ArrowRight, Plus } from "lucide-react";
+import { ArrowRight, Lock, Plus, Search, Trash2 } from "lucide-react";
 import { apiFetch, ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
-import { formatTournamentFormat } from "@/lib/format";
-import type { GameOut, TournamentOut } from "@/lib/types";
+import { formatShortDate, formatTournamentFormat } from "@/lib/format";
+import type { GameOut, RegistrationFieldDef, TournamentOut } from "@/lib/types";
 import { GameBadge } from "@/components/GameBadge";
 import { SpotlightCard } from "@/components/SpotlightCard";
 import { StatusBadge } from "@/components/StatusBadge";
@@ -18,6 +18,7 @@ const STATUS_FILTERS: Array<{ value: string; label: string }> = [
   { value: "check_in", label: "Check-In" },
   { value: "draft", label: "Draft" },
   { value: "finished", label: "Finished" },
+  { value: "cancelled", label: "Cancelled" },
 ];
 
 export default function TournamentsPage() {
@@ -25,6 +26,8 @@ export default function TournamentsPage() {
   const [tournaments, setTournaments] = useState<TournamentOut[]>([]);
   const [games, setGames] = useState<GameOut[]>([]);
   const [statusFilter, setStatusFilter] = useState<string>("all");
+  const [gameFilter, setGameFilter] = useState<string>("all");
+  const [searchQuery, setSearchQuery] = useState<string>("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -34,55 +37,123 @@ export default function TournamentsPage() {
   const [gameId, setGameId] = useState<number>(1);
   const [format, setFormat] = useState("single_elimination");
   const [maxParticipants, setMaxParticipants] = useState(8);
+  const [totalRounds, setTotalRounds] = useState(3);
+  const [startAt, setStartAt] = useState("");
+  const [registrationCloseAt, setRegistrationCloseAt] = useState("");
   const [description, setDescription] = useState("");
   const [rules, setRules] = useState("");
+  const [hasThirdPlace, setHasThirdPlace] = useState(false);
+  const [isPrivate, setIsPrivate] = useState(false);
+  const [joinCode, setJoinCode] = useState("");
+  const [requireApproval, setRequireApproval] = useState(false);
+  const [allowWaitlist, setAllowWaitlist] = useState(false);
+  const [regFields, setRegFields] = useState<RegistrationFieldDef[]>([]);
   const [creating, setCreating] = useState(false);
 
   const canCreate = user?.role === "organizer" || user?.role === "admin";
 
-  const loadData = useCallback(async () => {
+  const selectedGame = games.find((g) => g.id === gameId);
+  const isBrGame = selectedGame?.scoring_type === "battle_royale_points";
+
+  useEffect(() => {
+    apiFetch<GameOut[]>("/api/games", { token: null })
+      .then((gList) => {
+        setGames(gList);
+        if (gList.length > 0) {
+          setGameId(gList[0].id);
+          if (gList[0].scoring_type === "battle_royale_points") {
+            setFormat("battle_royale_points");
+          }
+        }
+      })
+      .catch((err) => {
+        setError(err instanceof ApiError ? err.message : "Gagal memuat daftar game.");
+      });
+  }, []);
+
+  const loadTournaments = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const [tList, gList] = await Promise.all([
-        apiFetch<TournamentOut[]>("/api/tournaments", { token: null }),
-        apiFetch<GameOut[]>("/api/games", { token: null }),
-      ]);
+      const qs = new URLSearchParams();
+      if (statusFilter !== "all") qs.set("status", statusFilter);
+      if (gameFilter !== "all") qs.set("game_id", gameFilter);
+      if (searchQuery.trim()) qs.set("q", searchQuery.trim());
+      const query = qs.toString() ? `?${qs.toString()}` : "";
+      const tList = await apiFetch<TournamentOut[]>(`/api/tournaments${query}`, { token: null });
       setTournaments(tList);
-      setGames(gList);
-      if (gList.length > 0) setGameId(gList[0].id);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Gagal memuat daftar turnamen.");
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [statusFilter, gameFilter, searchQuery]);
 
   useEffect(() => {
-    void loadData();
-  }, [loadData]);
+    void loadTournaments();
+  }, [loadTournaments]);
+
+  function handleGameChange(newGameId: number) {
+    setGameId(newGameId);
+    const target = games.find((g) => g.id === newGameId);
+    if (target?.scoring_type === "battle_royale_points") {
+      setFormat("battle_royale_points");
+    } else if (format === "battle_royale_points") {
+      setFormat("single_elimination");
+    }
+  }
 
   async function handleCreate(e: FormEvent) {
     e.preventDefault();
     setCreating(true);
     setError(null);
     try {
+      const payload: Record<string, unknown> = {
+        name,
+        game_id: Number(gameId),
+        format,
+        max_participants: Number(maxParticipants),
+        total_rounds: format === "battle_royale_points" ? Number(totalRounds) : 3,
+        description: description || null,
+        rules: rules || null,
+        start_at: startAt ? new Date(startAt).toISOString() : null,
+        registration_close_at: registrationCloseAt
+          ? new Date(registrationCloseAt).toISOString()
+          : null,
+        has_third_place_match: format === "single_elimination" ? hasThirdPlace : false,
+        is_private: isPrivate,
+        join_code: isPrivate && joinCode.trim() ? joinCode.trim() : null,
+        require_approval: requireApproval,
+        allow_waitlist: allowWaitlist,
+        registration_fields:
+          regFields.filter((f) => f.key.trim() && f.label.trim()).length > 0
+            ? regFields
+                .filter((f) => f.key.trim() && f.label.trim())
+                .map((f) => ({
+                  key: f.key.trim(),
+                  label: f.label.trim(),
+                  required: f.required,
+                }))
+            : null,
+      };
       await apiFetch<TournamentOut>("/api/tournaments", {
         method: "POST",
-        body: JSON.stringify({
-          name,
-          game_id: Number(gameId),
-          format,
-          max_participants: Number(maxParticipants),
-          description: description || null,
-          rules: rules || null,
-        }),
+        body: JSON.stringify(payload),
       });
       setName("");
       setDescription("");
       setRules("");
+      setStartAt("");
+      setRegistrationCloseAt("");
+      setTotalRounds(3);
+      setHasThirdPlace(false);
+      setIsPrivate(false);
+      setJoinCode("");
+      setRequireApproval(false);
+      setAllowWaitlist(false);
+      setRegFields([]);
       setShowCreate(false);
-      await loadData();
+      await loadTournaments();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Gagal membuat turnamen.");
     } finally {
@@ -91,10 +162,6 @@ export default function TournamentsPage() {
   }
 
   const gameMap = new Map(games.map((g) => [g.id, g.name]));
-  const filtered =
-    statusFilter === "all"
-      ? tournaments
-      : tournaments.filter((t) => t.status === statusFilter);
 
   return (
     <div className="space-y-6">
@@ -123,25 +190,52 @@ export default function TournamentsPage() {
         ) : null}
       </div>
 
-      {/* Pill Filter Bar */}
-      <div className="flex flex-wrap items-center gap-1.5">
-        {STATUS_FILTERS.map((f) => {
-          const active = statusFilter === f.value;
-          return (
-            <button
-              key={f.value}
-              type="button"
-              onClick={() => setStatusFilter(f.value)}
-              className={`rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
-                active
-                  ? "border-white/[0.2] bg-white/[0.1] text-[#F4F6F8]"
-                  : "border-white/[0.07] bg-white/[0.02] text-[#9A9FA8] hover:border-white/[0.14] hover:text-[#F4F6F8]"
-              }`}
-            >
-              {f.label}
-            </button>
-          );
-        })}
+      {/* Filter & Search Bar */}
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {STATUS_FILTERS.map((f) => {
+            const active = statusFilter === f.value;
+            return (
+              <button
+                key={f.value}
+                type="button"
+                onClick={() => setStatusFilter(f.value)}
+                className={`rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
+                  active
+                    ? "border-white/[0.2] bg-white/[0.1] text-[#F4F6F8]"
+                    : "border-white/[0.07] bg-white/[0.02] text-[#9A9FA8] hover:border-white/[0.14] hover:text-[#F4F6F8]"
+                }`}
+              >
+                {f.label}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="grid gap-2.5 sm:grid-cols-3">
+          <div className="relative sm:col-span-2">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#636A75]" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Cari nama atau deskripsi turnamen..."
+              className="input-field pl-9 text-xs"
+            />
+          </div>
+          <select
+            value={gameFilter}
+            onChange={(e) => setGameFilter(e.target.value)}
+            className="input-field text-xs"
+          >
+            <option value="all">Semua Game</option>
+            {games.map((g) => (
+              <option key={g.id} value={String(g.id)}>
+                {g.name}
+              </option>
+            ))}
+          </select>
+        </div>
       </div>
 
       {error ? (
@@ -172,7 +266,7 @@ export default function TournamentsPage() {
               <label className="mb-1 block text-xs text-[#9A9FA8]">Game</label>
               <select
                 value={gameId}
-                onChange={(e) => setGameId(Number(e.target.value))}
+                onChange={(e) => handleGameChange(Number(e.target.value))}
                 className="input-field"
               >
                 {games.map((g) => (
@@ -189,9 +283,14 @@ export default function TournamentsPage() {
                 onChange={(e) => setFormat(e.target.value)}
                 className="input-field"
               >
-                <option value="single_elimination">Single Elimination</option>
-                <option value="round_robin">Round Robin</option>
-                <option value="battle_royale_points">Battle Royale Points</option>
+                {isBrGame ? (
+                  <option value="battle_royale_points">Battle Royale Points</option>
+                ) : (
+                  <>
+                    <option value="single_elimination">Single Elimination</option>
+                    <option value="round_robin">Round Robin</option>
+                  </>
+                )}
               </select>
             </div>
             <div>
@@ -203,6 +302,43 @@ export default function TournamentsPage() {
                 value={maxParticipants}
                 onChange={(e) => setMaxParticipants(Number(e.target.value))}
                 className="input-field font-mono tabular-nums"
+              />
+            </div>
+            {format === "battle_royale_points" ? (
+              <div>
+                <label className="mb-1 block text-xs text-[#9A9FA8]">
+                  Jumlah Ronde Battle Royale (1-12)
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={12}
+                  value={totalRounds}
+                  onChange={(e) => setTotalRounds(Number(e.target.value))}
+                  className="input-field font-mono tabular-nums"
+                />
+              </div>
+            ) : null}
+            <div>
+              <label className="mb-1 block text-xs text-[#9A9FA8]">
+                Jadwal Mulai Turnamen (opsional)
+              </label>
+              <input
+                type="datetime-local"
+                value={startAt}
+                onChange={(e) => setStartAt(e.target.value)}
+                className="input-field font-mono text-xs"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs text-[#9A9FA8]">
+                Batas Tutup Pendaftaran (opsional)
+              </label>
+              <input
+                type="datetime-local"
+                value={registrationCloseAt}
+                onChange={(e) => setRegistrationCloseAt(e.target.value)}
+                className="input-field font-mono text-xs"
               />
             </div>
           </div>
@@ -224,6 +360,127 @@ export default function TournamentsPage() {
               className="input-field"
             />
           </div>
+          <div className="grid gap-3 rounded-lg border border-white/[0.08] bg-white/[0.02] p-3.5 sm:grid-cols-2">
+            {format === "single_elimination" ? (
+              <label className="flex items-center gap-2 text-xs text-[#D4D8DF]">
+                <input
+                  type="checkbox"
+                  checked={hasThirdPlace}
+                  onChange={(e) => setHasThirdPlace(e.target.checked)}
+                />
+                Perebutan Juara 3 (3rd Place Match)
+              </label>
+            ) : null}
+            <label className="flex items-center gap-2 text-xs text-[#D4D8DF]">
+              <input
+                type="checkbox"
+                checked={requireApproval}
+                onChange={(e) => setRequireApproval(e.target.checked)}
+              />
+              Wajib Approval Panitia
+            </label>
+            <label className="flex items-center gap-2 text-xs text-[#D4D8DF]">
+              <input
+                type="checkbox"
+                checked={allowWaitlist}
+                onChange={(e) => setAllowWaitlist(e.target.checked)}
+              />
+              Aktifkan Waitlist (auto-promote saat batal)
+            </label>
+            <label className="flex items-center gap-2 text-xs text-[#D4D8DF]">
+              <input
+                type="checkbox"
+                checked={isPrivate}
+                onChange={(e) => setIsPrivate(e.target.checked)}
+              />
+              Turnamen Privat (wajib join_code)
+            </label>
+            {isPrivate ? (
+              <div className="sm:col-span-2">
+                <label className="mb-1 block text-xs text-[#9A9FA8]">
+                  Join Code (opsional — otomatis dibuat jika kosong)
+                </label>
+                <input
+                  type="text"
+                  minLength={4}
+                  maxLength={32}
+                  value={joinCode}
+                  onChange={(e) => setJoinCode(e.target.value)}
+                  placeholder="Mis. CAMPUS2026"
+                  className="input-field font-mono text-xs"
+                />
+              </div>
+            ) : null}
+          </div>
+          <div className="space-y-2 rounded-lg border border-white/[0.08] bg-white/[0.02] p-3.5">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-medium text-[#D4D8DF]">
+                Field Registrasi Tambahan ({regFields.length}/10)
+              </span>
+              {regFields.length < 10 ? (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setRegFields((prev) => [
+                      ...prev,
+                      { key: `field_${prev.length + 1}`, label: "", required: false },
+                    ])
+                  }
+                  className="btn-secondary px-2.5 py-1 text-[11px]"
+                >
+                  + Tambah Field
+                </button>
+              ) : null}
+            </div>
+            {regFields.map((f, idx) => (
+              <div key={idx} className="grid items-center gap-2 sm:grid-cols-12">
+                <input
+                  type="text"
+                  value={f.key}
+                  onChange={(e) =>
+                    setRegFields((prev) =>
+                      prev.map((item, i) => (i === idx ? { ...item, key: e.target.value } : item))
+                    )
+                  }
+                  placeholder="key (mis. discord)"
+                  className="input-field py-1.5 font-mono text-xs sm:col-span-3"
+                />
+                <input
+                  type="text"
+                  value={f.label}
+                  onChange={(e) =>
+                    setRegFields((prev) =>
+                      prev.map((item, i) => (i === idx ? { ...item, label: e.target.value } : item))
+                    )
+                  }
+                  placeholder="Label (mis. Discord Kapten)"
+                  className="input-field py-1.5 text-xs sm:col-span-6"
+                />
+                <label className="flex items-center gap-1.5 text-[11px] text-[#9A9FA8] sm:col-span-2">
+                  <input
+                    type="checkbox"
+                    checked={f.required}
+                    onChange={(e) =>
+                      setRegFields((prev) =>
+                        prev.map((item, i) =>
+                          i === idx ? { ...item, required: e.target.checked } : item
+                        )
+                      )
+                    }
+                  />
+                  Wajib
+                </label>
+                <button
+                  type="button"
+                  aria-label="Hapus field"
+                  onClick={() => setRegFields((prev) => prev.filter((_, i) => i !== idx))}
+                  className="justify-self-end text-[#636A75] hover:text-[#FF4655] sm:col-span-1"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            ))}
+          </div>
           <button type="submit" disabled={creating} className="btn-primary text-xs">
             {creating ? "Menyimpan..." : "Simpan Turnamen"}
           </button>
@@ -236,13 +493,13 @@ export default function TournamentsPage() {
             <div key={n} className="surface-panel h-20 animate-pulse" />
           ))}
         </div>
-      ) : filtered.length === 0 ? (
+      ) : tournaments.length === 0 ? (
         <div className="surface-panel p-8 text-center text-sm text-[#636A75]">
           Tidak ada turnamen pada filter ini.
         </div>
       ) : (
         <div className="space-y-2.5">
-          {filtered.map((t) => {
+          {tournaments.map((t) => {
             const gameName = gameMap.get(t.game_id) || `Game #${t.game_id}`;
             return (
               <SpotlightCard key={t.id}>
@@ -253,11 +510,18 @@ export default function TournamentsPage() {
                   <div className="flex min-w-0 items-center gap-4">
                     <GameBadge name={gameName} size="md" />
                     <div className="min-w-0">
-                      <div className="truncate text-sm font-semibold text-[#F4F6F8] group-hover:text-white">
-                        {t.name}
+                      <div className="flex items-center gap-2 truncate text-sm font-semibold text-[#F4F6F8] group-hover:text-white">
+                        <span className="truncate">{t.name}</span>
+                        {t.is_private ? (
+                          <span className="inline-flex shrink-0 items-center gap-1 rounded border border-[#FBBF24]/30 bg-[#FBBF24]/10 px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase text-[#FDE68A]">
+                            <Lock className="h-2.5 w-2.5" />
+                            Privat
+                          </span>
+                        ) : null}
                       </div>
                       <div className="mt-0.5 truncate text-xs text-[#636A75]">
                         {gameName}
+                        {t.start_at ? ` · ${formatShortDate(t.start_at)}` : ""}
                         {t.description ? ` · ${t.description}` : ""}
                       </div>
                     </div>

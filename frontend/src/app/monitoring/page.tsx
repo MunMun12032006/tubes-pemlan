@@ -11,14 +11,23 @@ interface EventItem {
   at: string;
 }
 
+interface ServerPushData {
+  online?: number;
+  unique_users?: number;
+  users?: number;
+  tournaments?: number;
+  active_tournaments?: number;
+  live_matches?: number;
+  registrations?: number;
+  registrations_today?: number;
+  uptime_seconds?: number;
+}
+
 interface ServerPushStats {
   timestamp?: string;
-  source?: string;
-  active_tournaments?: number;
-  total_users?: number;
-  matches_ongoing?: number;
-  online_clients?: number;
-  [key: string]: unknown;
+  sequence?: number;
+  simulated?: boolean;
+  data?: ServerPushData;
 }
 
 const EVENT_TAG_STYLE: Record<string, string> = {
@@ -26,7 +35,7 @@ const EVENT_TAG_STYLE: Record<string, string> = {
   disconnect: "text-[#FF858F]",
   online_count: "text-[#F4F6F8]",
   server_push: "text-[#FBBF24]",
-  match_update: "text-[#FF858F]",
+  tournament_update: "text-[#FF858F]",
   error_event: "text-[#FF4655]",
 };
 
@@ -78,7 +87,7 @@ export default function MonitoringPage() {
     socket.on("public_message", (data: unknown) => appendEvent("public_message", data));
     socket.on("chat_message", (data: unknown) => appendEvent("chat_message", data));
     socket.on("notification", (data: unknown) => appendEvent("notification", data));
-    socket.on("match_update", (data: unknown) => appendEvent("match_update", data));
+    socket.on("tournament_update", (data: unknown) => appendEvent("tournament_update", data));
     socket.on("error_event", (data: unknown) => appendEvent("error_event", data));
 
     return () => {
@@ -89,15 +98,50 @@ export default function MonitoringPage() {
 
   function handleSendPublic(e: FormEvent) {
     e.preventDefault();
-    if (!publicMsg.trim() || !socketRef.current) return;
-    socketRef.current.emit("public_message", { message: publicMsg.trim() });
+    const text = publicMsg.trim();
+    if (!text || !socketRef.current) return;
+    socketRef.current.emit(
+      "public_message",
+      text,
+      (ack?: { ok?: boolean; error?: string }) => {
+        if (ack && !ack.ok) {
+          appendEvent("error_event", { event: "public_message", error: ack.error || "Ditolak" });
+        }
+      }
+    );
     setPublicMsg("");
   }
 
   function handleJoinRoom() {
-    if (!roomInput.trim() || !socketRef.current) return;
-    socketRef.current.emit("join_room", { room: roomInput.trim() });
-    appendEvent("join_room", { room: roomInput.trim() });
+    const raw = roomInput.trim();
+    if (!raw || !socketRef.current) return;
+    const match = /^(tournament|match|team):(\d+)$/.exec(raw);
+    if (!match) {
+      appendEvent("error_event", {
+        event: "room_control",
+        error: "Format harus tournament:<id>, match:<id>, atau team:<id>",
+      });
+      return;
+    }
+    const [, roomType, idStr] = match;
+    const targetId = Number(idStr);
+    if (roomType === "tournament") {
+      socketRef.current.emit(
+        "join_tournament",
+        targetId,
+        (ack?: { ok?: boolean; error?: string }) => {
+          appendEvent(ack?.ok ? "join_tournament" : "error_event", { room: raw, ack });
+        }
+      );
+      return;
+    }
+    socketRef.current.emit(
+      "join_chat_room",
+      { roomType, targetId },
+      (ack?: { ok?: boolean; wsRoom?: string; error?: string }) => {
+        appendEvent(ack?.ok ? "join_chat_room" : "error_event", { room: raw, ack });
+      }
+    );
   }
 
   return (
@@ -170,8 +214,8 @@ export default function MonitoringPage() {
           >
             {serverPush
               ? serverPush.simulated
-                ? "Simulasi (Fallback)"
-                : "Live FastAPI"
+                ? "Fallback Simulasi"
+                : "Live DB"
               : "Menunggu push..."}
           </div>
         </div>
@@ -183,9 +227,70 @@ export default function MonitoringPage() {
             <h2 className="font-mono text-[11px] font-semibold uppercase tracking-wider text-[#9A9FA8]">
               Latest server_push Payload
             </h2>
-            <pre className="max-h-56 overflow-auto rounded-md border border-white/[0.06] bg-[#07080A] p-3 font-mono text-xs text-[#D4D8DF]">
-              {serverPush ? JSON.stringify(serverPush, null, 2) : "Belum ada payload server_push."}
-            </pre>
+            {serverPush?.data ? (
+              <div className="grid grid-cols-2 gap-2 font-mono text-xs">
+                <div className="rounded-md border border-white/[0.06] bg-[#07080A] px-3 py-2">
+                  <div className="text-[10px] text-[#636A75]">ACTIVE TOURN</div>
+                  <div className="mt-0.5 text-sm font-semibold text-[#F4F6F8]">
+                    {serverPush.data.active_tournaments ?? "-"}
+                  </div>
+                </div>
+                <div className="rounded-md border border-white/[0.06] bg-[#07080A] px-3 py-2">
+                  <div className="text-[10px] text-[#636A75]">LIVE MATCHES</div>
+                  <div className="mt-0.5 text-sm font-semibold text-[#F4F6F8]">
+                    {serverPush.data.live_matches ?? "-"}
+                  </div>
+                </div>
+                <div className="rounded-md border border-white/[0.06] bg-[#07080A] px-3 py-2">
+                  <div className="text-[10px] text-[#636A75]">USERS</div>
+                  <div className="mt-0.5 text-sm font-semibold text-[#F4F6F8]">
+                    {serverPush.data.users ?? "-"}
+                  </div>
+                </div>
+                <div className="rounded-md border border-white/[0.06] bg-[#07080A] px-3 py-2">
+                  <div className="text-[10px] text-[#636A75]">REGISTRATIONS</div>
+                  <div className="mt-0.5 text-sm font-semibold text-[#F4F6F8]">
+                    {serverPush.data.registrations ?? serverPush.data.registrations_today ?? "-"}
+                  </div>
+                </div>
+                <div className="col-span-2 flex items-center justify-between rounded-md border border-white/[0.06] bg-[#07080A] px-3 py-1.5 text-[11px] text-[#9A9FA8]">
+                  <span>Uptime</span>
+                  <span className="text-[#F4F6F8]">{serverPush.data.uptime_seconds ?? 0}s</span>
+                </div>
+              </div>
+            ) : null}
+            {serverPush ? (
+              <div className="space-y-1.5 rounded-md border border-white/[0.06] bg-[#07080A] p-3 font-mono text-[11px] text-[#9A9FA8]">
+                <div className="flex justify-between">
+                  <span>Timestamp</span>
+                  <span className="text-[#F4F6F8]">{serverPush.timestamp || "-"}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span>Sequence</span>
+                  <span className="text-[#F4F6F8]">#{serverPush.sequence ?? 0}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span>Total Turnamen</span>
+                  <span className="text-[#F4F6F8]">{serverPush.data?.tournaments ?? "-"}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span>Online / Unique</span>
+                  <span className="text-[#F4F6F8]">
+                    {serverPush.data?.online ?? "-"} / {serverPush.data?.unique_users ?? "-"}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span>Mode</span>
+                  <span className={serverPush.simulated ? "text-[#FBBF24]" : "text-[#34D399]"}>
+                    {serverPush.simulated ? "Fallback Simulasi" : "Live DB"}
+                  </span>
+                </div>
+              </div>
+            ) : (
+              <div className="rounded-md border border-white/[0.06] bg-[#07080A] p-3 font-mono text-xs text-[#636A75]">
+                Belum ada payload server_push.
+              </div>
+            )}
           </div>
 
           <div className="surface-panel space-y-3 p-5">

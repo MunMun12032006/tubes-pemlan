@@ -9,8 +9,23 @@ on:
 
 jobs:
   backend:
-    name: Backend (Lint & Pytest)
+    name: Backend (Lint, Migrations & Pytest)
     runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: password
+          POSTGRES_DB: battlehub
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U postgres -d battlehub"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
 
     steps:
       - name: Checkout repository
@@ -33,6 +48,18 @@ jobs:
       - name: Lint backend with ruff
         working-directory: backend
         run: ruff check .
+
+      - name: Run Alembic migrations against PostgreSQL
+        working-directory: backend
+        env:
+          DATABASE_URL: postgresql+psycopg2://postgres:password@localhost:5432/battlehub
+        run: alembic upgrade head
+
+      - name: Verify idempotent seed (2x) against PostgreSQL
+        working-directory: backend
+        env:
+          DATABASE_URL: postgresql+psycopg2://postgres:password@localhost:5432/battlehub
+        run: python seed.py && python seed.py
 
       - name: Run backend tests
         working-directory: backend

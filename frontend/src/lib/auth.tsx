@@ -1,7 +1,14 @@
 "use client";
 
 import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
-import { apiFetch, clearStoredToken, getStoredToken, setStoredToken } from "./api";
+import {
+  apiFetch,
+  ApiError,
+  clearStoredToken,
+  getStoredToken,
+  setStoredToken,
+  UNAUTHORIZED_EVENT,
+} from "./api";
 import type { TokenResponse, UserOut } from "./types";
 
 interface AuthContextValue {
@@ -33,10 +40,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const me = await apiFetch<UserOut>("/api/auth/me", { token: stored });
       setToken(stored);
       setUser(me);
-    } catch {
-      clearStoredToken();
-      setToken(null);
-      setUser(null);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        clearStoredToken();
+        setToken(null);
+        setUser(null);
+      }
     } finally {
       setLoading(false);
     }
@@ -45,6 +54,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     void refreshUser();
   }, [refreshUser]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const handleUnauthorized = () => {
+      clearStoredToken();
+      setToken(null);
+      setUser(null);
+    };
+    window.addEventListener(UNAUTHORIZED_EVENT, handleUnauthorized);
+    return () => {
+      window.removeEventListener(UNAUTHORIZED_EVENT, handleUnauthorized);
+    };
+  }, []);
 
   const login = useCallback(async (email: string, password: string) => {
     const res = await apiFetch<TokenResponse>("/api/auth/login", {

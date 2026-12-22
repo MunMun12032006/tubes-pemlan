@@ -283,7 +283,7 @@ def test_multi_room_chat_tournament_team_and_match(env):
         for ev in publisher.events
     )
 
-    # Tournament room: participants & organizer allowed, outsider 403, publishes to tournament:{id}
+    # Tournament room: participants & organizer allowed, outsider 403, publishes to chat_tournament:{id}
     assert client.post(
         f"/api/chat/rooms/{tourn_room['id']}/messages",
         json={"content": "Selamat bertanding semua!"},
@@ -293,7 +293,7 @@ def test_multi_room_chat_tournament_team_and_match(env):
         f"/api/chat/rooms/{tourn_room['id']}/messages", headers=outsider["headers"]
     ).status_code == 403
     assert any(
-        ev["event"] == "chat_message" and ev["rooms"] == [f"tournament:{tid}"]
+        ev["event"] == "chat_message" and ev["rooms"] == [f"chat_tournament:{tid}"]
         for ev in publisher.events
     )
 
