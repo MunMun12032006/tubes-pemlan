@@ -3,10 +3,11 @@
 import { useCallback, useEffect, useState } from "react";
 import { apiFetch, ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { createBattleHubSocket } from "@/lib/ws";
 import type { NotificationOut } from "@/lib/types";
 
 export default function NotificationsPage() {
-  const { user } = useAuth();
+  const { user, token } = useAuth();
   const [items, setItems] = useState<NotificationOut[]>([]);
   const [error, setError] = useState<string | null>(null);
 
@@ -24,10 +25,24 @@ export default function NotificationsPage() {
     void loadNotifications();
   }, [loadNotifications]);
 
+  useEffect(() => {
+    if (!user) return;
+    const socket = createBattleHubSocket(token);
+    socket.on("notification", () => {
+      void loadNotifications();
+    });
+    return () => {
+      socket.disconnect();
+    };
+  }, [user, token, loadNotifications]);
+
   async function markRead(id: number) {
     try {
       await apiFetch(`/api/notifications/${id}/read`, { method: "PATCH" });
       await loadNotifications();
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent("battlehub:notifications-updated"));
+      }
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Gagal menandai dibaca.");
     }
@@ -37,6 +52,9 @@ export default function NotificationsPage() {
     try {
       await apiFetch("/api/notifications/read-all", { method: "PATCH" });
       await loadNotifications();
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent("battlehub:notifications-updated"));
+      }
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Gagal menandai semua dibaca.");
     }

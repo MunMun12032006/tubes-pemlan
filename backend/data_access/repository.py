@@ -1,7 +1,10 @@
 from sqlalchemy import func, or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
-from models import Game, Match, MatchResult, Registration, Team, TeamMember, Tournament, User
+from models import (
+    Game, Match, MatchResult, Registration, Team, TeamMember, Tournament,
+    TournamentAnnouncement, TournamentStaff, User, UserGameAccount,
+)
 
 
 class TournamentRepository:
@@ -23,14 +26,53 @@ class TournamentRepository:
     def get_user(self, user_id: int):
         return self.db.get(User, user_id)
 
+    def get_user_by_username(self, username: str):
+        stmt = select(User).where(func.lower(User.username) == username.lower())
+        return self.db.scalars(stmt).first()
+
+    def get_users_by_ids(self, user_ids: set[int] | list[int]) -> dict[int, User]:
+        ids = list(set(user_ids))
+        if not ids:
+            return {}
+        rows = self.db.scalars(select(User).where(User.id.in_(ids))).all()
+        return {u.id: u for u in rows}
+
     def get_game(self, game_id: int):
         return self.db.get(Game, game_id)
 
     def get_tournament(self, tournament_id: int):
         return self.db.get(Tournament, tournament_id)
 
-    def list_tournaments(self) -> list[Tournament]:
-        return list(self.db.scalars(select(Tournament).order_by(Tournament.id.desc())).all())
+    def get_tournament_for_update(self, tournament_id: int):
+        bind = self.db.get_bind()
+        if bind is not None and bind.dialect.name == "postgresql":
+            stmt = select(Tournament).where(Tournament.id == tournament_id).with_for_update()
+            return self.db.scalars(stmt).first()
+        return self.db.get(Tournament, tournament_id)
+
+    def list_tournaments(
+        self,
+        game_id: int | None = None,
+        status: str | None = None,
+        q: str | None = None,
+        limit: int = 100,
+        offset: int = 0,
+    ) -> list[Tournament]:
+        stmt = select(Tournament)
+        if game_id is not None:
+            stmt = stmt.where(Tournament.game_id == game_id)
+        if status:
+            stmt = stmt.where(Tournament.status == status)
+        term = (q or "").strip().lower()
+        if term:
+            stmt = stmt.where(
+                or_(
+                    func.lower(Tournament.name).contains(term),
+                    func.lower(func.coalesce(Tournament.description, "")).contains(term),
+                )
+            )
+        stmt = stmt.order_by(Tournament.id.desc()).limit(limit).offset(offset)
+        return list(self.db.scalars(stmt).all())
 
     def list_tournaments_by_organizer(self, organizer_id: int) -> list[Tournament]:
         stmt = (
@@ -45,6 +87,25 @@ class TournamentRepository:
         stmt = select(func.count()).select_from(Registration).where(
             Registration.tournament_id == tournament_id)
         return self.db.scalar(stmt) or 0
+
+    def count_approved_registrations(self, tournament_id: int) -> int:
+        stmt = select(func.count()).select_from(Registration).where(
+            Registration.tournament_id == tournament_id,
+            Registration.approval_status == "approved",
+        )
+        return self.db.scalar(stmt) or 0
+
+    def find_next_waitlisted_registration(self, tournament_id: int) -> Registration | None:
+        stmt = (
+            select(Registration)
+            .where(
+                Registration.tournament_id == tournament_id,
+                Registration.approval_status == "waitlisted",
+            )
+            .order_by(Registration.created_at.asc(), Registration.id.asc())
+            .limit(1)
+        )
+        return self.db.scalars(stmt).first()
 
     def find_registration(self, tournament_id: int, user_id: int):
         stmt = select(Registration).where(
@@ -76,6 +137,26 @@ class TournamentRepository:
         stmt = select(MatchResult).where(MatchResult.match_id == match_id).order_by(
             MatchResult.id.desc()).limit(1)
         return self.db.scalars(stmt).first()
+
+    def latest_results_by_match_ids(self, match_ids: list[int]) -> dict[int, MatchResult]:
+        ids = list(set(match_ids))
+        if not ids:
+            return {}
+        stmt = (
+            select(MatchResult)
+            .where(MatchResult.match_id.in_(ids))
+            .order_by(MatchResult.id.desc())
+        )
+        latest: dict[int, MatchResult] = {}
+        for res in self.db.scalars(stmt).all():
+            if res.match_id not in latest:
+                latest[res.match_id] = res
+        return latest
+
+    def list_results(self, match_id: int) -> list[MatchResult]:
+        stmt = select(MatchResult).where(MatchResult.match_id == match_id).order_by(
+            MatchResult.id.asc())
+        return list(self.db.scalars(stmt).all())
     
     # generic delete
     def delete(self, obj) -> None:
@@ -96,6 +177,13 @@ class TournamentRepository:
     # teams
     def get_team(self, team_id: int):
         return self.db.get(Team, team_id)
+
+    def get_teams_by_ids(self, team_ids: set[int] | list[int]) -> dict[int, Team]:
+        ids = list(set(team_ids))
+        if not ids:
+            return {}
+        rows = self.db.scalars(select(Team).where(Team.id.in_(ids))).all()
+        return {t.id: t for t in rows}
 
     def find_team_registration(self, tournament_id: int, team_id: int):
         stmt = select(Registration).where(
@@ -124,6 +212,7 @@ class TournamentRepository:
             .join(Registration, Registration.team_id == TeamMember.team_id)
             .where(
                 Registration.tournament_id == tournament_id,
+                Registration.approval_status != "rejected",
                 TeamMember.user_id.in_(user_ids),
             )
         )
@@ -211,3 +300,109 @@ class TournamentRepository:
             by_id.values(),
             key=lambda m: (-m.tournament_id, m.round_number, m.match_number),
         )
+
+    # E1: user game accounts
+    def get_user_game_account(self, user_id: int, game_id: int) -> UserGameAccount | None:
+        stmt = select(UserGameAccount).where(
+            UserGameAccount.user_id == user_id,
+            UserGameAccount.game_id == game_id,
+        )
+        return self.db.scalars(stmt).first()
+
+    def get_user_game_accounts_map(
+        self, user_ids: set[int] | list[int], game_id: int
+    ) -> dict[int, UserGameAccount]:
+        ids = list(set(user_ids))
+        if not ids:
+            return {}
+        stmt = select(UserGameAccount).where(
+            UserGameAccount.game_id == game_id,
+            UserGameAccount.user_id.in_(ids),
+        )
+        return {acc.user_id: acc for acc in self.db.scalars(stmt).all()}
+
+    # E2: tournament staff
+    def get_staff(self, tournament_id: int, user_id: int) -> TournamentStaff | None:
+        stmt = select(TournamentStaff).where(
+            TournamentStaff.tournament_id == tournament_id,
+            TournamentStaff.user_id == user_id,
+        )
+        return self.db.scalars(stmt).first()
+
+    def list_staff(self, tournament_id: int) -> list[TournamentStaff]:
+        stmt = (
+            select(TournamentStaff)
+            .options(joinedload(TournamentStaff.user))
+            .where(TournamentStaff.tournament_id == tournament_id)
+            .order_by(TournamentStaff.created_at.asc(), TournamentStaff.user_id.asc())
+        )
+        return list(self.db.scalars(stmt).all())
+
+    def list_staff_user_ids(
+        self, tournament_id: int, roles: tuple[str, ...] | None = None
+    ) -> set[int]:
+        stmt = select(TournamentStaff.user_id).where(
+            TournamentStaff.tournament_id == tournament_id
+        )
+        if roles is not None:
+            stmt = stmt.where(TournamentStaff.staff_role.in_(roles))
+        return set(self.db.scalars(stmt).all())
+
+    def list_tournaments_by_staff(self, user_id: int) -> list[Tournament]:
+        stmt = (
+            select(Tournament)
+            .join(TournamentStaff, TournamentStaff.tournament_id == Tournament.id)
+            .where(TournamentStaff.user_id == user_id)
+            .order_by(Tournament.id.desc())
+        )
+        return list(self.db.scalars(stmt).all())
+
+    # E3: tournament announcements
+    def list_announcements(self, tournament_id: int) -> list[TournamentAnnouncement]:
+        stmt = (
+            select(TournamentAnnouncement)
+            .options(joinedload(TournamentAnnouncement.author))
+            .where(TournamentAnnouncement.tournament_id == tournament_id)
+            .order_by(
+                TournamentAnnouncement.is_pinned.desc(),
+                TournamentAnnouncement.created_at.desc(),
+                TournamentAnnouncement.id.desc(),
+            )
+        )
+        return list(self.db.scalars(stmt).all())
+
+    def get_announcement(self, announcement_id: int) -> TournamentAnnouncement | None:
+        return self.db.get(TournamentAnnouncement, announcement_id)
+
+    # E4: 3rd place match
+    def find_third_place_match(self, tournament_id: int) -> Match | None:
+        stmt = select(Match).where(
+            Match.tournament_id == tournament_id,
+            Match.is_third_place.is_(True),
+        )
+        return self.db.scalars(stmt).first()
+
+    # E5: finished tournaments for Trophy Case
+    def list_user_finished_tournaments(
+        self, user_id: int, team_ids: list[int]
+    ) -> list[Tournament]:
+        conds = [
+            (Registration.user_id == user_id) & (Registration.approval_status == "approved")
+        ]
+        if team_ids:
+            conds.append(
+                Registration.team_id.in_(team_ids) & (Registration.approval_status == "approved")
+            )
+        stmt = (
+            select(Tournament)
+            .join(Registration, Registration.tournament_id == Tournament.id)
+            .where(Tournament.status == "finished", or_(*conds))
+            .order_by(Tournament.id.desc())
+        )
+        seen: set[int] = set()
+        result: list[Tournament] = []
+        for t in self.db.scalars(stmt).all():
+            if t.id not in seen:
+                seen.add(t.id)
+                result.append(t)
+        return result

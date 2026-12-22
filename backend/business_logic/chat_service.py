@@ -26,13 +26,19 @@ class ChatService:
         actor = self.repo.get_user(user_id)
         return actor is not None and actor.role == "admin"
 
+    def _is_staff(self, tournament_id: int, user_id: int) -> bool:
+        return self.repo.get_staff(tournament_id, user_id) is not None
+
     def _match_participants(self, tournament, match) -> set[int]:
         game = self.repo.get_game(tournament.game_id)
         if game is not None and game.participant_type == "team":
             if tournament.format == "battle_royale_points":
                 allowed: set[int] = set()
                 for r in self.repo.list_registrations(tournament.id):
-                    if r.team_id is not None:
+                    if (
+                        r.team_id is not None
+                        and getattr(r, "approval_status", "approved") == "approved"
+                    ):
                         allowed |= self.repo.list_team_member_ids(r.team_id)
                 return allowed
             allowed = set()
@@ -41,12 +47,18 @@ class ChatService:
                     allowed |= self.repo.list_team_member_ids(tid)
             return allowed
         if tournament.format == "battle_royale_points":
-            return {r.user_id for r in self.repo.list_registrations(tournament.id) if r.user_id is not None}
+            return {
+                r.user_id
+                for r in self.repo.list_registrations(tournament.id)
+                if r.user_id is not None and getattr(r, "approval_status", "approved") == "approved"
+            }
         return {pid for pid in (match.player1_id, match.player2_id) if pid is not None}
 
     def _tournament_participants(self, tournament) -> set[int]:
         allowed: set[int] = set()
         for r in self.repo.list_registrations(tournament.id):
+            if getattr(r, "approval_status", "approved") != "approved":
+                continue
             if r.user_id is not None:
                 allowed.add(r.user_id)
             elif r.team_id is not None:
@@ -59,12 +71,12 @@ class ChatService:
             if match is None:
                 raise NotFoundError(f"Match {room.match_id} tidak ditemukan")
             tournament = self.repo.get_tournament(match.tournament_id)
-            if self._is_admin(user_id):
+            if self._is_admin(user_id) or self._is_staff(tournament.id, user_id):
                 return match
             allowed = self._match_participants(tournament, match) | {tournament.organizer_id}
             if user_id not in allowed:
                 raise PermissionDeniedError(
-                    "Hanya peserta pertandingan dan organizer yang boleh mengakses chat ini"
+                    "Hanya peserta pertandingan, staf, dan organizer yang boleh mengakses chat ini"
                 )
             return match
 
@@ -72,11 +84,15 @@ class ChatService:
             tournament = self.repo.get_tournament(room.tournament_id)
             if tournament is None:
                 raise NotFoundError(f"Turnamen {room.tournament_id} tidak ditemukan")
-            if self._is_admin(user_id) or tournament.organizer_id == user_id:
+            if (
+                self._is_admin(user_id)
+                or tournament.organizer_id == user_id
+                or self._is_staff(tournament.id, user_id)
+            ):
                 return tournament
             if user_id not in self._tournament_participants(tournament):
                 raise PermissionDeniedError(
-                    "Hanya peserta terdaftar dan organizer yang boleh mengakses chat turnamen ini"
+                    "Hanya peserta terdaftar, staf, dan organizer yang boleh mengakses chat turnamen ini"
                 )
             return tournament
 
@@ -126,11 +142,15 @@ class ChatService:
         if room.room_type == "match":
             match = self.repo.get_match(room.match_id)
             if match is not None:
+                t = self.repo.get_tournament(match.tournament_id)
                 label = f"Match #{match.id} (R{match.round_number}-M{match.match_number})"
-                is_read_only = match.status == "verified"
+                is_read_only = match.status == "verified" or (
+                    t is not None and t.status in ("finished", "cancelled")
+                )
         elif room.room_type == "tournament":
             t = self.repo.get_tournament(room.tournament_id)
             label = f"Lobby: {t.name}" if t is not None else f"Turnamen #{room.tournament_id}"
+            is_read_only = t is not None and t.status in ("finished", "cancelled")
         elif room.room_type == "team":
             team = self.repo.get_team(room.team_id)
             label = f"Tim: {team.name}" if team is not None else f"Tim #{room.team_id}"
@@ -150,7 +170,7 @@ class ChatService:
         if room.room_type == "match":
             return f"match:{room.match_id}"
         if room.room_type == "tournament":
-            return f"tournament:{room.tournament_id}"
+            return f"chat_tournament:{room.tournament_id}"
         return f"team:{room.team_id}"
 
     @staticmethod
@@ -213,10 +233,14 @@ class ChatService:
             t_ids: set[int] = set()
             for t in self.repo.list_tournaments_by_organizer(user_id):
                 t_ids.add(t.id)
+            for t in self.repo.list_tournaments_by_staff(user_id):
+                t_ids.add(t.id)
             for r in self.repo.list_user_registrations(user_id):
-                t_ids.add(r.tournament_id)
+                if getattr(r, "approval_status", "approved") == "approved":
+                    t_ids.add(r.tournament_id)
             for r in self.repo.list_team_registrations_for_teams(team_ids):
-                t_ids.add(r.tournament_id)
+                if getattr(r, "approval_status", "approved") == "approved":
+                    t_ids.add(r.tournament_id)
             for tid in sorted(t_ids):
                 collect(*self._ensure_tournament_room(tid))
 
@@ -227,6 +251,9 @@ class ChatService:
             for m in self.repo.list_matches_for_teams(team_ids):
                 m_ids.add(m.id)
             for t in self.repo.list_tournaments_by_organizer(user_id):
+                for m in self.repo.list_matches(t.id):
+                    m_ids.add(m.id)
+            for t in self.repo.list_tournaments_by_staff(user_id):
                 for m in self.repo.list_matches(t.id):
                     m_ids.add(m.id)
             for mid in sorted(m_ids):
@@ -248,8 +275,16 @@ class ChatService:
         if room is None:
             raise NotFoundError(f"Chat room {room_id} tidak ditemukan")
         target = self._check_room_access(room, user_id)
-        if room.room_type == "match" and target.status == "verified":
-            raise BusinessRuleError("Chat ditutup karena hasil pertandingan sudah diverifikasi")
+        if room.room_type == "match":
+            if target.status == "verified":
+                raise BusinessRuleError("Chat ditutup karena hasil pertandingan sudah diverifikasi")
+            tournament = self.repo.get_tournament(target.tournament_id)
+            if tournament is not None and tournament.status in ("finished", "cancelled"):
+                raise BusinessRuleError(
+                    f"Chat ditutup karena turnamen berstatus {tournament.status}"
+                )
+        if room.room_type == "tournament" and target.status in ("finished", "cancelled"):
+            raise BusinessRuleError(f"Chat ditutup karena turnamen berstatus {target.status}")
 
         content = (content or "").strip()
         if not content:

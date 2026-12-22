@@ -5,6 +5,7 @@ import {
   clearStoredToken,
   getStoredToken,
   setStoredToken,
+  UNAUTHORIZED_EVENT,
 } from "@/lib/api";
 
 describe("API client & JWT storage", () => {
@@ -76,5 +77,32 @@ describe("API client & JWT storage", () => {
       status: 422,
       message: "Data yang dikirim tidak valid: email (Field required)",
     } satisfies Partial<ApiError>);
+  });
+
+  it("memicu event battlehub:unauthorized saat 401 pada request ber-token", async () => {
+    const handler = vi.fn();
+    window.addEventListener(UNAUTHORIZED_EVENT, handler);
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 401,
+      headers: new Headers({ "content-type": "application/json" }),
+      json: async () => ({ error: { type: "unauthorized", message: "Token expired" } }),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    try {
+      await expect(apiFetch("/api/auth/me", { token: "expired.jwt" })).rejects.toMatchObject({
+        status: 401,
+      });
+      expect(handler).toHaveBeenCalledTimes(1);
+
+      handler.mockClear();
+      await expect(apiFetch("/api/auth/me", { token: null })).rejects.toMatchObject({
+        status: 401,
+      });
+      expect(handler).not.toHaveBeenCalled();
+    } finally {
+      window.removeEventListener(UNAUTHORIZED_EVENT, handler);
+    }
   });
 });

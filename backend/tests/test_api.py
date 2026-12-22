@@ -215,10 +215,11 @@ def test_full_single_elimination_flow(client):
     assert m1["player1_id"] == players[0]["id"]
 
     # skor seri ditolak, peserta lain tidak boleh lapor
+    outsider = next(p for p in players if p["id"] not in (m1["player1_id"], m1["player2_id"]))
     assert client.post(f"/api/matches/{m1['id']}/result", json={"score_p1": 2, "score_p2": 2},
                        headers=players[0]["headers"]).status_code == 422
     assert client.post(f"/api/matches/{m1['id']}/result", json={"score_p1": 3, "score_p2": 1},
-                       headers=players[3]["headers"]).status_code == 403
+                       headers=outsider["headers"]).status_code == 403
 
     r = client.post(f"/api/matches/{m1['id']}/result", json={"score_p1": 3, "score_p2": 1},
                     headers=players[0]["headers"])

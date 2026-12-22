@@ -1,16 +1,32 @@
 "use client";
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
+import Link from "next/link";
+import { Copy, Search } from "lucide-react";
 import { apiFetch, ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
-import type { GameOut, TeamDetailOut, TeamOut } from "@/lib/types";
+import { formatShortDate, formatTournamentFormat } from "@/lib/format";
+import type { GameOut, TeamDetailOut, TeamHistoryOut, TeamOut } from "@/lib/types";
+import { StatusBadge } from "@/components/StatusBadge";
+
+const OUTCOME_STYLE: Record<string, string> = {
+  win: "border-[#34D399]/30 bg-[#34D399]/10 text-[#A7F3D0]",
+  loss: "border-[#FF4655]/30 bg-[#FF4655]/10 text-[#FF858F]",
+  draw: "border-[#FBBF24]/30 bg-[#FBBF24]/10 text-[#FDE68A]",
+  played: "border-white/[0.14] bg-white/[0.06] text-[#CBD2DC]",
+  pending: "border-[#60A5FA]/30 bg-[#60A5FA]/10 text-[#BFDBFE]",
+};
 
 export default function TeamsPage() {
   const { user } = useAuth();
   const [teams, setTeams] = useState<TeamOut[]>([]);
-  const [games, setGames] = useState<GameOut[]>([]);
+  const [allGames, setAllGames] = useState<GameOut[]>([]);
+  const [teamGames, setTeamGames] = useState<GameOut[]>([]);
+  const [gameFilter, setGameFilter] = useState<string>("all");
+  const [searchQuery, setSearchQuery] = useState<string>("");
   const [selectedTeam, setSelectedTeam] = useState<TeamDetailOut | null>(null);
-  const [teamHistory, setTeamHistory] = useState<unknown>(null);
+  const [teamHistory, setTeamHistory] = useState<TeamHistoryOut | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
@@ -19,21 +35,33 @@ export default function TeamsPage() {
   const [gameId, setGameId] = useState(1);
   const [description, setDescription] = useState("");
   const [memberUsername, setMemberUsername] = useState("");
+  const [inviteCodeInput, setInviteCodeInput] = useState("");
+
+  useEffect(() => {
+    apiFetch<GameOut[]>("/api/games", { token: null })
+      .then((gList) => {
+        setAllGames(gList);
+        const filtered = gList.filter((g) => g.participant_type === "team");
+        setTeamGames(filtered);
+        if (filtered.length > 0) setGameId(filtered[0].id);
+      })
+      .catch((err) => {
+        setError(err instanceof ApiError ? err.message : "Gagal memuat daftar game.");
+      });
+  }, []);
 
   const loadTeams = useCallback(async () => {
     try {
-      const [tList, gList] = await Promise.all([
-        apiFetch<TeamOut[]>("/api/teams", { token: null }),
-        apiFetch<GameOut[]>("/api/games", { token: null }),
-      ]);
+      const qs = new URLSearchParams();
+      if (gameFilter !== "all") qs.set("game_id", gameFilter);
+      if (searchQuery.trim()) qs.set("q", searchQuery.trim());
+      const query = qs.toString() ? `?${qs.toString()}` : "";
+      const tList = await apiFetch<TeamOut[]>(`/api/teams${query}`, { token: null });
       setTeams(tList);
-      const teamGames = gList.filter((g) => g.participant_type === "team");
-      setGames(teamGames);
-      if (teamGames.length > 0) setGameId(teamGames[0].id);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Gagal memuat daftar tim.");
     }
-  }, []);
+  }, [gameFilter, searchQuery]);
 
   useEffect(() => {
     void loadTeams();
@@ -41,10 +69,11 @@ export default function TeamsPage() {
 
   async function selectTeam(id: number) {
     setError(null);
+    setConfirmDelete(false);
     try {
       const [detail, hist] = await Promise.all([
-        apiFetch<TeamDetailOut>(`/api/teams/${id}`, { token: null }),
-        apiFetch<unknown>(`/api/teams/${id}/history`, { token: null }),
+        apiFetch<TeamDetailOut>(`/api/teams/${id}`),
+        apiFetch<TeamHistoryOut>(`/api/teams/${id}/history`),
       ]);
       setSelectedTeam(detail);
       setTeamHistory(hist);
@@ -78,6 +107,26 @@ export default function TeamsPage() {
     }
   }
 
+  async function handleJoinByCode(e: FormEvent) {
+    e.preventDefault();
+    const code = inviteCodeInput.trim();
+    if (!code) return;
+    setError(null);
+    setMessage(null);
+    try {
+      const joined = await apiFetch<TeamDetailOut>("/api/teams/join", {
+        method: "POST",
+        body: JSON.stringify({ invite_code: code }),
+      });
+      setInviteCodeInput("");
+      setMessage(`Berhasil bergabung ke tim ${joined.name}.`);
+      await loadTeams();
+      await selectTeam(joined.id);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Gagal bergabung via invite code.");
+    }
+  }
+
   async function handleAddMember(e: FormEvent) {
     e.preventDefault();
     if (!selectedTeam) return;
@@ -88,12 +137,59 @@ export default function TeamsPage() {
         body: JSON.stringify({ username: memberUsername }),
       });
       setMemberUsername("");
+      setMessage("Anggota berhasil ditambahkan.");
       await selectTeam(selectedTeam.id);
       await loadTeams();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Gagal menambahkan anggota.");
     }
   }
+
+  async function handleTransferLeader(newLeaderId: number, username: string) {
+    if (!selectedTeam) return;
+    setError(null);
+    setMessage(null);
+    try {
+      await apiFetch(`/api/teams/${selectedTeam.id}/transfer-leader`, {
+        method: "POST",
+        body: JSON.stringify({ new_leader_id: newLeaderId }),
+      });
+      setMessage(`Kepemimpinan tim dipindahkan ke ${username}.`);
+      await selectTeam(selectedTeam.id);
+      await loadTeams();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Gagal memindahkan kapten tim.");
+    }
+  }
+
+  async function handleDeleteTeam() {
+    if (!selectedTeam) return;
+    setError(null);
+    setMessage(null);
+    try {
+      await apiFetch(`/api/teams/${selectedTeam.id}`, { method: "DELETE" });
+      setMessage(`Tim ${selectedTeam.name} berhasil dibubarkan.`);
+      setSelectedTeam(null);
+      setTeamHistory(null);
+      setConfirmDelete(false);
+      await loadTeams();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Gagal membubarkan tim.");
+    }
+  }
+
+  function copyInviteCode(code: string) {
+    if (typeof navigator !== "undefined" && navigator.clipboard) {
+      void navigator.clipboard.writeText(code).then(() => {
+        setMessage(`Invite code ${code} disalin ke clipboard.`);
+      });
+    }
+  }
+
+  const gameMap = new Map(allGames.map((g) => [g.id, g.name]));
+  const canDeleteSelected = Boolean(
+    user && selectedTeam && (user.id === selectedTeam.leader_id || user.role === "admin")
+  );
 
   return (
     <div className="space-y-6">
@@ -105,7 +201,8 @@ export default function TeamsPage() {
           Tim &amp; Squad
         </h1>
         <p className="text-sm text-[#9A9FA8]">
-          Bentuk squad untuk game tim, tambah anggota via username, dan pantau riwayat kompetisi.
+          Bentuk squad untuk game tim, gabung via invite code, kelola kapten, dan pantau riwayat
+          kompetisi.
         </p>
       </div>
 
@@ -126,76 +223,127 @@ export default function TeamsPage() {
       <div className="grid gap-6 lg:grid-cols-12">
         <div className="space-y-5 lg:col-span-4">
           {user ? (
-            <form onSubmit={handleCreateTeam} className="card space-y-3">
-              <h2 className="text-sm font-semibold text-[#F4F6F8]">Buat Tim Baru</h2>
-              <input
-                type="text"
-                required
-                minLength={3}
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="Nama Tim"
-                className="input-field"
-              />
-              <input
-                type="text"
-                required
-                minLength={2}
-                maxLength={10}
-                value={tag}
-                onChange={(e) => setTag(e.target.value)}
-                placeholder="Tag (mis. NVS)"
-                className="input-field font-mono uppercase"
-              />
-              <select
-                value={gameId}
-                onChange={(e) => setGameId(Number(e.target.value))}
-                className="input-field"
-              >
-                {games.map((g) => (
-                  <option key={g.id} value={g.id}>
-                    {g.name} (size {g.team_size})
-                  </option>
-                ))}
-              </select>
-              <input
-                type="text"
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                placeholder="Deskripsi singkat"
-                className="input-field"
-              />
-              <button type="submit" className="btn-primary w-full text-xs">
-                Buat Tim
-              </button>
-            </form>
+            <>
+              <form onSubmit={handleJoinByCode} className="card space-y-3">
+                <h2 className="text-sm font-semibold text-[#F4F6F8]">Gabung via Invite Code</h2>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    required
+                    minLength={4}
+                    maxLength={16}
+                    value={inviteCodeInput}
+                    onChange={(e) => setInviteCodeInput(e.target.value.toUpperCase())}
+                    placeholder="MIS. AB12CD34"
+                    className="input-field font-mono text-xs uppercase"
+                  />
+                  <button type="submit" className="btn-primary shrink-0 text-xs">
+                    Gabung
+                  </button>
+                </div>
+              </form>
+
+              <form onSubmit={handleCreateTeam} className="card space-y-3">
+                <h2 className="text-sm font-semibold text-[#F4F6F8]">Buat Tim Baru</h2>
+                <input
+                  type="text"
+                  required
+                  minLength={3}
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="Nama Tim"
+                  className="input-field"
+                />
+                <input
+                  type="text"
+                  required
+                  minLength={2}
+                  maxLength={10}
+                  value={tag}
+                  onChange={(e) => setTag(e.target.value)}
+                  placeholder="Tag (mis. NVS)"
+                  className="input-field font-mono uppercase"
+                />
+                <select
+                  value={gameId}
+                  onChange={(e) => setGameId(Number(e.target.value))}
+                  className="input-field"
+                >
+                  {teamGames.map((g) => (
+                    <option key={g.id} value={g.id}>
+                      {g.name} (size {g.team_size})
+                    </option>
+                  ))}
+                </select>
+                <input
+                  type="text"
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  placeholder="Deskripsi singkat"
+                  className="input-field"
+                />
+                <button type="submit" className="btn-primary w-full text-xs">
+                  Buat Tim
+                </button>
+              </form>
+            </>
           ) : null}
 
           <div className="surface-panel overflow-hidden">
-            <div className="border-b border-white/[0.06] px-4 py-2.5 font-mono text-[11px] uppercase tracking-wider text-[#636A75]">
-              Daftar Tim ({teams.length})
+            <div className="space-y-2 border-b border-white/[0.06] px-4 py-3">
+              <div className="font-mono text-[11px] uppercase tracking-wider text-[#636A75]">
+                Daftar Tim ({teams.length})
+              </div>
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#636A75]" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Cari nama/tag tim..."
+                  className="input-field py-1.5 pl-8 text-xs"
+                />
+              </div>
+              <select
+                value={gameFilter}
+                onChange={(e) => setGameFilter(e.target.value)}
+                className="input-field py-1.5 text-xs"
+              >
+                <option value="all">Semua Game Tim</option>
+                {teamGames.map((g) => (
+                  <option key={g.id} value={String(g.id)}>
+                    {g.name}
+                  </option>
+                ))}
+              </select>
             </div>
             <div className="divide-y divide-white/[0.05]">
-              {teams.map((t) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  onClick={() => void selectTeam(t.id)}
-                  className={`flex w-full items-center gap-3 px-4 py-3 text-left transition-colors ${
-                    selectedTeam?.id === t.id ? "bg-white/[0.06]" : "hover:bg-white/[0.03]"
-                  }`}
-                >
-                  <span className="inline-flex h-9 w-11 shrink-0 items-center justify-center rounded border border-white/[0.1] bg-[#11141A] font-mono text-[10px] font-semibold uppercase text-[#F4F6F8]">
-                    {t.tag}
-                  </span>
-                  <div className="min-w-0">
-                    <div className="truncate text-sm font-medium text-[#F4F6F8]">{t.name}</div>
-                    <div className="font-mono text-[11px] text-[#636A75]">
-                      Game #{t.game_id} · {t.member_count} anggota
+              {teams.length === 0 ? (
+                <div className="p-6 text-center text-xs text-[#636A75]">
+                  Tidak ada tim yang cocok dengan filter.
+                </div>
+              ) : (
+                teams.map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => void selectTeam(t.id)}
+                    className={`flex w-full items-center gap-3 px-4 py-3 text-left transition-colors ${
+                      selectedTeam?.id === t.id ? "bg-white/[0.06]" : "hover:bg-white/[0.03]"
+                    }`}
+                  >
+                    <span className="inline-flex h-9 w-11 shrink-0 items-center justify-center rounded border border-white/[0.1] bg-[#11141A] font-mono text-[10px] font-semibold uppercase text-[#F4F6F8]">
+                      {t.tag}
+                    </span>
+                    <div className="min-w-0">
+                      <div className="truncate text-sm font-medium text-[#F4F6F8]">{t.name}</div>
+                      <div className="truncate font-mono text-[11px] text-[#636A75]">
+                        {gameMap.get(t.game_id) || `Game #${t.game_id}`} · {t.member_count} anggota
+                      </div>
                     </div>
-                  </div>
-                </button>
-              ))}
+                  </button>
+                ))
+              )}
             </div>
           </div>
         </div>
@@ -211,23 +359,73 @@ export default function TeamsPage() {
                   <div>
                     <h2 className="text-lg font-semibold text-[#F4F6F8]">{selectedTeam.name}</h2>
                     <p className="text-xs text-[#9A9FA8]">
-                      {selectedTeam.description || "Tanpa deskripsi."}
+                      {gameMap.get(selectedTeam.game_id) || `Game #${selectedTeam.game_id}`}
+                      {selectedTeam.description ? ` · ${selectedTeam.description}` : ""}
                     </p>
+                    {selectedTeam.invite_code ? (
+                      <div className="mt-1.5 inline-flex items-center gap-1.5 rounded border border-white/[0.12] bg-[#07080A] px-2 py-0.5 font-mono text-[11px]">
+                        <span className="text-[#636A75]">Invite:</span>
+                        <span className="font-semibold text-[#F4F6F8]">
+                          {selectedTeam.invite_code}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => copyInviteCode(selectedTeam.invite_code!)}
+                          aria-label="Salin invite code"
+                          className="ml-1 text-[#9A9FA8] hover:text-white"
+                        >
+                          <Copy className="h-3 w-3" />
+                        </button>
+                      </div>
+                    ) : null}
                   </div>
                 </div>
-                {user && user.id !== selectedTeam.leader_id ? (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      apiFetch(`/api/teams/${selectedTeam.id}/leave`, { method: "POST" })
-                        .then(() => selectTeam(selectedTeam.id))
-                        .catch((err) => setError(err.message))
-                    }
-                    className="btn-secondary text-xs text-[#FF858F]"
-                  >
-                    Keluar Tim
-                  </button>
-                ) : null}
+                <div className="flex flex-wrap items-center gap-2">
+                  {user && user.id !== selectedTeam.leader_id ? (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        apiFetch(`/api/teams/${selectedTeam.id}/leave`, { method: "POST" })
+                          .then(() => {
+                            setMessage("Berhasil keluar dari tim.");
+                            return selectTeam(selectedTeam.id);
+                          })
+                          .catch((err) => setError(err.message))
+                      }
+                      className="btn-secondary text-xs text-[#FF858F]"
+                    >
+                      Keluar Tim
+                    </button>
+                  ) : null}
+                  {canDeleteSelected ? (
+                    confirmDelete ? (
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => void handleDeleteTeam()}
+                          className="btn-crimson px-3 py-1.5 text-xs"
+                        >
+                          Konfirmasi Bubarkan
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDelete(false)}
+                          className="btn-secondary px-2.5 py-1.5 text-xs"
+                        >
+                          Batal
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDelete(true)}
+                        className="btn-secondary text-xs text-[#FF858F] hover:border-[#FF4655]/40"
+                      >
+                        Bubarkan Tim
+                      </button>
+                    )
+                  ) : null}
+                </div>
               </div>
 
               <div className="space-y-2">
@@ -238,27 +436,41 @@ export default function TeamsPage() {
                   {selectedTeam.members.map((m) => (
                     <div
                       key={m.user_id}
-                      className="flex items-center justify-between px-4 py-2.5 text-sm"
+                      className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-sm"
                     >
                       <div className="flex items-center gap-2">
-                        <span className="font-medium text-[#F4F6F8]">{m.username}</span>
+                        <Link
+                          href={`/profile/${m.user_id}`}
+                          className="font-medium text-[#F4F6F8] hover:underline"
+                        >
+                          {m.username}
+                        </Link>
                         <span className="badge">{m.role}</span>
                       </div>
                       {user?.id === selectedTeam.leader_id &&
                       m.user_id !== selectedTeam.leader_id ? (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            apiFetch(`/api/teams/${selectedTeam.id}/members/${m.user_id}`, {
-                              method: "DELETE",
-                            })
-                              .then(() => selectTeam(selectedTeam.id))
-                              .catch((err) => setError(err.message))
-                          }
-                          className="text-xs text-[#FF858F] hover:underline"
-                        >
-                          Hapus
-                        </button>
+                        <div className="flex items-center gap-3 text-xs">
+                          <button
+                            type="button"
+                            onClick={() => void handleTransferLeader(m.user_id, m.username)}
+                            className="text-[#FDE68A] hover:underline"
+                          >
+                            Transfer Kapten
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              apiFetch(`/api/teams/${selectedTeam.id}/members/${m.user_id}`, {
+                                method: "DELETE",
+                              })
+                                .then(() => selectTeam(selectedTeam.id))
+                                .catch((err) => setError(err.message))
+                            }
+                            className="text-[#FF858F] hover:underline"
+                          >
+                            Hapus
+                          </button>
+                        </div>
                       ) : null}
                     </div>
                   ))}
@@ -281,13 +493,99 @@ export default function TeamsPage() {
                 </form>
               ) : null}
 
-              <div className="space-y-2">
-                <h3 className="font-mono text-[11px] uppercase tracking-wider text-[#636A75]">
-                  Riwayat Turnamen Tim
-                </h3>
-                <pre className="max-h-56 overflow-auto rounded-md border border-white/[0.06] bg-[#07080A] p-3 font-mono text-xs text-[#9A9FA8]">
-                  {JSON.stringify(teamHistory, null, 2)}
-                </pre>
+              {/* Structured Team History */}
+              <div className="space-y-4">
+                <div className="space-y-2">
+                  <h3 className="font-mono text-[11px] uppercase tracking-wider text-[#636A75]">
+                    Turnamen Diikuti ({teamHistory?.tournaments.length ?? 0})
+                  </h3>
+                  {!teamHistory || teamHistory.tournaments.length === 0 ? (
+                    <div className="rounded-md border border-white/[0.06] bg-[#07080A] p-4 text-xs text-[#636A75]">
+                      Belum terdaftar di turnamen mana pun.
+                    </div>
+                  ) : (
+                    <div className="divide-y divide-white/[0.05] overflow-hidden rounded-md border border-white/[0.07] bg-[#07080A]">
+                      {teamHistory.tournaments.map((t) => (
+                        <div
+                          key={`${t.tournament_id}-${t.registered_at ?? ""}`}
+                          className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-xs"
+                        >
+                          <div className="min-w-0">
+                            <Link
+                              href={`/tournaments/${t.tournament_id}`}
+                              className="font-medium text-[#F4F6F8] hover:underline"
+                            >
+                              {t.tournament_name}
+                            </Link>
+                            <div className="mt-0.5 font-mono text-[10px] text-[#636A75]">
+                              {formatTournamentFormat(t.format)} ·{" "}
+                              {t.checked_in ? "Checked-in" : "Belum check-in"}
+                              {t.registered_at ? ` · ${formatShortDate(t.registered_at)}` : ""}
+                            </div>
+                          </div>
+                          <StatusBadge status={t.status} />
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div className="space-y-2">
+                  <h3 className="font-mono text-[11px] uppercase tracking-wider text-[#636A75]">
+                    Riwayat Pertandingan ({teamHistory?.matches.length ?? 0})
+                  </h3>
+                  {!teamHistory || teamHistory.matches.length === 0 ? (
+                    <div className="rounded-md border border-white/[0.06] bg-[#07080A] p-4 text-xs text-[#636A75]">
+                      Belum ada riwayat pertandingan.
+                    </div>
+                  ) : (
+                    <div className="overflow-x-auto rounded-md border border-white/[0.07] bg-[#07080A]">
+                      <table className="w-full text-left font-mono text-xs tabular-nums">
+                        <thead className="border-b border-white/[0.06] text-[10px] uppercase text-[#636A75]">
+                          <tr>
+                            <th className="px-3 py-2">Turnamen</th>
+                            <th className="px-3 py-2">Ronde</th>
+                            <th className="px-3 py-2">Hasil</th>
+                            <th className="px-3 py-2 text-right">Skor / BR</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-white/[0.04]">
+                          {teamHistory.matches.map((m) => (
+                            <tr key={m.match_id}>
+                              <td className="px-3 py-2 font-sans text-[#F4F6F8]">
+                                <Link
+                                  href={`/tournaments/${m.tournament_id}`}
+                                  className="hover:underline"
+                                >
+                                  {m.tournament_name || `Turnamen #${m.tournament_id}`}
+                                </Link>
+                              </td>
+                              <td className="px-3 py-2 text-[#9A9FA8]">
+                                R{m.round_number} M{m.match_number}
+                              </td>
+                              <td className="px-3 py-2">
+                                <span
+                                  className={`inline-flex rounded border px-1.5 py-0.5 text-[10px] uppercase ${
+                                    OUTCOME_STYLE[m.outcome] || OUTCOME_STYLE.played
+                                  }`}
+                                >
+                                  {m.outcome}
+                                </span>
+                              </td>
+                              <td className="px-3 py-2 text-right text-[#D4D8DF]">
+                                {m.placement != null
+                                  ? `#${m.placement} · ${m.kills ?? 0}K · ${m.points ?? 0}pt`
+                                  : m.score_p1 != null && m.score_p2 != null
+                                    ? `${m.score_p1} - ${m.score_p2}`
+                                    : "-"}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
           ) : (

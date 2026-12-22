@@ -19,14 +19,26 @@ export function StatusBadge({ status }: { status: string }) {
   let textClass = "text-[#9A9FA8]";
   let borderClass = "border-white/[0.08] bg-white/[0.02]";
 
-  if (status === "open" || status === "verified") {
+  if (status === "open" || status === "verified" || status === "approved") {
     dotClass = "bg-[#34D399]";
     textClass = "text-[#A7F3D0]";
     borderClass = "border-[#34D399]/25 bg-[#34D399]/[0.07]";
-  } else if (status === "check_in" || status === "reported") {
+  } else if (status === "check_in" || status === "reported" || status === "waitlisted") {
     dotClass = "bg-[#FBBF24]";
     textClass = "text-[#FDE68A]";
     borderClass = "border-[#FBBF24]/25 bg-[#FBBF24]/[0.07]";
+  } else if (status === "disputed" || status === "rejected") {
+    dotClass = "bg-[#FF4655]";
+    textClass = "text-[#FF858F]";
+    borderClass = "border-[#FF4655]/40 bg-[#FF4655]/15";
+  } else if (status === "pending") {
+    dotClass = "bg-[#60A5FA]";
+    textClass = "text-[#BFDBFE]";
+    borderClass = "border-[#60A5FA]/25 bg-[#60A5FA]/[0.07]";
+  } else if (status === "cancelled") {
+    dotClass = "bg-[#4B5563]";
+    textClass = "text-[#636A75]";
+    borderClass = "border-white/[0.08] bg-white/[0.02]";
   }
 
   return (

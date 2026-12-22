@@ -1,3 +1,4 @@
+import secrets
 import uuid
 
 from sqlalchemy import (
@@ -8,6 +9,12 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from database import Base
 
+_INVITE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+
+
+def _generate_invite_code(length: int = 8) -> str:
+    return "".join(secrets.choice(_INVITE_ALPHABET) for _ in range(length))
+
 
 class User(Base):
     __tablename__ = "users"
@@ -17,6 +24,7 @@ class User(Base):
     email: Mapped[str] = mapped_column(String(120), unique=True)
     password_hash: Mapped[str] = mapped_column(String(255))
     role: Mapped[str] = mapped_column(String(20), default="player")  # player/organizer/admin
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     created_at = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -48,6 +56,9 @@ class Team(Base):
     game_id: Mapped[int] = mapped_column(ForeignKey("games.id"))
     leader_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
     description: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    invite_code: Mapped[str] = mapped_column(
+        String(16), unique=True, nullable=False, default=_generate_invite_code
+    )
     created_at = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
     game = relationship("Game")
@@ -74,6 +85,9 @@ class TeamMember(Base):
 
 class Tournament(Base):
     __tablename__ = "tournaments"
+    __table_args__ = (
+        Index("idx_tournaments_status_game", "status", "game_id"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(120))
@@ -82,15 +96,27 @@ class Tournament(Base):
     game_id: Mapped[int] = mapped_column(ForeignKey("games.id"))
     organizer_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
     format: Mapped[str] = mapped_column(String(40))             # single_elimination/battle_royale_points
-    status: Mapped[str] = mapped_column(String(20), default="draft")  # draft/open/check_in/ongoing/finished
+    status: Mapped[str] = mapped_column(String(20), default="draft")  # draft/open/check_in/ongoing/finished/cancelled
     max_participants: Mapped[int] = mapped_column(Integer, default=8)
+    total_rounds: Mapped[int] = mapped_column(Integer, default=3, nullable=False)
     start_at = mapped_column(DateTime(timezone=True), nullable=True)
+    registration_close_at = mapped_column(DateTime(timezone=True), nullable=True)
+    has_third_place_match: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    is_private: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    join_code: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    require_approval: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    allow_waitlist: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    registration_fields = mapped_column(JSON, nullable=True)
     created_at = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     game = relationship("Game", back_populates="tournaments")
     organizer = relationship("User")
     registrations = relationship("Registration", back_populates="tournament", cascade="all, delete-orphan")
     matches = relationship("Match", back_populates="tournament", cascade="all, delete-orphan")
+    staff = relationship("TournamentStaff", back_populates="tournament", cascade="all, delete-orphan")
+    announcements = relationship(
+        "TournamentAnnouncement", back_populates="tournament", cascade="all, delete-orphan"
+    )
     chat_room = relationship("ChatRoom", back_populates="tournament", cascade="all, delete-orphan", uselist=False)
 
 
@@ -103,8 +129,13 @@ class Registration(Base):
             "(user_id IS NOT NULL AND team_id IS NULL) OR (user_id IS NULL AND team_id IS NOT NULL)",
             name="ck_registration_participant_xor",
         ),
+        CheckConstraint(
+            "approval_status IN ('approved', 'pending', 'waitlisted', 'rejected')",
+            name="ck_registrations_approval_status",
+        ),
         Index("idx_registrations_user_id", "user_id"),
         Index("idx_registrations_team_id", "team_id"),
+        Index("idx_registrations_tournament_approval", "tournament_id", "approval_status"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -113,7 +144,11 @@ class Registration(Base):
     team_id: Mapped[int | None] = mapped_column(ForeignKey("teams.id"), nullable=True)
     token: Mapped[str] = mapped_column(String(36), unique=True, default=lambda: str(uuid.uuid4()))
     checked_in: Mapped[bool] = mapped_column(Boolean, default=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    approval_status: Mapped[str] = mapped_column(String(20), default="approved", nullable=False)
     in_game_id: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    custom_answers = mapped_column(JSON, nullable=True)
+    roster_snapshot = mapped_column(JSON, nullable=True)
     created_at = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     tournament = relationship("Tournament", back_populates="registrations")
@@ -124,6 +159,11 @@ class Registration(Base):
 class Match(Base):
     __tablename__ = "matches"
     __table_args__ = (
+        CheckConstraint(
+            "NOT ((player1_id IS NOT NULL OR player2_id IS NOT NULL OR winner_id IS NOT NULL) "
+            "AND (team1_id IS NOT NULL OR team2_id IS NOT NULL OR winner_team_id IS NOT NULL))",
+            name="ck_matches_no_mixed_participants",
+        ),
         Index("idx_matches_tournament_round", "tournament_id", "round_number", "match_number"),
         Index("idx_matches_team1_id", "team1_id"),
         Index("idx_matches_team2_id", "team2_id"),
@@ -140,7 +180,12 @@ class Match(Base):
     team2_id: Mapped[int | None] = mapped_column(ForeignKey("teams.id"), nullable=True)
     winner_team_id: Mapped[int | None] = mapped_column(ForeignKey("teams.id"), nullable=True)
     next_match_id: Mapped[int | None] = mapped_column(ForeignKey("matches.id"), nullable=True)
-    status: Mapped[str] = mapped_column(String(20), default="pending")  # pending/reported/verified
+    status: Mapped[str] = mapped_column(String(20), default="pending")  # pending/reported/disputed/verified
+    scheduled_at = mapped_column(DateTime(timezone=True), nullable=True)
+    lobby_info = mapped_column(JSON, nullable=True)
+    p1_ready: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    p2_ready: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    is_third_place: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
 
     tournament = relationship("Tournament", back_populates="matches")
     results = relationship("MatchResult", back_populates="match", cascade="all, delete-orphan")
@@ -149,6 +194,9 @@ class Match(Base):
 
 class MatchResult(Base):
     __tablename__ = "match_results"
+    __table_args__ = (
+        Index("idx_match_results_match_id", "match_id", "id"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     match_id: Mapped[int] = mapped_column(ForeignKey("matches.id"))
@@ -320,3 +368,106 @@ class AuditLog(Base):
     user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     details = mapped_column(JSON, nullable=True)
     created_at = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class UserGameAccount(Base):
+    __tablename__ = "user_game_accounts"
+    __table_args__ = (
+        UniqueConstraint("user_id", "game_id", name="uq_user_game_accounts_user_game"),
+        Index("idx_user_game_accounts_user_id", "user_id"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    game_id: Mapped[int] = mapped_column(ForeignKey("games.id", ondelete="CASCADE"), nullable=False)
+    in_game_id: Mapped[str] = mapped_column(String(60), nullable=False)
+    server_id: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    created_at = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
+    )
+
+    user = relationship("User")
+    game = relationship("Game")
+
+
+class TournamentStaff(Base):
+    __tablename__ = "tournament_staff"
+    __table_args__ = (
+        CheckConstraint(
+            "staff_role IN ('co_organizer', 'referee')",
+            name="ck_tournament_staff_role",
+        ),
+        Index("idx_tournament_staff_user_id", "user_id"),
+    )
+
+    tournament_id: Mapped[int] = mapped_column(
+        ForeignKey("tournaments.id", ondelete="CASCADE"), primary_key=True
+    )
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    staff_role: Mapped[str] = mapped_column(String(20), nullable=False)
+    created_at = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    tournament = relationship("Tournament", back_populates="staff")
+    user = relationship("User")
+
+
+class TournamentAnnouncement(Base):
+    __tablename__ = "tournament_announcements"
+    __table_args__ = (
+        Index(
+            "idx_tournament_announcements_tourn_pin_created",
+            "tournament_id",
+            "is_pinned",
+            "created_at",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    tournament_id: Mapped[int] = mapped_column(
+        ForeignKey("tournaments.id", ondelete="CASCADE"), nullable=False
+    )
+    author_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    title: Mapped[str] = mapped_column(String(120), nullable=False)
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    is_pinned: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    created_at = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    tournament = relationship("Tournament", back_populates="announcements")
+    author = relationship("User")
+
+
+class ContentReport(Base):
+    __tablename__ = "content_reports"
+    __table_args__ = (
+        CheckConstraint(
+            "target_type IN ('post', 'comment', 'user', 'match')",
+            name="ck_content_reports_target_type",
+        ),
+        CheckConstraint(
+            "status IN ('open', 'resolved', 'dismissed')",
+            name="ck_content_reports_status",
+        ),
+        Index("idx_content_reports_status_created", "status", "created_at"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    reporter_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    target_type: Mapped[str] = mapped_column(String(20), nullable=False)
+    target_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    reason: Mapped[str] = mapped_column(String(300), nullable=False)
+    status: Mapped[str] = mapped_column(String(20), default="open", nullable=False)
+    resolved_by: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    resolution_note: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    created_at = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    reporter = relationship("User", foreign_keys=[reporter_id])
+    resolver = relationship("User", foreign_keys=[resolved_by])

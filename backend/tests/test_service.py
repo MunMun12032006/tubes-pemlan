@@ -144,8 +144,9 @@ def test_cannot_report_after_verified(env):
 
 def test_non_participant_cannot_report(env):
     _, m1 = started(env)
+    outsider_id = next(p.id for p in env.players if p.id not in (m1.player1_id, m1.player2_id))
     with pytest.raises(PermissionDeniedError):
-        env.svc.report_result(m1.id, env.players[3].id, 3, 1)
+        env.svc.report_result(m1.id, outsider_id, 3, 1)
 
 
 def test_tie_rejected_on_report(env):

@@ -7,29 +7,36 @@ from business_logic.auth_service import AuthService
 from business_logic.dashboard_service import DashboardService
 from business_logic.game_service import GameService
 from business_logic.notification_service import NotificationService
+from business_logic.rate_limiter import IRateLimiter
 from business_logic.reports import IDataExporter, IReportGenerator
 from business_logic.social_service import SocialService
 from business_logic.team_service import TeamService
 from business_logic.tournament_service import TournamentService
+from data_access.user_repository import UserRepository
 from models import User
 from presentation.dependencies import (
     get_audit_service, get_auth_service, get_current_user, get_dashboard_service,
-    get_exporters, get_game_service, get_notification_service, get_optional_current_user,
-    get_report_generator, get_social_service,
+    get_db, get_exporters, get_game_service, get_notification_service, get_optional_current_user,
+    get_rate_limiter, get_report_generator, get_social_service,
     get_tournament_service, require_roles,
     get_evaluation_service, get_chat_service, get_publisher, get_team_service,
 )
 from schemas.api_schemas import (
     AuditLogOut, AuditSummaryOut, BattleRoyaleCorrectionRequest, BattleRoyaleRoundOut,
-    BattleRoyaleRoundRequest, ChatRoomCreate, ChatRoomOut, CheckInRequest, CommentCreate,
-    CommentOut, DashboardOut, FollowOut, FollowUserOut,
-    GameCreate, GameOut, LeaderboardRow, LikeOut, LoginRequest, MatchOut, NotificationOut,
+    BattleRoyaleRoundRequest, ChangePasswordRequest, ChatRoomCreate, ChatRoomOut, CheckInRequest, CommentCreate,
+    CommentOut, ContentReportCreate, ContentReportOut, ContentReportUpdate,
+    DashboardOut, FollowOut, FollowUserOut,
+    GameCreate, GameOut, GlobalSearchOut, LeaderboardRow, LikeOut, LoginRequest, MatchMetaUpdate,
+    MatchOut, MatchRejectRequest, MatchWalkoverRequest, MessageOut, NotificationOut,
     NotificationReadAllOut, PostCreate, PostDetailOut, PostOut, ProfileUpdate, RegisterRequest,
-    RegistrationOut, ReportOut, ResultCreate, ResultOut, ScoreCorrectionRequest, StatusChange, TokenResponse,
-    TournamentCreate, TournamentDetailOut, TournamentOut, TournamentUpdate, UserHistoryOut,
-    UserOut, UserProfileOut,
+    RegistrationOut, RegistrationRejectRequest, ReportOut, ResultCreate, ResultOut,
+    ScoreCorrectionRequest, SearchUserOut, StatusChange, TokenResponse,
+    TournamentAnnouncementCreate, TournamentAnnouncementOut,
+    TournamentCreate, TournamentDetailOut, TournamentOut, TournamentStaffAdd, TournamentStaffOut,
+    TournamentUpdate, TrophyOut, UserGameAccountOut, UserGameAccountUpsert, UserHistoryOut,
+    UserOut, UserProfileOut, UserStatusUpdate,
     RegistrationCreate, ChatCreate, ChatMessageOut, TeamCreate, TeamDetailOut,
-    TeamHistoryOut, TeamMemberAdd, TeamMemberOut, TeamOut,
+    TeamHistoryOut, TeamJoinByCodeRequest, TeamMemberAdd, TeamMemberOut, TeamOut, TeamTransferLeaderRequest,
 )
 from ai_evaluator.schemas import EvaluationResult
 from ai_evaluator.service import EvaluationService
@@ -49,30 +56,80 @@ def _audit_details(request: Request, details: dict) -> None:
     """Simpan snapshot before/after dan alasan pada audit_logs.details."""
     request.state.audit_details = details
     
-def _emit(publisher: IEventPublisher, tournament_id: int, reason: str, match_id: int | None = None) -> None:
+def _client_ip(request: Request) -> str:
+    return request.client.host if request.client else "unknown"
+
+
+def _with_admin_override(details: dict, user: User, organizer_id: int | None) -> dict:
+    if user.role == "admin" and (organizer_id is None or organizer_id != user.id):
+        details["admin_override"] = True
+    return details
+
+
+def _emit(
+    publisher: IEventPublisher,
+    tournament_id: int,
+    reason: str,
+    match_id: int | None = None,
+    extra: dict | None = None,
+) -> None:
     """Kabari klien yang memantau turnamen ini agar memuat ulang datanya."""
-    publisher.publish("tournament_update",
-                      {"tournament_id": tournament_id, "reason": reason, "match_id": match_id},
-                      rooms=[f"tournament:{tournament_id}"])
+    payload = {"tournament_id": tournament_id, "reason": reason, "match_id": match_id}
+    if extra:
+        payload.update(extra)
+    publisher.publish("tournament_update", payload, rooms=[f"tournament:{tournament_id}"])
 
 
 # ================= AUTH =================
 @router.post("/auth/register", response_model=UserOut, status_code=201, tags=["Auth"])
 def register_user(body: RegisterRequest, request: Request,
-                  auth: AuthService = Depends(get_auth_service)):
+                  auth: AuthService = Depends(get_auth_service),
+                  limiter: IRateLimiter = Depends(get_rate_limiter)):
+    limiter.check_and_record(f"register:{_client_ip(request)}", limit=5, window_seconds=60)
     user = auth.register(body.username, body.email, body.password, body.role)
     _label(request, f"REGISTER_USER user={user.id}")
     return user
 
 
 @router.post("/auth/login", response_model=TokenResponse, tags=["Auth"])
-def login(body: LoginRequest, auth: AuthService = Depends(get_auth_service)):
+def login(body: LoginRequest, request: Request,
+          auth: AuthService = Depends(get_auth_service),
+          limiter: IRateLimiter = Depends(get_rate_limiter)):
+    limiter.check_and_record(
+        f"login:{_client_ip(request)}:{body.email.lower()}", limit=10, window_seconds=60
+    )
     return TokenResponse(access_token=auth.login(body.email, body.password))
 
 
 @router.get("/auth/me", response_model=UserOut, tags=["Auth"])
 def me(user: User = Depends(get_current_user)):
     return user
+
+
+@router.post("/auth/change-password", response_model=MessageOut, tags=["Auth"])
+def change_password(body: ChangePasswordRequest, request: Request,
+                    user: User = Depends(get_current_user),
+                    auth: AuthService = Depends(get_auth_service)):
+    auth.change_password(user.id, body.current_password, body.new_password)
+    _label(request, f"CHANGE_PASSWORD user={user.id}")
+    return MessageOut(message="Password berhasil diperbarui")
+
+
+@router.patch("/admin/users/{user_id}/status", response_model=UserOut, tags=["Admin"])
+def set_user_status(user_id: int, body: UserStatusUpdate, request: Request,
+                    admin: User = Depends(require_roles("admin")),
+                    auth: AuthService = Depends(get_auth_service)):
+    target, old_active = auth.set_user_active(user_id, admin.id, body.is_active)
+    _label(request, f"SET_USER_STATUS user={target.id} active={target.is_active}")
+    _audit_details(
+        request,
+        {
+            "old_value": {"is_active": old_active},
+            "new_value": {"is_active": target.is_active},
+            "admin_override": True,
+        },
+    )
+    return target
 
 
 # ================= GAMES =================
@@ -95,29 +152,71 @@ def create_game(body: GameCreate, request: Request,
     return game
 
 
+def _serialize_tournament_public(t) -> TournamentOut:
+    data = TournamentOut.model_validate(t).model_dump()
+    data["join_code"] = None
+    return TournamentOut(**data)
+
+
 # ================= TOURNAMENTS =================
 @router.get("/tournaments", response_model=list[TournamentOut], tags=["Tournaments"])
-def list_tournaments(svc: TournamentService = Depends(get_tournament_service)):
-    return svc.list_tournaments()
+def list_tournaments(
+    game_id: int | None = Query(default=None, gt=0),
+    status: str | None = Query(default=None),
+    q: str | None = Query(default=None, max_length=100),
+    limit: int = Query(default=100, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    svc: TournamentService = Depends(get_tournament_service),
+):
+    rows = svc.list_tournaments(game_id=game_id, status=status, q=q, limit=limit, offset=offset)
+    return [_serialize_tournament_public(t) for t in rows]
 
 
 @router.post("/tournaments", response_model=TournamentOut, status_code=201, tags=["Tournaments"])
 def create_tournament(body: TournamentCreate, request: Request,
                       user: User = Depends(require_roles("organizer", "admin")),
                       svc: TournamentService = Depends(get_tournament_service)):
-    t = svc.create_tournament(user.id, body.game_id, body.name, body.format,
-                              body.max_participants, body.description, body.rules)
+    t = svc.create_tournament(
+        user.id,
+        body.game_id,
+        body.name,
+        body.format,
+        body.max_participants,
+        body.description,
+        body.rules,
+        start_at=body.start_at,
+        registration_close_at=body.registration_close_at,
+        total_rounds=body.total_rounds,
+        has_third_place_match=body.has_third_place_match,
+        is_private=body.is_private,
+        join_code=body.join_code,
+        require_approval=body.require_approval,
+        allow_waitlist=body.allow_waitlist,
+        registration_fields=body.registration_fields,
+    )
     _label(request, f"CREATE_TOURNAMENT tournament={t.id}")
     return t
 
 
 @router.get("/tournaments/{tournament_id}", response_model=TournamentDetailOut, tags=["Tournaments"])
-def get_tournament(tournament_id: int, svc: TournamentService = Depends(get_tournament_service)):
+def get_tournament(tournament_id: int,
+                   viewer: User | None = Depends(get_optional_current_user),
+                   svc: TournamentService = Depends(get_tournament_service)):
     t = svc.get_tournament(tournament_id)
+    staff_role = svc.get_staff_role(t.id, viewer.id if viewer else None)
+    can_see_join_code = viewer is not None and (
+        viewer.role == "admin"
+        or viewer.id == t.organizer_id
+        or staff_role == "co_organizer"
+    )
+    t_data = TournamentOut.model_validate(t).model_dump()
+    if not can_see_join_code:
+        t_data["join_code"] = None
     return TournamentDetailOut(
-        **TournamentOut.model_validate(t).model_dump(),
+        **t_data,
         game=GameOut.model_validate(t.game),
         participants=svc.count_participants(t.id),
+        my_staff_role=staff_role,
     )
 
 
@@ -127,6 +226,7 @@ def update_tournament(tournament_id: int, body: TournamentUpdate, request: Reque
                       svc: TournamentService = Depends(get_tournament_service)):
     t = svc.update_tournament(tournament_id, user.id, body.model_dump(exclude_unset=True))
     _label(request, f"UPDATE_TOURNAMENT tournament={t.id}")
+    _audit_details(request, _with_admin_override({}, user, t.organizer_id))
     return t
 
 
@@ -134,8 +234,10 @@ def update_tournament(tournament_id: int, body: TournamentUpdate, request: Reque
 def delete_tournament(tournament_id: int, request: Request,
                       user: User = Depends(get_current_user),
                       svc: TournamentService = Depends(get_tournament_service)):
+    existing = svc.get_tournament(tournament_id)
     svc.delete_tournament(tournament_id, user.id)
     _label(request, f"DELETE_TOURNAMENT tournament={tournament_id}")
+    _audit_details(request, _with_admin_override({}, user, existing.organizer_id))
     return Response(status_code=204)
 
 
@@ -145,12 +247,12 @@ def change_status(tournament_id: int, body: StatusChange, request: Request,
                   svc: TournamentService = Depends(get_tournament_service),
                   publisher: IEventPublisher = Depends(get_publisher)):
     old_status = svc.get_tournament(tournament_id).status
-    t = svc.change_status(tournament_id, user.id, body.status)
+    t = svc.change_status(tournament_id, user.id, body.status, reason=body.reason)
     _label(request, f"CHANGE_STATUS tournament={t.id} status={t.status}")
     details = {"old_value": {"status": old_status}, "new_value": {"status": t.status}}
-    if user.role == "admin" and t.organizer_id != user.id:
-        details["admin_override"] = True
-    _audit_details(request, details)
+    if body.reason:
+        details["reason"] = body.reason.strip()
+    _audit_details(request, _with_admin_override(details, user, t.organizer_id))
     _emit(publisher, t.id, "status_changed")
     return t
 
@@ -166,6 +268,8 @@ def register_to_tournament(tournament_id: int, request: Request,
         user.id,
         body.in_game_id if body else None,
         team_id=body.team_id if body else None,
+        join_code=body.join_code if body else None,
+        custom_answers=body.custom_answers if body else None,
     )
     _label(request, f"REGISTER_TOURNAMENT tournament={tournament_id}")
     return reg
@@ -175,9 +279,101 @@ def register_to_tournament(tournament_id: int, request: Request,
 def cancel_registration(tournament_id: int, request: Request,
                         team_id: int | None = Query(default=None, gt=0),
                         user: User = Depends(get_current_user),
-                        svc: TournamentService = Depends(get_tournament_service)):
+                        svc: TournamentService = Depends(get_tournament_service),
+                        publisher: IEventPublisher = Depends(get_publisher)):
     svc.cancel_registration(tournament_id, user.id, team_id=team_id)
     _label(request, f"CANCEL_REGISTRATION tournament={tournament_id}")
+    _emit(publisher, tournament_id, "registration_cancelled")
+    return Response(status_code=204)
+
+
+@router.post("/registrations/{registration_id}/approve", response_model=RegistrationOut,
+             tags=["Tournaments"])
+def approve_registration(registration_id: int, request: Request,
+                         user: User = Depends(get_current_user),
+                         svc: TournamentService = Depends(get_tournament_service),
+                         publisher: IEventPublisher = Depends(get_publisher)):
+    reg, details = svc.approve_registration(registration_id, user.id)
+    t = svc.get_tournament(reg.tournament_id)
+    _label(request, f"APPROVE_REGISTRATION registration={registration_id}")
+    _audit_details(request, _with_admin_override(details, user, t.organizer_id))
+    _emit(publisher, t.id, "registration_approved")
+    return reg
+
+
+@router.post("/registrations/{registration_id}/reject", response_model=RegistrationOut,
+             tags=["Tournaments"])
+def reject_registration(registration_id: int, body: RegistrationRejectRequest, request: Request,
+                        user: User = Depends(get_current_user),
+                        svc: TournamentService = Depends(get_tournament_service),
+                        publisher: IEventPublisher = Depends(get_publisher)):
+    reg, details = svc.reject_registration(registration_id, user.id, body.reason)
+    t = svc.get_tournament(reg.tournament_id)
+    _label(request, f"REJECT_REGISTRATION registration={registration_id}")
+    _audit_details(request, _with_admin_override(details, user, t.organizer_id))
+    _emit(publisher, t.id, "registration_rejected")
+    return reg
+
+
+# ================= STAFF & ANNOUNCEMENTS (E2, E3) =================
+@router.get("/tournaments/{tournament_id}/staff", response_model=list[TournamentStaffOut],
+            tags=["Tournaments"])
+def list_tournament_staff(tournament_id: int,
+                          svc: TournamentService = Depends(get_tournament_service)):
+    return svc.list_staff(tournament_id)
+
+
+@router.post("/tournaments/{tournament_id}/staff", response_model=TournamentStaffOut,
+             status_code=201, tags=["Tournaments"])
+def add_tournament_staff(tournament_id: int, body: TournamentStaffAdd, request: Request,
+                         user: User = Depends(get_current_user),
+                         svc: TournamentService = Depends(get_tournament_service)):
+    staff = svc.add_staff(tournament_id, user.id, body.username, body.staff_role)
+    _label(request, f"ADD_STAFF tournament={tournament_id} user={staff['user_id']} role={staff['staff_role']}")
+    return staff
+
+
+@router.delete("/tournaments/{tournament_id}/staff/{target_user_id}", status_code=204,
+               tags=["Tournaments"])
+def remove_tournament_staff(tournament_id: int, target_user_id: int, request: Request,
+                            user: User = Depends(get_current_user),
+                            svc: TournamentService = Depends(get_tournament_service)):
+    svc.remove_staff(tournament_id, user.id, target_user_id)
+    _label(request, f"REMOVE_STAFF tournament={tournament_id} user={target_user_id}")
+    return Response(status_code=204)
+
+
+@router.get("/tournaments/{tournament_id}/announcements",
+            response_model=list[TournamentAnnouncementOut], tags=["Tournaments"])
+def list_tournament_announcements(tournament_id: int,
+                                  svc: TournamentService = Depends(get_tournament_service)):
+    return svc.list_announcements(tournament_id)
+
+
+@router.post("/tournaments/{tournament_id}/announcements",
+             response_model=TournamentAnnouncementOut, status_code=201, tags=["Tournaments"])
+def create_tournament_announcement(tournament_id: int, body: TournamentAnnouncementCreate,
+                                   request: Request,
+                                   user: User = Depends(get_current_user),
+                                   svc: TournamentService = Depends(get_tournament_service),
+                                   publisher: IEventPublisher = Depends(get_publisher)):
+    ann = svc.create_announcement(
+        tournament_id, user.id, body.title, body.content, is_pinned=body.is_pinned
+    )
+    _label(request, f"CREATE_ANNOUNCEMENT tournament={tournament_id} ann={ann['id']}")
+    _emit(publisher, tournament_id, "announcement_created")
+    return ann
+
+
+@router.delete("/tournaments/{tournament_id}/announcements/{announcement_id}", status_code=204,
+               tags=["Tournaments"])
+def delete_tournament_announcement(tournament_id: int, announcement_id: int, request: Request,
+                                   user: User = Depends(get_current_user),
+                                   svc: TournamentService = Depends(get_tournament_service),
+                                   publisher: IEventPublisher = Depends(get_publisher)):
+    svc.delete_announcement(tournament_id, announcement_id, user.id)
+    _label(request, f"DELETE_ANNOUNCEMENT tournament={tournament_id} ann={announcement_id}")
+    _emit(publisher, tournament_id, "announcement_deleted")
     return Response(status_code=204)
 
 
@@ -193,8 +389,10 @@ def check_in_tournament(tournament_id: int, request: Request,
 
 @router.get("/tournaments/{tournament_id}/registrations", response_model=list[RegistrationOut],
             tags=["Tournaments"])
-def list_registrations(tournament_id: int, svc: TournamentService = Depends(get_tournament_service)):
-    return svc.list_registrations(tournament_id)
+def list_registrations(tournament_id: int,
+                       viewer: User | None = Depends(get_optional_current_user),
+                       svc: TournamentService = Depends(get_tournament_service)):
+    return svc.list_registrations_for_viewer(tournament_id, viewer)
 
 
 @router.post("/tournaments/{tournament_id}/start", response_model=TournamentOut, tags=["Tournaments"])
@@ -204,12 +402,13 @@ def start_tournament(tournament_id: int, request: Request,
                      publisher: IEventPublisher = Depends(get_publisher)):
     t = svc.start_tournament(tournament_id, user.id)
     _label(request, f"START_TOURNAMENT tournament={t.id}")
+    _audit_details(request, _with_admin_override({"new_value": {"status": t.status}}, user, t.organizer_id))
     _emit(publisher, t.id, "started")
     return t
 
 @router.get("/tournaments/{tournament_id}/matches", response_model=list[MatchOut], tags=["Tournaments"])
 def list_matches(tournament_id: int, svc: TournamentService = Depends(get_tournament_service)):
-    return svc.list_matches(tournament_id)
+    return svc.list_matches_enriched(tournament_id)
 
 
 @router.get("/tournaments/{tournament_id}/leaderboard", response_model=list[LeaderboardRow],
@@ -253,26 +452,64 @@ def report_result(match_id: int, body: ResultCreate, request: Request,
     return result
 
 
+@router.post("/matches/{match_id}/confirm", response_model=ResultOut, tags=["Matches"])
+def confirm_result(match_id: int, request: Request,
+                   user: User = Depends(get_current_user),
+                   svc: TournamentService = Depends(get_tournament_service),
+                   publisher: IEventPublisher = Depends(get_publisher)):
+    result = svc.confirm_result(match_id, user.id)
+    _label(request, f"CONFIRM_RESULT match={match_id}")
+    _emit(publisher, result.match.tournament_id, "result_confirmed", match_id)
+    return result
+
+
 @router.post("/matches/{match_id}/verify", response_model=MatchOut, tags=["Matches"])
 def verify_result(match_id: int, request: Request,
                   user: User = Depends(get_current_user),
                   svc: TournamentService = Depends(get_tournament_service),
                   publisher: IEventPublisher = Depends(get_publisher)):
     match = svc.verify_result(match_id, user.id)
+    t = svc.get_tournament(match.tournament_id)
     _label(request, f"VERIFY_RESULT match={match_id}")
-    _audit_details(
-        request,
-        {
-            "old_value": {"status": "reported"},
-            "new_value": {
-                "status": match.status,
-                "winner_id": match.winner_id,
-                "winner_team_id": match.winner_team_id,
-            },
+    details = {
+        "old_value": {"status": "reported"},
+        "new_value": {
+            "status": match.status,
+            "winner_id": match.winner_id,
+            "winner_team_id": match.winner_team_id,
         },
-    )
+    }
+    _audit_details(request, _with_admin_override(details, user, t.organizer_id))
     _emit(publisher, match.tournament_id, "result_verified", match_id)
-    return match
+    return svc.enrich_matches([match], t)[0]
+
+
+@router.post("/matches/{match_id}/reject", response_model=MatchOut, tags=["Matches"])
+def reject_result(match_id: int, body: MatchRejectRequest, request: Request,
+                  user: User = Depends(get_current_user),
+                  svc: TournamentService = Depends(get_tournament_service),
+                  publisher: IEventPublisher = Depends(get_publisher)):
+    match, details = svc.reject_result(match_id, user.id, body.reason)
+    t = svc.get_tournament(match.tournament_id)
+    _label(request, f"REJECT_RESULT match={match_id}")
+    _audit_details(request, _with_admin_override(details, user, t.organizer_id))
+    _emit(publisher, match.tournament_id, "result_rejected", match_id)
+    return svc.enrich_matches([match], t)[0]
+
+
+@router.post("/matches/{match_id}/walkover", response_model=MatchOut, tags=["Matches"])
+def walkover_match(match_id: int, body: MatchWalkoverRequest, request: Request,
+                   user: User = Depends(get_current_user),
+                   svc: TournamentService = Depends(get_tournament_service),
+                   publisher: IEventPublisher = Depends(get_publisher)):
+    match, details = svc.walkover_match(
+        match_id, user.id, body.winner_id, body.winner_team_id, body.reason
+    )
+    t = svc.get_tournament(match.tournament_id)
+    _label(request, f"WALKOVER_MATCH match={match_id}")
+    _audit_details(request, _with_admin_override(details, user, t.organizer_id))
+    _emit(publisher, match.tournament_id, "match_walkover", match_id)
+    return svc.enrich_matches([match], t)[0]
 
 
 @router.patch("/matches/{match_id}/score", response_model=MatchOut, tags=["Matches"])
@@ -283,10 +520,18 @@ def correct_match_score(match_id: int, body: ScoreCorrectionRequest, request: Re
     match, details = svc.correct_match_score(
         match_id, user.id, body.score_p1, body.score_p2, body.reason, body.evidence_url
     )
+    t = svc.get_tournament(match.tournament_id)
     _label(request, f"CORRECT_SCORE match={match_id}")
-    _audit_details(request, details)
-    _emit(publisher, match.tournament_id, "score_corrected", match_id)
-    return match
+    _audit_details(request, _with_admin_override(details, user, t.organizer_id))
+    extra = None
+    if details.get("winner_changed"):
+        extra = {
+            "winner_changed": True,
+            "next_match_id": details.get("next_match_id"),
+            "evicted_participant_id": details.get("evicted_participant_id"),
+        }
+    _emit(publisher, match.tournament_id, "score_corrected", match_id, extra=extra)
+    return svc.enrich_matches([match], t)[0]
 
 
 @router.post("/matches/{match_id}/placements", response_model=BattleRoyaleRoundOut, tags=["Matches"])
@@ -296,8 +541,10 @@ def record_battle_royale_round(match_id: int, body: BattleRoyaleRoundRequest, re
                                publisher: IEventPublisher = Depends(get_publisher)):
     standings = svc.record_battle_royale_round(
         match_id, user.id, [e.model_dump() for e in body.entries])
+    t = svc.get_tournament(svc.get_match(match_id).tournament_id)
     _label(request, f"RECORD_BR_ROUND match={match_id}")
-    _emit(publisher, svc.get_match(match_id).tournament_id, "round_recorded", match_id)
+    _audit_details(request, _with_admin_override({"new_value": {"entries": standings}}, user, t.organizer_id))
+    _emit(publisher, t.id, "round_recorded", match_id)
     return BattleRoyaleRoundOut(match_id=match_id, standings=standings)
 
 
@@ -310,14 +557,39 @@ def correct_battle_royale_placements(match_id: int, body: BattleRoyaleCorrection
     standings, details = svc.correct_battle_royale_round(
         match_id, user.id, [e.model_dump() for e in body.entries], body.reason
     )
+    t = svc.get_tournament(svc.get_match(match_id).tournament_id)
     _label(request, f"CORRECT_BR_ROUND match={match_id}")
-    _audit_details(request, details)
-    _emit(publisher, svc.get_match(match_id).tournament_id, "round_corrected", match_id)
+    _audit_details(request, _with_admin_override(details, user, t.organizer_id))
+    _emit(publisher, t.id, "round_corrected", match_id)
     return BattleRoyaleRoundOut(match_id=match_id, standings=standings)
+
+
+@router.patch("/matches/{match_id}/meta", response_model=MatchOut, tags=["Matches"])
+def update_match_meta(match_id: int, body: MatchMetaUpdate, request: Request,
+                      user: User = Depends(get_current_user),
+                      svc: TournamentService = Depends(get_tournament_service),
+                      publisher: IEventPublisher = Depends(get_publisher)):
+    match = svc.update_match_meta(match_id, user.id, body.model_dump(exclude_unset=True))
+    t = svc.get_tournament(match.tournament_id)
+    _label(request, f"UPDATE_MATCH_META match={match_id}")
+    _emit(publisher, match.tournament_id, "match_meta_updated", match_id)
+    return svc.enrich_matches([match], t)[0]
+
+
+@router.post("/matches/{match_id}/ready", response_model=MatchOut, tags=["Matches"])
+def ready_up_match(match_id: int, request: Request,
+                   user: User = Depends(get_current_user),
+                   svc: TournamentService = Depends(get_tournament_service),
+                   publisher: IEventPublisher = Depends(get_publisher)):
+    match = svc.ready_up_match(match_id, user.id)
+    t = svc.get_tournament(match.tournament_id)
+    _label(request, f"MATCH_READY match={match_id}")
+    _emit(publisher, match.tournament_id, "match_ready", match_id)
+    return svc.enrich_matches([match], t)[0]
 
 # ================= DASHBOARD & AUDIT =================
 @router.get("/dashboard", response_model=DashboardOut, tags=["Dashboard"])
-def dashboard(user: User = Depends(get_current_user),
+def dashboard(user: User = Depends(require_roles("organizer", "admin")),
               svc: DashboardService = Depends(get_dashboard_service)):
     return svc.summary()
 
@@ -448,14 +720,48 @@ def create_team(body: TeamCreate, request: Request,
 
 
 @router.get("/teams", response_model=list[TeamOut], tags=["Teams"])
-def list_teams(game_id: int | None = Query(default=None, gt=0),
-               svc: TeamService = Depends(get_team_service)):
-    return svc.list_teams(game_id=game_id)
+def list_teams(
+    game_id: int | None = Query(default=None, gt=0),
+    q: str | None = Query(default=None, max_length=100),
+    limit: int = Query(default=100, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    svc: TeamService = Depends(get_team_service),
+):
+    return svc.list_teams(game_id=game_id, q=q, limit=limit, offset=offset)
+
+
+@router.post("/teams/join", response_model=TeamDetailOut, status_code=201, tags=["Teams"])
+def join_team_by_code(body: TeamJoinByCodeRequest, request: Request,
+                      user: User = Depends(get_current_user),
+                      svc: TeamService = Depends(get_team_service)):
+    team = svc.join_by_invite_code(user.id, body.invite_code)
+    _label(request, f"JOIN_TEAM_INVITE team={team['id']}")
+    return team
 
 
 @router.get("/teams/{team_id}", response_model=TeamDetailOut, tags=["Teams"])
 def get_team(team_id: int, svc: TeamService = Depends(get_team_service)):
     return svc.get_team_detail(team_id)
+
+
+@router.delete("/teams/{team_id}", status_code=204, tags=["Teams"])
+def delete_team(team_id: int, request: Request,
+                user: User = Depends(get_current_user),
+                svc: TeamService = Depends(get_team_service)):
+    is_override = svc.delete_team(team_id, user.id)
+    _label(request, f"DELETE_TEAM team={team_id}")
+    if is_override:
+        _audit_details(request, {"admin_override": True})
+    return Response(status_code=204)
+
+
+@router.post("/teams/{team_id}/transfer-leader", response_model=TeamDetailOut, tags=["Teams"])
+def transfer_team_leader(team_id: int, body: TeamTransferLeaderRequest, request: Request,
+                         user: User = Depends(get_current_user),
+                         svc: TeamService = Depends(get_team_service)):
+    team = svc.transfer_leader(team_id, user.id, body.new_leader_id)
+    _label(request, f"TRANSFER_TEAM_LEADER team={team_id} new_leader={body.new_leader_id}")
+    return team
 
 
 @router.post("/teams/{team_id}/members", response_model=TeamMemberOut, status_code=201, tags=["Teams"])
@@ -498,9 +804,31 @@ def update_my_profile(body: ProfileUpdate,
     return svc.update_my_profile(user.id, body.model_dump(exclude_unset=True))
 
 
+@router.put("/users/me/game-accounts/{game_id}", response_model=UserGameAccountOut, tags=["Social"])
+def upsert_my_game_account(game_id: int, body: UserGameAccountUpsert,
+                           user: User = Depends(get_current_user),
+                           svc: SocialService = Depends(get_social_service)):
+    return svc.upsert_game_account(user.id, game_id, body.in_game_id, server_id=body.server_id)
+
+
+@router.get("/users/{user_id}/game-accounts", response_model=list[UserGameAccountOut],
+            tags=["Social"])
+def list_user_game_accounts(user_id: int, svc: SocialService = Depends(get_social_service)):
+    return svc.list_game_accounts(user_id)
+
+
+@router.get("/users/{user_id}/trophies", response_model=list[TrophyOut], tags=["Social"])
+def list_user_trophies(user_id: int, svc: TournamentService = Depends(get_tournament_service)):
+    return svc.get_user_trophies(user_id)
+
+
 @router.get("/users/{user_id}", response_model=UserProfileOut, tags=["Social"])
-def get_user_profile(user_id: int, svc: SocialService = Depends(get_social_service)):
-    return svc.get_profile(user_id)
+def get_user_profile(
+    user_id: int,
+    viewer: User | None = Depends(get_optional_current_user),
+    svc: SocialService = Depends(get_social_service),
+):
+    return svc.get_profile(user_id, viewer_id=viewer.id if viewer else None)
 
 
 @router.post("/users/{user_id}/follow", response_model=FollowOut, status_code=201, tags=["Social"])
@@ -573,10 +901,15 @@ def get_post_detail(post_id: int,
 
 
 @router.delete("/posts/{post_id}", status_code=204, tags=["Social"])
-def delete_post(post_id: int,
+def delete_post(post_id: int, request: Request,
                 user: User = Depends(get_current_user),
                 svc: SocialService = Depends(get_social_service)):
-    svc.delete_post(post_id, user.id)
+    is_admin_override = svc.delete_post(post_id, user.id)
+    if is_admin_override:
+        _label(request, f"DELETE_POST_ADMIN post={post_id}")
+        _audit_details(request, {"admin_override": True, "post_id": post_id})
+    else:
+        _label(request, f"DELETE_POST post={post_id}")
     return Response(status_code=204)
 
 
@@ -588,10 +921,15 @@ def add_comment(post_id: int, body: CommentCreate,
 
 
 @router.delete("/posts/{post_id}/comments/{comment_id}", status_code=204, tags=["Social"])
-def delete_comment(post_id: int, comment_id: int,
+def delete_comment(post_id: int, comment_id: int, request: Request,
                    user: User = Depends(get_current_user),
                    svc: SocialService = Depends(get_social_service)):
-    svc.delete_comment(post_id, comment_id, user.id)
+    is_admin_override = svc.delete_comment(post_id, comment_id, user.id)
+    if is_admin_override:
+        _label(request, f"DELETE_COMMENT_ADMIN post={post_id} comment={comment_id}")
+        _audit_details(request, {"admin_override": True, "post_id": post_id, "comment_id": comment_id})
+    else:
+        _label(request, f"DELETE_COMMENT post={post_id} comment={comment_id}")
     return Response(status_code=204)
 
 
@@ -608,3 +946,64 @@ def unlike_post(post_id: int,
                 svc: SocialService = Depends(get_social_service)):
     svc.unlike_post(post_id, user.id)
     return Response(status_code=204)
+
+
+# ================= SEARCH & REPORTS (E5) =================
+@router.get("/search", response_model=GlobalSearchOut, tags=["Search"])
+def global_search(
+    q: str = Query(min_length=1, max_length=100),
+    t_svc: TournamentService = Depends(get_tournament_service),
+    team_svc: TeamService = Depends(get_team_service),
+    db=Depends(get_db),
+):
+    term = q.strip()
+    tournaments = [_serialize_tournament_public(t) for t in t_svc.list_tournaments(q=term, limit=10)]
+    teams = team_svc.list_teams(q=term, limit=10)
+    user_rows = UserRepository(db).search_users(term, limit=10)
+    users = [
+        SearchUserOut(
+            user_id=u.id,
+            username=u.username,
+            display_name=prof.display_name if prof else None,
+            avatar_url=prof.avatar_url if prof else None,
+            role=u.role,
+        )
+        for u, prof in user_rows
+    ]
+    return GlobalSearchOut(query=term, tournaments=tournaments, teams=teams, users=users)
+
+
+@router.post("/reports", response_model=ContentReportOut, status_code=201, tags=["Reports"])
+def create_content_report(body: ContentReportCreate, request: Request,
+                          user: User = Depends(get_current_user),
+                          svc: SocialService = Depends(get_social_service)):
+    report = svc.create_report(user.id, body.target_type, body.target_id, body.reason)
+    _label(request, f"CREATE_REPORT report={report['id']} target={body.target_type}:{body.target_id}")
+    return report
+
+
+@router.get("/admin/reports", response_model=list[ContentReportOut], tags=["Admin"])
+def list_content_reports(
+    status: Literal["open", "resolved", "dismissed"] | None = Query(default=None),
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    _admin: User = Depends(require_roles("admin")),
+    svc: SocialService = Depends(get_social_service),
+):
+    return svc.list_reports(status=status, limit=limit, offset=offset)
+
+
+@router.patch("/admin/reports/{report_id}", response_model=ContentReportOut, tags=["Admin"])
+def resolve_content_report(
+    report_id: int,
+    body: ContentReportUpdate,
+    request: Request,
+    admin: User = Depends(require_roles("admin")),
+    svc: SocialService = Depends(get_social_service),
+):
+    report, details = svc.resolve_report(
+        report_id, admin.id, body.status, resolution_note=body.resolution_note
+    )
+    _label(request, f"RESOLVE_REPORT report={report_id} status={body.status}")
+    _audit_details(request, details)
+    return report

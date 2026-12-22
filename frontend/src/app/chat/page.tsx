@@ -9,11 +9,10 @@ import { useAuth } from "@/lib/auth";
 import { createBattleHubSocket } from "@/lib/ws";
 import type { ChatMessageOut, ChatRoomOut } from "@/lib/types";
 
-function roomKey(room: ChatRoomOut): string | null {
-  if (room.room_type === "match" && room.match_id) return `match:${room.match_id}`;
-  if (room.room_type === "tournament" && room.tournament_id)
-    return `tournament:${room.tournament_id}`;
-  if (room.room_type === "team" && room.team_id) return `team:${room.team_id}`;
+function roomTargetId(room: ChatRoomOut): number | null {
+  if (room.room_type === "match") return room.match_id ?? null;
+  if (room.room_type === "tournament") return room.tournament_id ?? null;
+  if (room.room_type === "team") return room.team_id ?? null;
   return null;
 }
 
@@ -54,9 +53,28 @@ export default function ChatPage() {
 
     const socket = createBattleHubSocket(token);
     socketRef.current = socket;
-    const key = roomKey(activeRoom);
-    if (key) {
-      socket.on("connect", () => socket.emit("join_room", { room: key }));
+    const targetId = roomTargetId(activeRoom);
+    let joinedWsRoom: string | null = null;
+
+    const joinActive = () => {
+      if (!targetId) return;
+      socket.emit(
+        "join_chat_room",
+        { roomType: activeRoom.room_type, targetId },
+        (ack?: { ok?: boolean; wsRoom?: string; error?: string }) => {
+          if (!mounted) return;
+          if (!ack?.ok) {
+            setError(ack?.error || "Gagal bergabung ke chat room.");
+            return;
+          }
+          joinedWsRoom = ack.wsRoom ?? null;
+        }
+      );
+    };
+
+    if (targetId) {
+      socket.on("connect", joinActive);
+      if (socket.connected) joinActive();
     }
     socket.on("chat_message", (msg: ChatMessageOut) => {
       if (msg.room_id === activeRoom.id) {
@@ -68,6 +86,9 @@ export default function ChatPage() {
 
     return () => {
       mounted = false;
+      if (joinedWsRoom) {
+        socket.emit("leave_chat_room", joinedWsRoom);
+      }
       socket.disconnect();
       socketRef.current = null;
     };

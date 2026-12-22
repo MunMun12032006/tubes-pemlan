@@ -41,6 +41,33 @@ class UserOut(ORMModel):
     username: str
     email: str
     role: str
+    is_active: bool = True
+
+
+class ChangePasswordRequest(BaseModel):
+    current_password: str = Field(min_length=1, max_length=72)
+    new_password: str = Field(min_length=8, max_length=72)
+
+    @field_validator("new_password")
+    @classmethod
+    def new_password_strength(cls, v: str) -> str:
+        if (
+            not re.search(r"[A-Z]", v)
+            or not re.search(r"[a-z]", v)
+            or not re.search(r"\d", v)
+        ):
+            raise ValueError(
+                "Password baru harus mengandung huruf besar, huruf kecil, dan angka"
+            )
+        return v
+
+
+class UserStatusUpdate(BaseModel):
+    is_active: bool
+
+
+class MessageOut(BaseModel):
+    message: str
 
 
 # ---------- games ----------
@@ -93,25 +120,74 @@ class GameOut(ORMModel):
 
 
 # ---------- tournaments ----------
+class RegistrationFieldDef(BaseModel):
+    key: str = Field(min_length=1, max_length=40, pattern=r"^[A-Za-z0-9_-]+$")
+    label: str = Field(min_length=1, max_length=80)
+    required: bool = False
+
+
 class TournamentCreate(BaseModel):
     name: str = Field(min_length=3, max_length=120)
     game_id: int = Field(gt=0)
     # sengaja str, bukan Literal: format baru cukup didaftarkan di FORMAT_REGISTRY (OCP)
     format: str = Field(min_length=1, max_length=40)
     max_participants: int = Field(ge=2, le=128)
+    total_rounds: int = Field(default=3, ge=1, le=12)
     description: str | None = Field(default=None, max_length=2000)
     rules: str | None = Field(default=None, max_length=5000)
+    start_at: datetime | None = None
+    registration_close_at: datetime | None = None
+    has_third_place_match: bool = False
+    is_private: bool = False
+    join_code: str | None = Field(default=None, min_length=4, max_length=32)
+    require_approval: bool = False
+    allow_waitlist: bool = False
+    registration_fields: list[RegistrationFieldDef] | None = None
+
+    @field_validator("registration_fields")
+    @classmethod
+    def check_registration_fields(cls, v):
+        if v is None:
+            return None
+        if len(v) > 10:
+            raise ValueError("Maksimal 10 field registrasi tambahan")
+        keys = [f.key for f in v]
+        if len(keys) != len(set(keys)):
+            raise ValueError("Setiap key registration_fields harus unik")
+        return v
 
 
 class TournamentUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=3, max_length=120)
     max_participants: int | None = Field(default=None, ge=2, le=128)
+    total_rounds: int | None = Field(default=None, ge=1, le=12)
     description: str | None = Field(default=None, max_length=2000)
     rules: str | None = Field(default=None, max_length=5000)
+    start_at: datetime | None = None
+    registration_close_at: datetime | None = None
+    has_third_place_match: bool | None = None
+    is_private: bool | None = None
+    join_code: str | None = Field(default=None, min_length=4, max_length=32)
+    require_approval: bool | None = None
+    allow_waitlist: bool | None = None
+    registration_fields: list[RegistrationFieldDef] | None = None
+
+    @field_validator("registration_fields")
+    @classmethod
+    def check_registration_fields(cls, v):
+        if v is None:
+            return None
+        if len(v) > 10:
+            raise ValueError("Maksimal 10 field registrasi tambahan")
+        keys = [f.key for f in v]
+        if len(keys) != len(set(keys)):
+            raise ValueError("Setiap key registration_fields harus unik")
+        return v
 
 
 class StatusChange(BaseModel):
-    status: Literal["draft", "open", "check_in", "ongoing", "finished"]
+    status: Literal["draft", "open", "check_in", "ongoing", "finished", "cancelled"]
+    reason: str | None = Field(default=None, max_length=300)
 
 
 class TournamentOut(ORMModel):
@@ -124,16 +200,41 @@ class TournamentOut(ORMModel):
     format: str
     status: str
     max_participants: int
+    total_rounds: int = 3
+    start_at: datetime | None = None
+    registration_close_at: datetime | None = None
+    has_third_place_match: bool = False
+    is_private: bool = False
+    join_code: str | None = None
+    require_approval: bool = False
+    allow_waitlist: bool = False
+    registration_fields: list[dict] | None = None
     created_at: datetime | None = None
 
 
 class TournamentDetailOut(TournamentOut):
     game: GameOut
     participants: int
+    my_staff_role: str | None = None
+
+
+class RosterSnapshotItem(BaseModel):
+    user_id: int
+    username: str
+    role: str
+    in_game_id: str | None = None
+    server_id: str | None = None
+
 
 class RegistrationCreate(BaseModel):
     in_game_id: str | None = Field(default=None, max_length=50)
     team_id: int | None = Field(default=None, gt=0)
+    join_code: str | None = Field(default=None, max_length=32)
+    custom_answers: dict[str, str] | None = None
+
+
+class RegistrationRejectRequest(BaseModel):
+    reason: str = Field(min_length=5, max_length=300)
 
 
 class RegistrationOut(ORMModel):
@@ -141,9 +242,44 @@ class RegistrationOut(ORMModel):
     tournament_id: int
     user_id: int | None = None
     team_id: int | None = None
-    token: str
+    token: str | None = None
     checked_in: bool
+    is_active: bool = True
     in_game_id: str | None = None
+    participant_name: str | None = None
+    approval_status: str = "approved"
+    custom_answers: dict | None = None
+    roster_snapshot: list[RosterSnapshotItem] | None = None
+
+
+class TournamentStaffAdd(BaseModel):
+    username: str = Field(min_length=1, max_length=50)
+    staff_role: Literal["co_organizer", "referee"]
+
+
+class TournamentStaffOut(BaseModel):
+    tournament_id: int
+    user_id: int
+    username: str
+    staff_role: str
+    created_at: datetime | None = None
+
+
+class TournamentAnnouncementCreate(BaseModel):
+    title: str = Field(min_length=3, max_length=120)
+    content: str = Field(min_length=1, max_length=2000)
+    is_pinned: bool = True
+
+
+class TournamentAnnouncementOut(BaseModel):
+    id: int
+    tournament_id: int
+    author_id: int
+    author_username: str
+    title: str
+    content: str
+    is_pinned: bool = True
+    created_at: datetime | None = None
 
 
 # ---------- teams ----------
@@ -172,8 +308,17 @@ class TeamOut(BaseModel):
     game_id: int
     leader_id: int
     description: str | None = None
+    invite_code: str | None = None
     member_count: int = 0
     created_at: datetime | None = None
+
+
+class TeamTransferLeaderRequest(BaseModel):
+    new_leader_id: int = Field(gt=0)
+
+
+class TeamJoinByCodeRequest(BaseModel):
+    invite_code: str = Field(min_length=4, max_length=16)
 
 
 class TeamDetailOut(TeamOut):
@@ -218,6 +363,14 @@ class TeamHistoryOut(BaseModel):
 
 
 # ---------- matches ----------
+class BattleRoyaleStanding(BaseModel):
+    participant_id: int
+    participant_name: str | None = None
+    placement: int
+    kills: int
+    points: int
+
+
 class MatchOut(ORMModel):
     id: int
     tournament_id: int
@@ -231,6 +384,43 @@ class MatchOut(ORMModel):
     winner_team_id: int | None = None
     next_match_id: int | None = None
     status: str
+    player1_name: str | None = None
+    player2_name: str | None = None
+    team1_name: str | None = None
+    team2_name: str | None = None
+    score_p1: int | None = None
+    score_p2: int | None = None
+    is_walkover: bool = False
+    scheduled_at: datetime | None = None
+    lobby_info: dict | None = None
+    p1_ready: bool = False
+    p2_ready: bool = False
+    is_third_place: bool = False
+    br_standings: list[BattleRoyaleStanding] | None = None
+
+
+class MatchMetaUpdate(BaseModel):
+    scheduled_at: datetime | None = None
+    lobby_info: dict[str, str] | None = None
+
+    @field_validator("lobby_info")
+    @classmethod
+    def check_lobby_info(cls, v: dict[str, str] | None):
+        if v is None:
+            return None
+        if len(v) > 10:
+            raise ValueError("lobby_info maksimal 10 entri")
+        cleaned: dict[str, str] = {}
+        for k, val in v.items():
+            ck = str(k).strip()
+            cv = str(val).strip()
+            if not ck or len(ck) > 40:
+                raise ValueError("Key lobby_info wajib 1-40 karakter")
+            if len(cv) > 120:
+                raise ValueError("Nilai lobby_info maksimal 120 karakter")
+            if cv:
+                cleaned[ck] = cv
+        return cleaned or None
 
 
 class ResultCreate(BaseModel):
@@ -266,8 +456,19 @@ class ResultOut(ORMModel):
     reported_by: int
     score_p1: int
     score_p2: int
+    details: dict | None = None
     evidence_url: str | None = None
     verified: bool
+
+
+class MatchRejectRequest(BaseModel):
+    reason: str = Field(min_length=5, max_length=300)
+
+
+class MatchWalkoverRequest(BaseModel):
+    winner_id: int | None = Field(default=None, gt=0)
+    winner_team_id: int | None = Field(default=None, gt=0)
+    reason: str = Field(min_length=5, max_length=300)
 
 
 class BattleRoyaleEntry(BaseModel):
@@ -283,13 +484,6 @@ class BattleRoyaleRoundRequest(BaseModel):
 class BattleRoyaleCorrectionRequest(BaseModel):
     entries: list[BattleRoyaleEntry] = Field(min_length=2)
     reason: str = Field(min_length=5, max_length=300)
-
-
-class BattleRoyaleStanding(BaseModel):
-    participant_id: int
-    placement: int
-    kills: int
-    points: int
 
 
 class BattleRoyaleRoundOut(BaseModel):
@@ -457,6 +651,33 @@ class ProfileUpdate(BaseModel):
         return validate_safe_url(v)
 
 
+class UserGameAccountUpsert(BaseModel):
+    in_game_id: str = Field(min_length=2, max_length=60)
+    server_id: str | None = Field(default=None, max_length=30)
+
+
+class UserGameAccountOut(BaseModel):
+    id: int
+    user_id: int
+    game_id: int
+    game_name: str | None = None
+    in_game_id: str
+    server_id: str | None = None
+    updated_at: datetime | None = None
+
+
+class TrophyOut(BaseModel):
+    tournament_id: int
+    tournament_name: str
+    game_id: int
+    game_name: str | None = None
+    format: str
+    rank: int
+    participation_type: str
+    team_id: int | None = None
+    team_name: str | None = None
+
+
 class UserProfileOut(BaseModel):
     user_id: int
     username: str
@@ -471,6 +692,48 @@ class UserProfileOut(BaseModel):
     posts_count: int = 0
     tournaments_played: int = 0
     wins: int = 0
+    is_following: bool = False
+    trophies: list[TrophyOut] = Field(default_factory=list)
+    created_at: datetime | None = None
+
+
+class SearchUserOut(BaseModel):
+    user_id: int
+    username: str
+    display_name: str | None = None
+    avatar_url: str | None = None
+    role: str
+
+
+class GlobalSearchOut(BaseModel):
+    query: str
+    tournaments: list[TournamentOut]
+    teams: list[TeamOut]
+    users: list[SearchUserOut]
+
+
+class ContentReportCreate(BaseModel):
+    target_type: Literal["post", "comment", "user", "match"]
+    target_id: int = Field(gt=0)
+    reason: str = Field(min_length=5, max_length=300)
+
+
+class ContentReportUpdate(BaseModel):
+    status: Literal["resolved", "dismissed"]
+    resolution_note: str | None = Field(default=None, max_length=300)
+
+
+class ContentReportOut(BaseModel):
+    id: int
+    reporter_id: int
+    reporter_username: str
+    target_type: str
+    target_id: int
+    reason: str
+    status: str
+    resolved_by: int | None = None
+    resolver_username: str | None = None
+    resolution_note: str | None = None
     created_at: datetime | None = None
 
 

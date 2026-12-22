@@ -1,3 +1,5 @@
+import secrets
+
 from business_logic.exceptions import (
     BusinessRuleError,
     InvalidInputError,
@@ -7,7 +9,8 @@ from business_logic.exceptions import (
 from business_logic.notifier import INotifier
 from models import Team, TeamMember
 
-ACTIVE_TOURNAMENT_STATUSES = ("check_in", "ongoing")
+ACTIVE_TOURNAMENT_STATUSES = ("open", "check_in", "ongoing")
+_INVITE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 
 
 class TeamService:
@@ -34,7 +37,14 @@ class TeamService:
             "joined_at": member.joined_at,
         }
 
-    def _team_to_summary(self, team: Team) -> dict:
+    def _generate_unique_invite_code(self, length: int = 8) -> str:
+        for _ in range(10):
+            code = "".join(secrets.choice(_INVITE_ALPHABET) for _ in range(length))
+            if self.team_repo.find_by_invite_code(code) is None:
+                return code
+        return "".join(secrets.choice(_INVITE_ALPHABET) for _ in range(length + 4))
+
+    def _team_to_summary(self, team: Team, member_count: int | None = None) -> dict:
         return {
             "id": team.id,
             "name": team.name,
@@ -42,7 +52,10 @@ class TeamService:
             "game_id": team.game_id,
             "leader_id": team.leader_id,
             "description": team.description,
-            "member_count": self.team_repo.count_members(team.id),
+            "invite_code": team.invite_code,
+            "member_count": (
+                member_count if member_count is not None else self.team_repo.count_members(team.id)
+            ),
             "created_at": team.created_at,
         }
 
@@ -78,14 +91,23 @@ class TeamService:
                 game_id=game_id,
                 leader_id=actor_id,
                 description=description,
+                invite_code=self._generate_unique_invite_code(),
             )
         )
         self.team_repo.add(TeamMember(team_id=team.id, user_id=actor_id, role="leader"))
         self.team_repo.commit()
         return self.get_team_detail(team.id)
 
-    def list_teams(self, game_id: int | None = None) -> list[dict]:
-        return [self._team_to_summary(t) for t in self.team_repo.list_teams(game_id)]
+    def list_teams(
+        self,
+        game_id: int | None = None,
+        q: str | None = None,
+        limit: int = 100,
+        offset: int = 0,
+    ) -> list[dict]:
+        teams = self.team_repo.list_teams(game_id=game_id, q=q, limit=limit, offset=offset)
+        counts = self.team_repo.count_members_by_team_ids([t.id for t in teams])
+        return [self._team_to_summary(t, member_count=counts.get(t.id, 0)) for t in teams]
 
     def get_team_detail(self, team_id: int) -> dict:
         team = self._get_team(team_id)
@@ -146,6 +168,79 @@ class TeamService:
 
     def leave_team(self, team_id: int, actor_id: int) -> None:
         self.remove_member(team_id, actor_id, actor_id)
+
+    def transfer_leader(self, team_id: int, actor_id: int, new_leader_id: int) -> dict:
+        team = self._get_team(team_id)
+        if team.leader_id != actor_id:
+            raise PermissionDeniedError("Hanya kapten tim yang boleh memindahkan kepemimpinan")
+        if new_leader_id == actor_id:
+            raise InvalidInputError("Pengguna tersebut sudah menjadi kapten tim")
+        old_leader = self.team_repo.get_member(team.id, actor_id)
+        new_leader = self.team_repo.get_member(team.id, new_leader_id)
+        if new_leader is None:
+            raise NotFoundError("Calon kapten bukan anggota tim ini")
+        if old_leader is not None:
+            old_leader.role = "member"
+        new_leader.role = "leader"
+        team.leader_id = new_leader_id
+        self.team_repo.commit()
+        self.notifier.notify(new_leader_id, f"Kamu kini menjadi kapten tim '{team.name}'")
+        return self.get_team_detail(team.id)
+
+    def delete_team(self, team_id: int, actor_id: int) -> bool:
+        team = self._get_team(team_id)
+        actor = self.user_repo.get_by_id(actor_id)
+        is_admin = actor is not None and actor.role == "admin"
+        if team.leader_id != actor_id and not is_admin:
+            raise PermissionDeniedError("Hanya kapten tim atau admin yang boleh membubarkan tim")
+        active = self.team_repo.list_active_tournaments_for_team(
+            team.id, ACTIVE_TOURNAMENT_STATUSES
+        )
+        if active:
+            raise BusinessRuleError(
+                "Tim tidak dapat dibubarkan karena sedang terdaftar di turnamen aktif"
+            )
+        if self.team_repo.list_team_matches(team.id):
+            raise BusinessRuleError(
+                "Tim tidak dapat dibubarkan karena sudah memiliki riwayat pertandingan"
+            )
+        for reg in self.team_repo.list_team_registrations(team.id):
+            self.team_repo.delete(reg)
+        self.team_repo.delete(team)
+        self.team_repo.commit()
+        return is_admin and team.leader_id != actor_id
+
+    def join_by_invite_code(self, actor_id: int, invite_code: str) -> dict:
+        code = (invite_code or "").strip().upper()
+        if not code:
+            raise InvalidInputError("Kode undangan wajib diisi")
+        if self.user_repo.get_by_id(actor_id) is None:
+            raise NotFoundError("Pengguna tidak ditemukan")
+        team = self.team_repo.find_by_invite_code(code)
+        if team is None:
+            raise NotFoundError("Kode undangan tim tidak ditemukan")
+        if self.team_repo.get_member(team.id, actor_id) is not None:
+            raise BusinessRuleError("Kamu sudah menjadi anggota tim ini")
+
+        active = self.team_repo.list_active_tournaments_for_team(
+            team.id, ACTIVE_TOURNAMENT_STATUSES
+        )
+        if active:
+            game = self.tournament_repo.get_game(team.game_id)
+            if game is not None and self.team_repo.count_members(team.id) + 1 > game.team_size + 2:
+                raise BusinessRuleError(
+                    "Jumlah anggota tim sudah mencapai batas maksimum untuk turnamen aktif"
+                )
+
+        self.team_repo.add(TeamMember(team_id=team.id, user_id=actor_id, role="member"))
+        self.team_repo.commit()
+        actor = self.user_repo.get_by_id(actor_id)
+        if actor is not None:
+            self.notifier.notify(
+                team.leader_id,
+                f"{actor.username} bergabung ke tim '{team.name}' via kode undangan",
+            )
+        return self.get_team_detail(team.id)
 
     def get_team_history(self, team_id: int) -> dict:
         team = self._get_team(team_id)

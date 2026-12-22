@@ -3,6 +3,7 @@ export interface UserOut {
   username: string;
   email: string;
   role: "admin" | "organizer" | "player" | string;
+  is_active?: boolean;
 }
 
 export interface TokenResponse {
@@ -20,6 +21,12 @@ export interface GameOut {
   points_config?: { placement?: number[]; per_kill?: number } | null;
 }
 
+export interface RegistrationFieldDef {
+  key: string;
+  label: string;
+  required: boolean;
+}
+
 export interface TournamentOut {
   id: number;
   name: string;
@@ -28,14 +35,32 @@ export interface TournamentOut {
   game_id: number;
   organizer_id: number;
   format: string;
-  status: "draft" | "open" | "check_in" | "ongoing" | "finished" | string;
+  status: "draft" | "open" | "check_in" | "ongoing" | "finished" | "cancelled" | string;
   max_participants: number;
+  start_at?: string | null;
+  registration_close_at?: string | null;
+  total_rounds?: number;
+  has_third_place_match?: boolean;
+  is_private?: boolean;
+  join_code?: string | null;
+  require_approval?: boolean;
+  allow_waitlist?: boolean;
+  registration_fields?: RegistrationFieldDef[] | null;
   created_at?: string | null;
 }
 
 export interface TournamentDetailOut extends TournamentOut {
   game: GameOut;
   participants: number;
+  my_staff_role?: "co_organizer" | "referee" | string | null;
+}
+
+export interface RosterSnapshotItem {
+  user_id: number;
+  username: string;
+  role: string;
+  in_game_id?: string | null;
+  server_id?: string | null;
 }
 
 export interface RegistrationOut {
@@ -43,9 +68,51 @@ export interface RegistrationOut {
   tournament_id: number;
   user_id?: number | null;
   team_id?: number | null;
-  token: string;
+  token?: string | null;
   checked_in: boolean;
+  is_active?: boolean;
   in_game_id?: string | null;
+  participant_name?: string | null;
+  approval_status?: string;
+  custom_answers?: Record<string, string> | null;
+  roster_snapshot?: RosterSnapshotItem[] | null;
+}
+
+export interface TournamentStaffOut {
+  tournament_id: number;
+  user_id: number;
+  username: string;
+  staff_role: "co_organizer" | "referee" | string;
+  created_at?: string | null;
+}
+
+export interface TournamentAnnouncementOut {
+  id: number;
+  tournament_id: number;
+  author_id: number;
+  author_username: string;
+  title: string;
+  content: string;
+  is_pinned: boolean;
+  created_at?: string | null;
+}
+
+export interface BattleRoyaleStanding {
+  participant_id: number;
+  participant_name?: string | null;
+  placement: number;
+  kills: number;
+  points: number;
+}
+
+export interface EvaluationResult {
+  grade: "A" | "B" | "C" | "D" | string;
+  similarity_score: number;
+  notes: string;
+  kind: "registration" | "match_report" | string;
+  subject_id: number;
+  source: "ai" | "fallback" | string;
+  attempts: number;
 }
 
 export interface MatchOut {
@@ -60,7 +127,20 @@ export interface MatchOut {
   team2_id?: number | null;
   winner_team_id?: number | null;
   next_match_id?: number | null;
-  status: "scheduled" | "reported" | "verified" | string;
+  status: "pending" | "reported" | "disputed" | "verified" | string;
+  player1_name?: string | null;
+  player2_name?: string | null;
+  team1_name?: string | null;
+  team2_name?: string | null;
+  score_p1?: number | null;
+  score_p2?: number | null;
+  is_walkover?: boolean;
+  scheduled_at?: string | null;
+  lobby_info?: Record<string, string> | null;
+  p1_ready?: boolean;
+  p2_ready?: boolean;
+  is_third_place?: boolean;
+  br_standings?: BattleRoyaleStanding[] | null;
 }
 
 export interface LeaderboardRow {
@@ -92,12 +172,88 @@ export interface TeamOut {
   game_id: number;
   leader_id: number;
   description?: string | null;
+  invite_code?: string;
   member_count: number;
   created_at?: string | null;
 }
 
 export interface TeamDetailOut extends TeamOut {
   members: TeamMemberOut[];
+}
+
+export interface TeamHistoryTournament {
+  tournament_id: number;
+  tournament_name: string;
+  game_id: number;
+  format: string;
+  status: string;
+  checked_in: boolean;
+  registered_at?: string | null;
+}
+
+export interface TeamHistoryMatch {
+  match_id: number;
+  tournament_id: number;
+  tournament_name: string;
+  round_number: number;
+  match_number: number;
+  status: string;
+  team1_id?: number | null;
+  team2_id?: number | null;
+  winner_team_id?: number | null;
+  outcome: string;
+  score_p1?: number | null;
+  score_p2?: number | null;
+  placement?: number | null;
+  kills?: number | null;
+  points?: number | null;
+}
+
+export interface TeamHistoryOut {
+  team_id: number;
+  team_name: string;
+  tag: string;
+  game_id: number;
+  tournaments: TeamHistoryTournament[];
+  matches: TeamHistoryMatch[];
+}
+
+export interface UserHistoryTournament {
+  tournament_id: number;
+  tournament_name: string;
+  game_id: number;
+  format: string;
+  status: string;
+  participation_type: "individual" | "team" | string;
+  team_id?: number | null;
+  team_name?: string | null;
+  checked_in: boolean;
+  registered_at?: string | null;
+}
+
+export interface UserHistoryMatch {
+  match_id: number;
+  tournament_id: number;
+  tournament_name: string;
+  round_number: number;
+  match_number: number;
+  status: string;
+  participation_type: "individual" | "team" | string;
+  team_id?: number | null;
+  team_name?: string | null;
+  outcome: string;
+  score_p1?: number | null;
+  score_p2?: number | null;
+  placement?: number | null;
+  kills?: number | null;
+  points?: number | null;
+}
+
+export interface UserHistoryOut {
+  user_id: number;
+  username: string;
+  tournaments: UserHistoryTournament[];
+  matches: UserHistoryMatch[];
 }
 
 export interface ChatRoomOut {
@@ -134,6 +290,28 @@ export interface NotificationOut {
   created_at?: string | null;
 }
 
+export interface UserGameAccountOut {
+  id: number;
+  user_id: number;
+  game_id: number;
+  game_name?: string | null;
+  in_game_id: string;
+  server_id?: string | null;
+  updated_at?: string | null;
+}
+
+export interface TrophyOut {
+  tournament_id: number;
+  tournament_name: string;
+  game_id: number;
+  game_name?: string | null;
+  format: string;
+  rank: number;
+  participation_type: "individual" | "team" | string;
+  team_id?: number | null;
+  team_name?: string | null;
+}
+
 export interface UserProfileOut {
   user_id: number;
   username: string;
@@ -148,6 +326,37 @@ export interface UserProfileOut {
   posts_count: number;
   tournaments_played: number;
   wins: number;
+  is_following?: boolean;
+  trophies?: TrophyOut[];
+  created_at?: string | null;
+}
+
+export interface SearchUserOut {
+  user_id: number;
+  username: string;
+  display_name?: string | null;
+  avatar_url?: string | null;
+  role: string;
+}
+
+export interface GlobalSearchOut {
+  query: string;
+  tournaments: TournamentOut[];
+  teams: TeamOut[];
+  users: SearchUserOut[];
+}
+
+export interface ContentReportOut {
+  id: number;
+  reporter_id: number;
+  reporter_username: string;
+  target_type: "post" | "comment" | "user" | "match" | string;
+  target_id: number;
+  reason: string;
+  status: "open" | "resolved" | "dismissed" | string;
+  resolved_by?: number | null;
+  resolver_username?: string | null;
+  resolution_note?: string | null;
   created_at?: string | null;
 }
 

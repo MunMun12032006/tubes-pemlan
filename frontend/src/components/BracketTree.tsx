@@ -8,9 +8,19 @@ interface BracketTreeProps {
   format: string;
   canInteract: boolean;
   isOrganizerOrAdmin: boolean;
+  isMatchOfficial?: boolean;
+  canCorrectScore?: boolean;
+  tournamentStatus?: string;
   onSelectReport: (matchId: number) => void;
   onVerify: (matchId: number) => void;
   onEvaluate: (matchId: number) => void;
+  onConfirm?: (matchId: number) => void;
+  onReject?: (matchId: number) => void;
+  onWalkover?: (match: MatchOut) => void;
+  onSelectCorrect?: (match: MatchOut) => void;
+  onSelectBattleRoyale?: (match: MatchOut) => void;
+  onReady?: (matchId: number) => void;
+  onEditMeta?: (match: MatchOut) => void;
 }
 
 function getParticipantLabels(m: MatchOut): {
@@ -20,12 +30,16 @@ function getParticipantLabels(m: MatchOut): {
   p1Win: boolean;
   p2Win: boolean;
   hasWinner: boolean;
+  hasBothSlots: boolean;
+  isBye: boolean;
 } {
-  const isTeam = Boolean(m.team1_id || m.team2_id);
+  const isTeam = Boolean(m.team1_id != null || m.team2_id != null);
   if (isTeam) {
-    const p1 = m.team1_id ? `Team #${m.team1_id}` : "TBD";
-    const p2 = m.team2_id ? `Team #${m.team2_id}` : m.status === "verified" ? "BYE" : "TBD";
-    const hasWinner = Boolean(m.winner_team_id);
+    const hasBothSlots = m.team1_id != null && m.team2_id != null;
+    const isBye = m.status === "verified" && !hasBothSlots;
+    const p1 = m.team1_name || (m.team1_id != null ? `Team #${m.team1_id}` : isBye ? "BYE" : "TBD");
+    const p2 = m.team2_name || (m.team2_id != null ? `Team #${m.team2_id}` : isBye ? "BYE" : "TBD");
+    const hasWinner = m.winner_team_id != null;
     return {
       isTeam: true,
       p1,
@@ -33,11 +47,15 @@ function getParticipantLabels(m: MatchOut): {
       p1Win: hasWinner && m.winner_team_id === m.team1_id,
       p2Win: hasWinner && m.winner_team_id === m.team2_id,
       hasWinner,
+      hasBothSlots,
+      isBye,
     };
   }
-  const p1 = m.player1_id ? `Player #${m.player1_id}` : "TBD";
-  const p2 = m.player2_id ? `Player #${m.player2_id}` : m.status === "verified" ? "BYE" : "TBD";
-  const hasWinner = Boolean(m.winner_id);
+  const hasBothSlots = m.player1_id != null && m.player2_id != null;
+  const isBye = m.status === "verified" && !hasBothSlots;
+  const p1 = m.player1_name || (m.player1_id != null ? `Player #${m.player1_id}` : isBye ? "BYE" : "TBD");
+  const p2 = m.player2_name || (m.player2_id != null ? `Player #${m.player2_id}` : isBye ? "BYE" : "TBD");
+  const hasWinner = m.winner_id != null;
   return {
     isTeam: false,
     p1,
@@ -45,14 +63,203 @@ function getParticipantLabels(m: MatchOut): {
     p1Win: hasWinner && m.winner_id === m.player1_id,
     p2Win: hasWinner && m.winner_id === m.player2_id,
     hasWinner,
+    hasBothSlots,
+    isBye,
   };
 }
 
-function getRoundTitle(roundNumber: number, totalRounds: number, countInRound: number): string {
-  if (roundNumber === totalRounds && countInRound === 1) return "Grand Final";
-  if (roundNumber === totalRounds - 1 && totalRounds >= 2 && countInRound === 2) return "Semifinal";
-  if (roundNumber === totalRounds - 2 && totalRounds >= 3 && countInRound === 4) return "Quarterfinal";
+function getRoundTitle(
+  roundNumber: number,
+  totalRounds: number,
+  roundMatches: MatchOut[]
+): string {
+  const hasThird = roundMatches.some((m) => m.is_third_place);
+  if (roundNumber === totalRounds && hasThird) return "Final & 3rd Place";
+  if (roundNumber === totalRounds && roundMatches.length === 1) return "Grand Final";
+  if (roundNumber === totalRounds - 1 && totalRounds >= 2 && roundMatches.length === 2)
+    return "Semifinal";
+  if (roundNumber === totalRounds - 2 && totalRounds >= 3 && roundMatches.length === 4)
+    return "Quarterfinal";
   return `Round ${roundNumber}`;
+}
+
+function MatchMetaStrip({ m }: { m: MatchOut }) {
+  const lobbyEntries = m.lobby_info ? Object.entries(m.lobby_info).filter(([, v]) => v) : [];
+  if (!m.scheduled_at && lobbyEntries.length === 0) return null;
+  const formattedTime = m.scheduled_at
+    ? new Date(m.scheduled_at).toLocaleString("id-ID", {
+        day: "2-digit",
+        month: "short",
+        hour: "2-digit",
+        minute: "2-digit",
+      })
+    : null;
+  return (
+    <div className="space-y-0.5 border-t border-white/[0.06] bg-white/[0.02] px-3 py-1.5 font-mono text-[10px] text-[#9A9FA8]">
+      {formattedTime ? <div>Jadwal: {formattedTime}</div> : null}
+      {lobbyEntries.length > 0 ? (
+        <div className="flex flex-wrap gap-x-2.5 gap-y-0.5">
+          {lobbyEntries.map(([k, v]) => (
+            <span key={k}>
+              <span className="text-[#636A75]">{k}:</span>{" "}
+              <span className="text-[#E2E8F0]">{v}</span>
+            </span>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function MatchActions({
+  m,
+  hasBothSlots,
+  canInteract,
+  isOfficial,
+  canCorrect,
+  tournamentStatus,
+  onSelectReport,
+  onVerify,
+  onEvaluate,
+  onConfirm,
+  onReject,
+  onWalkover,
+  onSelectCorrect,
+  onReady,
+  onEditMeta,
+}: {
+  m: MatchOut;
+  hasBothSlots: boolean;
+  canInteract: boolean;
+  isOfficial: boolean;
+  canCorrect: boolean;
+  tournamentStatus?: string;
+  onSelectReport: (matchId: number) => void;
+  onVerify: (matchId: number) => void;
+  onEvaluate: (matchId: number) => void;
+  onConfirm?: (matchId: number) => void;
+  onReject?: (matchId: number) => void;
+  onWalkover?: (match: MatchOut) => void;
+  onSelectCorrect?: (match: MatchOut) => void;
+  onReady?: (matchId: number) => void;
+  onEditMeta?: (match: MatchOut) => void;
+}) {
+  const isOngoing = !tournamentStatus || tournamentStatus === "ongoing";
+  if (!canInteract || !hasBothSlots || !isOngoing) return null;
+
+  const canReady = m.status === "pending" && Boolean(onReady);
+  const canReport = m.status === "pending" || m.status === "reported";
+  const canConfirm = m.status === "reported" && Boolean(onConfirm);
+  const canVerify = isOfficial && (m.status === "reported" || m.status === "disputed");
+  const canReject =
+    isOfficial && (m.status === "reported" || m.status === "disputed") && Boolean(onReject);
+  const canWo = isOfficial && m.status !== "verified" && Boolean(onWalkover);
+  const canCorrectBtn =
+    canCorrect &&
+    (m.status === "verified" || m.status === "disputed" || m.status === "reported") &&
+    Boolean(onSelectCorrect);
+  const canAi = isOfficial && m.status !== "pending";
+  const canLobby = isOfficial && Boolean(onEditMeta);
+
+  if (
+    !canReady &&
+    !canReport &&
+    !canConfirm &&
+    !canVerify &&
+    !canReject &&
+    !canWo &&
+    !canCorrectBtn &&
+    !canAi &&
+    !canLobby
+  ) {
+    return null;
+  }
+
+  return (
+    <div className="flex flex-wrap items-center gap-1.5 border-t border-white/[0.08] bg-white/[0.025] px-2.5 py-2">
+      {canReady ? (
+        <button
+          type="button"
+          onClick={() => onReady?.(m.id)}
+          className="rounded border border-[#60A5FA]/35 bg-[#60A5FA]/10 px-2 py-1 text-[11px] font-medium text-[#BFDBFE] transition-colors hover:bg-[#60A5FA]/20"
+        >
+          Ready
+        </button>
+      ) : null}
+      {canReport ? (
+        <button
+          type="button"
+          onClick={() => onSelectReport(m.id)}
+          className="rounded border border-white/[0.14] bg-white/[0.06] px-2 py-1 text-[11px] font-medium text-[#E2E8F0] transition-colors hover:border-white/[0.24] hover:bg-white/[0.12] hover:text-white"
+        >
+          Lapor
+        </button>
+      ) : null}
+      {canConfirm ? (
+        <button
+          type="button"
+          onClick={() => onConfirm?.(m.id)}
+          className="rounded border border-[#34D399]/30 bg-[#34D399]/10 px-2 py-1 text-[11px] font-medium text-[#A7F3D0] transition-colors hover:bg-[#34D399]/20"
+        >
+          Confirm
+        </button>
+      ) : null}
+      {canVerify ? (
+        <button
+          type="button"
+          onClick={() => onVerify(m.id)}
+          className="rounded bg-[#F4F6F8] px-2 py-1 text-[11px] font-medium text-[#07080A] transition-colors hover:bg-white"
+        >
+          Verify
+        </button>
+      ) : null}
+      {canReject ? (
+        <button
+          type="button"
+          onClick={() => onReject?.(m.id)}
+          className="rounded border border-[#FF4655]/35 bg-[#FF4655]/10 px-2 py-1 text-[11px] font-medium text-[#FF858F] transition-colors hover:bg-[#FF4655]/20"
+        >
+          Reject
+        </button>
+      ) : null}
+      {canWo ? (
+        <button
+          type="button"
+          onClick={() => onWalkover?.(m)}
+          className="rounded border border-[#FBBF24]/30 bg-[#FBBF24]/10 px-2 py-1 font-mono text-[11px] font-medium text-[#FDE68A] transition-colors hover:bg-[#FBBF24]/20"
+        >
+          WO
+        </button>
+      ) : null}
+      {canCorrectBtn ? (
+        <button
+          type="button"
+          onClick={() => onSelectCorrect?.(m)}
+          className="rounded border border-white/[0.14] bg-white/[0.04] px-2 py-1 text-[11px] font-medium text-[#CBD2DC] transition-colors hover:border-white/[0.24] hover:text-white"
+        >
+          Koreksi
+        </button>
+      ) : null}
+      {canLobby ? (
+        <button
+          type="button"
+          onClick={() => onEditMeta?.(m)}
+          className="rounded border border-white/[0.12] px-2 py-1 font-mono text-[11px] text-[#CBD2DC] transition-colors hover:border-white/[0.24] hover:text-white"
+        >
+          Lobby
+        </button>
+      ) : null}
+      {canAi ? (
+        <button
+          type="button"
+          onClick={() => onEvaluate(m.id)}
+          className="rounded border border-white/[0.1] px-2 py-1 font-mono text-[11px] text-[#9A9FA8] transition-colors hover:border-white/[0.2] hover:text-[#F4F6F8]"
+        >
+          AI
+        </button>
+      ) : null}
+    </div>
+  );
 }
 
 export function BracketTree({
@@ -60,10 +267,22 @@ export function BracketTree({
   format,
   canInteract,
   isOrganizerOrAdmin,
+  isMatchOfficial,
+  canCorrectScore,
+  tournamentStatus,
   onSelectReport,
   onVerify,
   onEvaluate,
+  onConfirm,
+  onReject,
+  onWalkover,
+  onSelectCorrect,
+  onSelectBattleRoyale,
+  onReady,
+  onEditMeta,
 }: BracketTreeProps) {
+  const effectiveOfficial = isMatchOfficial ?? isOrganizerOrAdmin;
+  const effectiveCanCorrect = canCorrectScore ?? isOrganizerOrAdmin;
   if (matches.length === 0) {
     return (
       <div className="surface-panel p-8 text-center">
@@ -91,6 +310,113 @@ export function BracketTree({
 
   const totalRounds = sortedRounds.length;
 
+  // Battle Royale Points: lobby round cards with placement summary
+  if (format === "battle_royale_points") {
+    const isOngoing = !tournamentStatus || tournamentStatus === "ongoing";
+    return (
+      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+        {sortedRounds.map((round) =>
+          round.matches.map((m) => {
+            const standings = m.br_standings ?? [];
+            const topStandings = [...standings]
+              .sort((a, b) => a.placement - b.placement)
+              .slice(0, 5);
+            return (
+              <div
+                key={m.id}
+                className="flex flex-col overflow-hidden rounded-lg border border-white/[0.13] bg-white/[0.045] backdrop-blur-xl transition-colors duration-150 hover:border-white/[0.24]"
+                style={{
+                  boxShadow:
+                    "inset 0 1px 0 rgba(255,255,255,0.18), 0 12px 28px -12px rgba(0,0,0,0.65)",
+                }}
+              >
+                <div className="flex items-center justify-between border-b border-white/[0.08] bg-white/[0.03] px-4 py-2.5">
+                  <span className="font-mono text-xs font-semibold uppercase tracking-wider text-[#F4F6F8]">
+                    Lobby Ronde {m.round_number}
+                  </span>
+                  <StatusBadge status={m.status} />
+                </div>
+
+                <div className="flex-1 p-3">
+                  {topStandings.length === 0 ? (
+                    <p className="py-4 text-center text-xs text-[#636A75]">
+                      Belum ada hasil placement untuk ronde ini.
+                    </p>
+                  ) : (
+                    <table className="w-full text-left font-mono text-[11px] tabular-nums">
+                      <thead className="border-b border-white/[0.06] text-[10px] uppercase text-[#636A75]">
+                        <tr>
+                          <th className="pb-1.5 pr-2">#</th>
+                          <th className="pb-1.5">Peserta</th>
+                          <th className="pb-1.5 text-right">Kills</th>
+                          <th className="pb-1.5 text-right">Pts</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-white/[0.04]">
+                        {topStandings.map((s) => (
+                          <tr key={s.participant_id}>
+                            <td
+                              className={`py-1.5 pr-2 font-semibold ${
+                                s.placement === 1 ? "text-[#FBBF24]" : "text-[#9A9FA8]"
+                              }`}
+                            >
+                              #{s.placement}
+                            </td>
+                            <td className="max-w-[140px] truncate py-1.5 text-[#E2E8F0]">
+                              {s.participant_name || `Peserta #${s.participant_id}`}
+                            </td>
+                            <td className="py-1.5 text-right text-[#9A9FA8]">{s.kills}</td>
+                            <td className="py-1.5 text-right font-semibold text-[#F4F6F8]">
+                              {s.points}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  )}
+                  {standings.length > 5 ? (
+                    <p className="mt-2 text-right font-mono text-[10px] text-[#636A75]">
+                      +{standings.length - 5} peserta lainnya
+                    </p>
+                  ) : null}
+                </div>
+
+                <MatchMetaStrip m={m} />
+
+                {effectiveOfficial && isOngoing && (onSelectBattleRoyale || onEditMeta) ? (
+                  <div className="flex gap-2 border-t border-white/[0.08] bg-white/[0.025] px-3 py-2">
+                    {onSelectBattleRoyale && (m.status !== "verified" || effectiveCanCorrect) ? (
+                      <button
+                        type="button"
+                        onClick={() => onSelectBattleRoyale(m)}
+                        className={
+                          m.status === "verified"
+                            ? "btn-secondary flex-1 py-1.5 text-xs"
+                            : "btn-primary flex-1 py-1.5 text-xs"
+                        }
+                      >
+                        {m.status === "verified" ? "Koreksi Placements" : "Input Placements"}
+                      </button>
+                    ) : null}
+                    {onEditMeta ? (
+                      <button
+                        type="button"
+                        onClick={() => onEditMeta(m)}
+                        className="btn-secondary py-1.5 font-mono text-xs"
+                      >
+                        Lobby
+                      </button>
+                    ) : null}
+                  </div>
+                ) : null}
+              </div>
+            );
+          })
+        )}
+      </div>
+    );
+  }
+
   // Single Elimination: horizontal bracket tree with connector hairlines
   if (format === "single_elimination") {
     return (
@@ -98,9 +424,9 @@ export function BracketTree({
         <div className="inline-flex min-w-full items-stretch gap-8">
           {sortedRounds.map((round, roundIdx) => {
             const isLast = roundIdx === totalRounds - 1;
-            const title = getRoundTitle(round.roundNumber, totalRounds, round.matches.length);
+            const title = getRoundTitle(round.roundNumber, totalRounds, round.matches);
             return (
-              <div key={round.roundNumber} className="flex w-64 shrink-0 flex-col">
+              <div key={round.roundNumber} className="flex w-72 shrink-0 flex-col">
                 <div className="mb-3 flex items-center justify-between border-b border-white/[0.1] pb-2">
                   <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-[#CBD2DC]">
                     {title}
@@ -123,16 +449,28 @@ export function BracketTree({
                           }}
                         >
                           {/* Top Metadata */}
-                          <div className="flex items-center justify-between border-b border-white/[0.08] bg-white/[0.03] px-3 py-1.5">
-                            <span className="font-mono text-[11px] font-medium tabular-nums text-[#9CA3AF]">
-                              M#{m.match_number}
-                            </span>
+                          <div className="flex items-center justify-between gap-2 border-b border-white/[0.08] bg-white/[0.03] px-3 py-1.5">
+                            <div className="flex items-center gap-1.5">
+                              <span className="font-mono text-[11px] font-medium tabular-nums text-[#9CA3AF]">
+                                M#{m.match_number}
+                              </span>
+                              {m.is_third_place ? (
+                                <span className="rounded border border-[#D97706]/40 bg-[#D97706]/15 px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase text-[#FCD34D]">
+                                  3rd Place
+                                </span>
+                              ) : null}
+                              {m.is_walkover ? (
+                                <span className="rounded border border-[#FBBF24]/30 bg-[#FBBF24]/10 px-1 py-0.5 font-mono text-[9px] font-semibold text-[#FDE68A]">
+                                  WO
+                                </span>
+                              ) : null}
+                            </div>
                             <StatusBadge status={m.status} />
                           </div>
 
                           {/* Slot 1 */}
                           <div
-                            className={`flex items-center justify-between border-b border-white/[0.06] px-3 py-2 text-xs ${
+                            className={`flex items-center justify-between gap-2 border-b border-white/[0.06] px-3 py-2 text-xs ${
                               info.p1Win
                                 ? "border-l-2 border-l-[#34D399] bg-white/[0.05] font-semibold text-white"
                                 : info.hasWinner
@@ -140,17 +478,27 @@ export function BracketTree({
                                   : "text-[#E2E8F0]"
                             }`}
                           >
-                            <span className="truncate font-mono">{info.p1}</span>
-                            {info.p1Win ? (
-                              <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-[#34D399]">
-                                W
-                              </span>
-                            ) : null}
+                            <span className="truncate">{info.p1}</span>
+                            <div className="flex shrink-0 items-center gap-1.5 font-mono tabular-nums">
+                              {m.p1_ready && m.status === "pending" ? (
+                                <span className="rounded border border-[#34D399]/35 bg-[#34D399]/10 px-1 py-0.5 text-[9px] font-semibold text-[#A7F3D0]">
+                                  RDY
+                                </span>
+                              ) : null}
+                              {m.score_p1 != null ? (
+                                <span className="text-[11px]">{m.score_p1}</span>
+                              ) : null}
+                              {info.p1Win ? (
+                                <span className="text-[10px] font-semibold uppercase tracking-wider text-[#34D399]">
+                                  W
+                                </span>
+                              ) : null}
+                            </div>
                           </div>
 
                           {/* Slot 2 */}
                           <div
-                            className={`flex items-center justify-between px-3 py-2 text-xs ${
+                            className={`flex items-center justify-between gap-2 px-3 py-2 text-xs ${
                               info.p2Win
                                 ? "border-l-2 border-l-[#34D399] bg-white/[0.05] font-semibold text-white"
                                 : info.hasWinner
@@ -158,44 +506,44 @@ export function BracketTree({
                                   : "text-[#E2E8F0]"
                             }`}
                           >
-                            <span className="truncate font-mono">{info.p2}</span>
-                            {info.p2Win ? (
-                              <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-[#34D399]">
-                                W
-                              </span>
-                            ) : null}
-                          </div>
-
-                          {/* Inline Actions */}
-                          {canInteract ? (
-                            <div className="flex items-center gap-1.5 border-t border-white/[0.08] bg-white/[0.025] px-2.5 py-2">
-                              <button
-                                type="button"
-                                onClick={() => onSelectReport(m.id)}
-                                className="flex-1 rounded border border-white/[0.14] bg-white/[0.06] px-2 py-1 text-[11px] font-medium text-[#E2E8F0] transition-colors hover:border-white/[0.24] hover:bg-white/[0.12] hover:text-white"
-                              >
-                                Lapor
-                              </button>
-                              {isOrganizerOrAdmin ? (
-                                <>
-                                  <button
-                                    type="button"
-                                    onClick={() => onVerify(m.id)}
-                                    className="flex-1 rounded bg-[#F4F6F8] px-2 py-1 text-[11px] font-medium text-[#07080A] transition-colors hover:bg-white"
-                                  >
-                                    Verify
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => onEvaluate(m.id)}
-                                    className="rounded border border-white/[0.1] px-2 py-1 font-mono text-[11px] text-[#9A9FA8] transition-colors hover:border-white/[0.2] hover:text-[#F4F6F8]"
-                                  >
-                                    AI
-                                  </button>
-                                </>
+                            <span className="truncate">{info.p2}</span>
+                            <div className="flex shrink-0 items-center gap-1.5 font-mono tabular-nums">
+                              {m.p2_ready && m.status === "pending" ? (
+                                <span className="rounded border border-[#34D399]/35 bg-[#34D399]/10 px-1 py-0.5 text-[9px] font-semibold text-[#A7F3D0]">
+                                  RDY
+                                </span>
+                              ) : null}
+                              {m.score_p2 != null ? (
+                                <span className="text-[11px]">{m.score_p2}</span>
+                              ) : null}
+                              {info.p2Win ? (
+                                <span className="text-[10px] font-semibold uppercase tracking-wider text-[#34D399]">
+                                  W
+                                </span>
                               ) : null}
                             </div>
-                          ) : null}
+                          </div>
+
+                          <MatchMetaStrip m={m} />
+
+                          {/* Contextual Actions */}
+                          <MatchActions
+                            m={m}
+                            hasBothSlots={info.hasBothSlots}
+                            canInteract={canInteract}
+                            isOfficial={effectiveOfficial}
+                            canCorrect={effectiveCanCorrect}
+                            tournamentStatus={tournamentStatus}
+                            onSelectReport={onSelectReport}
+                            onVerify={onVerify}
+                            onEvaluate={onEvaluate}
+                            onConfirm={onConfirm}
+                            onReject={onReject}
+                            onWalkover={onWalkover}
+                            onSelectCorrect={onSelectCorrect}
+                            onReady={onReady}
+                            onEditMeta={onEditMeta}
+                          />
                         </div>
 
                         {/* Orthogonal SVG connector path to next round */}
@@ -235,7 +583,7 @@ export function BracketTree({
     );
   }
 
-  // Round Robin / Battle Royale: clean round-grouped obsidian schedule grid
+  // Round Robin: clean round-grouped obsidian schedule grid
   return (
     <div className="space-y-6">
       {sortedRounds.map((round) => (
@@ -260,15 +608,22 @@ export function BracketTree({
                       "inset 0 1px 0 rgba(255,255,255,0.18), 0 12px 28px -12px rgba(0,0,0,0.65)",
                   }}
                 >
-                  <div className="flex items-center justify-between border-b border-white/[0.06] bg-white/[0.015] px-3 py-1.5">
-                    <span className="font-mono text-[11px] tabular-nums text-[#636A75]">
-                      Match #{m.match_number}
-                    </span>
+                  <div className="flex items-center justify-between gap-2 border-b border-white/[0.06] bg-white/[0.015] px-3 py-1.5">
+                    <div className="flex items-center gap-1.5">
+                      <span className="font-mono text-[11px] tabular-nums text-[#636A75]">
+                        Match #{m.match_number}
+                      </span>
+                      {m.is_walkover ? (
+                        <span className="rounded border border-[#FBBF24]/30 bg-[#FBBF24]/10 px-1 py-0.5 font-mono text-[9px] font-semibold text-[#FDE68A]">
+                          WO
+                        </span>
+                      ) : null}
+                    </div>
                     <StatusBadge status={m.status} />
                   </div>
                   <div className="space-y-1 px-3 py-2.5 text-xs">
                     <div
-                      className={`flex items-center justify-between ${
+                      className={`flex items-center justify-between gap-2 ${
                         info.p1Win
                           ? "font-semibold text-[#F4F6F8]"
                           : info.hasWinner
@@ -276,13 +631,21 @@ export function BracketTree({
                             : "text-[#D4D8DF]"
                       }`}
                     >
-                      <span className="font-mono">{info.p1}</span>
-                      {info.p1Win ? (
-                        <span className="font-mono text-[10px] text-[#34D399]">WIN</span>
-                      ) : null}
+                      <span className="truncate">{info.p1}</span>
+                      <div className="flex shrink-0 items-center gap-1.5 font-mono tabular-nums">
+                        {m.p1_ready && m.status === "pending" ? (
+                          <span className="rounded border border-[#34D399]/35 bg-[#34D399]/10 px-1 py-0.5 text-[9px] font-semibold text-[#A7F3D0]">
+                            RDY
+                          </span>
+                        ) : null}
+                        {m.score_p1 != null ? <span>{m.score_p1}</span> : null}
+                        {info.p1Win ? (
+                          <span className="text-[10px] text-[#34D399]">WIN</span>
+                        ) : null}
+                      </div>
                     </div>
                     <div
-                      className={`flex items-center justify-between ${
+                      className={`flex items-center justify-between gap-2 ${
                         info.p2Win
                           ? "font-semibold text-[#F4F6F8]"
                           : info.hasWinner
@@ -290,41 +653,38 @@ export function BracketTree({
                             : "text-[#D4D8DF]"
                       }`}
                     >
-                      <span className="font-mono">{info.p2}</span>
-                      {info.p2Win ? (
-                        <span className="font-mono text-[10px] text-[#34D399]">WIN</span>
-                      ) : null}
+                      <span className="truncate">{info.p2}</span>
+                      <div className="flex shrink-0 items-center gap-1.5 font-mono tabular-nums">
+                        {m.p2_ready && m.status === "pending" ? (
+                          <span className="rounded border border-[#34D399]/35 bg-[#34D399]/10 px-1 py-0.5 text-[9px] font-semibold text-[#A7F3D0]">
+                            RDY
+                          </span>
+                        ) : null}
+                        {m.score_p2 != null ? <span>{m.score_p2}</span> : null}
+                        {info.p2Win ? (
+                          <span className="text-[10px] text-[#34D399]">WIN</span>
+                        ) : null}
+                      </div>
                     </div>
                   </div>
-                  {canInteract ? (
-                    <div className="flex items-center gap-1.5 border-t border-white/[0.06] bg-white/[0.015] px-2.5 py-2">
-                      <button
-                        type="button"
-                        onClick={() => onSelectReport(m.id)}
-                        className="btn-secondary flex-1 py-1 text-xs"
-                      >
-                        Lapor
-                      </button>
-                      {isOrganizerOrAdmin ? (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => onVerify(m.id)}
-                            className="btn-primary flex-1 py-1 text-xs"
-                          >
-                            Verify
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => onEvaluate(m.id)}
-                            className="btn-secondary px-2.5 py-1 font-mono text-xs"
-                          >
-                            AI
-                          </button>
-                        </>
-                      ) : null}
-                    </div>
-                  ) : null}
+                  <MatchMetaStrip m={m} />
+                  <MatchActions
+                    m={m}
+                    hasBothSlots={info.hasBothSlots}
+                    canInteract={canInteract}
+                    isOfficial={effectiveOfficial}
+                    canCorrect={effectiveCanCorrect}
+                    tournamentStatus={tournamentStatus}
+                    onSelectReport={onSelectReport}
+                    onVerify={onVerify}
+                    onEvaluate={onEvaluate}
+                    onConfirm={onConfirm}
+                    onReject={onReject}
+                    onWalkover={onWalkover}
+                    onSelectCorrect={onSelectCorrect}
+                    onReady={onReady}
+                    onEditMeta={onEditMeta}
+                  />
                 </div>
               );
             })}

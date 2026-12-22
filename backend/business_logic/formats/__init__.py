@@ -13,8 +13,10 @@ FORMAT_REGISTRY = {
 }
 
 
-def get_format(name: str) -> ITournamentFormat:
+def get_format(name: str, **kwargs) -> ITournamentFormat:
     cls = FORMAT_REGISTRY.get(name)
     if cls is None:
         raise InvalidInputError(f"Format turnamen '{name}' tidak dikenal")
+    if kwargs:
+        return cls(**kwargs)
     return cls()

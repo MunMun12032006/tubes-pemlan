@@ -24,6 +24,10 @@ export default function LoginPage() {
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
+  const showDemoAccounts =
+    process.env.NODE_ENV !== "production" ||
+    process.env.NEXT_PUBLIC_SHOW_DEMO_ACCOUNTS === "true";
+
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     setError(null);
@@ -142,34 +146,36 @@ export default function LoginPage() {
           </form>
 
           {/* 1-Click Demo Account Pills */}
-          <div className="space-y-2.5 border-t border-white/[0.07] pt-5">
-            <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-wider text-[#A3AAB6]">
-              <span>Isi Cepat Akun Demo</span>
-              <span className="text-[#CBD2DC]">pw: {DEMO_PASSWORD}</span>
+          {showDemoAccounts ? (
+            <div className="space-y-2.5 border-t border-white/[0.07] pt-5">
+              <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-wider text-[#A3AAB6]">
+                <span>Isi Cepat Akun Demo</span>
+                <span className="text-[#CBD2DC]">pw: {DEMO_PASSWORD}</span>
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                {DEMO_ACCOUNTS.map((acc) => {
+                  const Icon = acc.icon;
+                  const active = email === acc.email;
+                  return (
+                    <button
+                      key={acc.email}
+                      type="button"
+                      onClick={() => fillDemo(acc.email)}
+                      className={`flex flex-col items-start gap-1 rounded-md border px-2.5 py-2 text-left transition-colors ${
+                        active
+                          ? "border-white/35 bg-white/[0.1] text-white"
+                          : "border-white/[0.1] bg-white/[0.03] text-[#CBD2DC] hover:border-white/[0.2] hover:text-white"
+                      }`}
+                    >
+                      <Icon className="h-3.5 w-3.5" />
+                      <span className="text-xs font-medium">{acc.label}</span>
+                      <span className="font-mono text-[10px] text-[#A3AAB6]">{acc.role}</span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-            <div className="grid grid-cols-3 gap-2">
-              {DEMO_ACCOUNTS.map((acc) => {
-                const Icon = acc.icon;
-                const active = email === acc.email;
-                return (
-                  <button
-                    key={acc.email}
-                    type="button"
-                    onClick={() => fillDemo(acc.email)}
-                    className={`flex flex-col items-start gap-1 rounded-md border px-2.5 py-2 text-left transition-colors ${
-                      active
-                        ? "border-white/35 bg-white/[0.1] text-white"
-                        : "border-white/[0.1] bg-white/[0.03] text-[#CBD2DC] hover:border-white/[0.2] hover:text-white"
-                    }`}
-                  >
-                    <Icon className="h-3.5 w-3.5" />
-                    <span className="text-xs font-medium">{acc.label}</span>
-                    <span className="font-mono text-[10px] text-[#A3AAB6]">{acc.role}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+          ) : null}
 
           <p className="text-center text-xs text-[#636A75]">
             Belum punya akun?{" "}

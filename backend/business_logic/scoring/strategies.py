@@ -32,8 +32,9 @@ class RoundScoring(IScoringStrategy):
             raise InvalidInputError("Round score membutuhkan tepat 2 peserta")
         a, b = entries
         if self.allow_draw and a.score == b.score:
-            if a.score < 0 or a.score > self.best_of:
-                raise InvalidInputError(f"Skor seri harus berada di antara 0 dan {self.best_of}")
+            max_draw = self.best_of // 2
+            if a.score < 0 or a.score > max_draw:
+                raise InvalidInputError(f"Skor seri harus berada di antara 0 dan {max_draw}")
             return {a.participant_id: a.score, b.participant_id: b.score}
         high, low = max(a.score, b.score), min(a.score, b.score)
         if low < 0 or high != self.wins_needed or low >= self.wins_needed:
