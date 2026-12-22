@@ -115,6 +115,17 @@ def change_password(body: ChangePasswordRequest, request: Request,
     return MessageOut(message="Password berhasil diperbarui")
 
 
+@router.get("/admin/users", response_model=list[UserOut], tags=["Admin"])
+def list_admin_users(
+    q: str | None = Query(default=None, max_length=100),
+    limit: int = Query(default=100, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    _admin: User = Depends(require_roles("admin")),
+    auth: AuthService = Depends(get_auth_service),
+):
+    return auth.list_users(q=q, limit=limit, offset=offset)
+
+
 @router.patch("/admin/users/{user_id}/status", response_model=UserOut, tags=["Admin"])
 def set_user_status(user_id: int, body: UserStatusUpdate, request: Request,
                     admin: User = Depends(require_roles("admin")),
@@ -725,9 +736,17 @@ def list_teams(
     q: str | None = Query(default=None, max_length=100),
     limit: int = Query(default=100, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
+    viewer: User | None = Depends(get_optional_current_user),
     svc: TeamService = Depends(get_team_service),
 ):
-    return svc.list_teams(game_id=game_id, q=q, limit=limit, offset=offset)
+    return svc.list_teams(
+        game_id=game_id,
+        q=q,
+        limit=limit,
+        offset=offset,
+        viewer_id=viewer.id if viewer else None,
+        viewer_role=viewer.role if viewer else None,
+    )
 
 
 @router.post("/teams/join", response_model=TeamDetailOut, status_code=201, tags=["Teams"])
@@ -740,8 +759,16 @@ def join_team_by_code(body: TeamJoinByCodeRequest, request: Request,
 
 
 @router.get("/teams/{team_id}", response_model=TeamDetailOut, tags=["Teams"])
-def get_team(team_id: int, svc: TeamService = Depends(get_team_service)):
-    return svc.get_team_detail(team_id)
+def get_team(
+    team_id: int,
+    viewer: User | None = Depends(get_optional_current_user),
+    svc: TeamService = Depends(get_team_service),
+):
+    return svc.get_team_detail(
+        team_id,
+        viewer_id=viewer.id if viewer else None,
+        viewer_role=viewer.role if viewer else None,
+    )
 
 
 @router.delete("/teams/{team_id}", status_code=204, tags=["Teams"])

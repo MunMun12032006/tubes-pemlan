@@ -11,6 +11,8 @@ interface BracketTreeProps {
   isMatchOfficial?: boolean;
   canCorrectScore?: boolean;
   tournamentStatus?: string;
+  currentUserId?: number | null;
+  myTeamIds?: number[];
   onSelectReport: (matchId: number) => void;
   onVerify: (matchId: number) => void;
   onEvaluate: (matchId: number) => void;
@@ -21,6 +23,7 @@ interface BracketTreeProps {
   onSelectBattleRoyale?: (match: MatchOut) => void;
   onReady?: (matchId: number) => void;
   onEditMeta?: (match: MatchOut) => void;
+  onFlagMatch?: (match: MatchOut) => void;
 }
 
 function getParticipantLabels(m: MatchOut): {
@@ -118,6 +121,8 @@ function MatchActions({
   isOfficial,
   canCorrect,
   tournamentStatus,
+  currentUserId,
+  myTeamIds,
   onSelectReport,
   onVerify,
   onEvaluate,
@@ -127,6 +132,7 @@ function MatchActions({
   onSelectCorrect,
   onReady,
   onEditMeta,
+  onFlagMatch,
 }: {
   m: MatchOut;
   hasBothSlots: boolean;
@@ -134,6 +140,8 @@ function MatchActions({
   isOfficial: boolean;
   canCorrect: boolean;
   tournamentStatus?: string;
+  currentUserId?: number | null;
+  myTeamIds?: number[];
   onSelectReport: (matchId: number) => void;
   onVerify: (matchId: number) => void;
   onEvaluate: (matchId: number) => void;
@@ -143,23 +151,43 @@ function MatchActions({
   onSelectCorrect?: (match: MatchOut) => void;
   onReady?: (matchId: number) => void;
   onEditMeta?: (match: MatchOut) => void;
+  onFlagMatch?: (match: MatchOut) => void;
 }) {
-  const isOngoing = !tournamentStatus || tournamentStatus === "ongoing";
-  if (!canInteract || !hasBothSlots || !isOngoing) return null;
+  if (!canInteract || !hasBothSlots) return null;
 
-  const canReady = m.status === "pending" && Boolean(onReady);
-  const canReport = m.status === "pending" || m.status === "reported";
-  const canConfirm = m.status === "reported" && Boolean(onConfirm);
-  const canVerify = isOfficial && (m.status === "reported" || m.status === "disputed");
+  const isOngoing = !tournamentStatus || tournamentStatus === "ongoing";
+  const hasIdentityGuard = currentUserId !== undefined || myTeamIds !== undefined;
+  const isTeamMatch = m.team1_id != null || m.team2_id != null;
+  const myTeamIdSet = new Set(myTeamIds ?? []);
+  const isMatchParticipant = !hasIdentityGuard
+    ? true
+    : isTeamMatch
+      ? (m.team1_id != null && myTeamIdSet.has(m.team1_id)) ||
+        (m.team2_id != null && myTeamIdSet.has(m.team2_id))
+      : currentUserId != null &&
+        (m.player1_id === currentUserId || m.player2_id === currentUserId);
+
+  const canReady = isOngoing && isMatchParticipant && m.status === "pending" && Boolean(onReady);
+  const canReport =
+    isOngoing && isMatchParticipant && (m.status === "pending" || m.status === "reported");
+  const canConfirm =
+    isOngoing && isMatchParticipant && m.status === "reported" && Boolean(onConfirm);
+  const canVerify =
+    isOngoing && isOfficial && (m.status === "reported" || m.status === "disputed");
   const canReject =
-    isOfficial && (m.status === "reported" || m.status === "disputed") && Boolean(onReject);
-  const canWo = isOfficial && m.status !== "verified" && Boolean(onWalkover);
+    isOngoing &&
+    isOfficial &&
+    (m.status === "reported" || m.status === "disputed") &&
+    Boolean(onReject);
+  const canWo = isOngoing && isOfficial && m.status !== "verified" && Boolean(onWalkover);
   const canCorrectBtn =
+    isOngoing &&
     canCorrect &&
     (m.status === "verified" || m.status === "disputed" || m.status === "reported") &&
     Boolean(onSelectCorrect);
-  const canAi = isOfficial && m.status !== "pending";
-  const canLobby = isOfficial && Boolean(onEditMeta);
+  const canAi = isOngoing && isOfficial && m.status !== "pending";
+  const canLobby = isOngoing && isOfficial && Boolean(onEditMeta);
+  const canFlag = Boolean(onFlagMatch);
 
   if (
     !canReady &&
@@ -170,7 +198,8 @@ function MatchActions({
     !canWo &&
     !canCorrectBtn &&
     !canAi &&
-    !canLobby
+    !canLobby &&
+    !canFlag
   ) {
     return null;
   }
@@ -258,6 +287,15 @@ function MatchActions({
           AI
         </button>
       ) : null}
+      {canFlag ? (
+        <button
+          type="button"
+          onClick={() => onFlagMatch?.(m)}
+          className="rounded border border-[#FF4655]/25 bg-[#FF4655]/[0.06] px-2 py-1 text-[11px] font-medium text-[#FF858F] transition-colors hover:bg-[#FF4655]/15"
+        >
+          Laporkan Match
+        </button>
+      ) : null}
     </div>
   );
 }
@@ -270,6 +308,8 @@ export function BracketTree({
   isMatchOfficial,
   canCorrectScore,
   tournamentStatus,
+  currentUserId,
+  myTeamIds,
   onSelectReport,
   onVerify,
   onEvaluate,
@@ -280,6 +320,7 @@ export function BracketTree({
   onSelectBattleRoyale,
   onReady,
   onEditMeta,
+  onFlagMatch,
 }: BracketTreeProps) {
   const effectiveOfficial = isMatchOfficial ?? isOrganizerOrAdmin;
   const effectiveCanCorrect = canCorrectScore ?? isOrganizerOrAdmin;
@@ -383,9 +424,13 @@ export function BracketTree({
 
                 <MatchMetaStrip m={m} />
 
-                {effectiveOfficial && isOngoing && (onSelectBattleRoyale || onEditMeta) ? (
-                  <div className="flex gap-2 border-t border-white/[0.08] bg-white/[0.025] px-3 py-2">
-                    {onSelectBattleRoyale && (m.status !== "verified" || effectiveCanCorrect) ? (
+                {(effectiveOfficial && isOngoing && (onSelectBattleRoyale || onEditMeta)) ||
+                (canInteract && onFlagMatch) ? (
+                  <div className="flex flex-wrap gap-2 border-t border-white/[0.08] bg-white/[0.025] px-3 py-2">
+                    {effectiveOfficial &&
+                    isOngoing &&
+                    onSelectBattleRoyale &&
+                    (m.status !== "verified" || effectiveCanCorrect) ? (
                       <button
                         type="button"
                         onClick={() => onSelectBattleRoyale(m)}
@@ -398,13 +443,22 @@ export function BracketTree({
                         {m.status === "verified" ? "Koreksi Placements" : "Input Placements"}
                       </button>
                     ) : null}
-                    {onEditMeta ? (
+                    {effectiveOfficial && isOngoing && onEditMeta ? (
                       <button
                         type="button"
                         onClick={() => onEditMeta(m)}
                         className="btn-secondary py-1.5 font-mono text-xs"
                       >
                         Lobby
+                      </button>
+                    ) : null}
+                    {canInteract && onFlagMatch ? (
+                      <button
+                        type="button"
+                        onClick={() => onFlagMatch(m)}
+                        className="rounded border border-[#FF4655]/25 bg-[#FF4655]/[0.06] px-2.5 py-1.5 text-xs font-medium text-[#FF858F] transition-colors hover:bg-[#FF4655]/15"
+                      >
+                        Laporkan Match
                       </button>
                     ) : null}
                   </div>
@@ -534,6 +588,8 @@ export function BracketTree({
                             isOfficial={effectiveOfficial}
                             canCorrect={effectiveCanCorrect}
                             tournamentStatus={tournamentStatus}
+                            currentUserId={currentUserId}
+                            myTeamIds={myTeamIds}
                             onSelectReport={onSelectReport}
                             onVerify={onVerify}
                             onEvaluate={onEvaluate}
@@ -543,6 +599,7 @@ export function BracketTree({
                             onSelectCorrect={onSelectCorrect}
                             onReady={onReady}
                             onEditMeta={onEditMeta}
+                            onFlagMatch={onFlagMatch}
                           />
                         </div>
 
@@ -675,6 +732,8 @@ export function BracketTree({
                     isOfficial={effectiveOfficial}
                     canCorrect={effectiveCanCorrect}
                     tournamentStatus={tournamentStatus}
+                    currentUserId={currentUserId}
+                    myTeamIds={myTeamIds}
                     onSelectReport={onSelectReport}
                     onVerify={onVerify}
                     onEvaluate={onEvaluate}
@@ -684,6 +743,7 @@ export function BracketTree({
                     onSelectCorrect={onSelectCorrect}
                     onReady={onReady}
                     onEditMeta={onEditMeta}
+                    onFlagMatch={onFlagMatch}
                   />
                 </div>
               );

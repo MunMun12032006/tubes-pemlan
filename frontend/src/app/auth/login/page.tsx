@@ -24,9 +24,7 @@ export default function LoginPage() {
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
-  const showDemoAccounts =
-    process.env.NODE_ENV !== "production" ||
-    process.env.NEXT_PUBLIC_SHOW_DEMO_ACCOUNTS === "true";
+  const showDemoAccounts = process.env.NEXT_PUBLIC_SHOW_DEMO_ACCOUNTS !== "false";
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();

@@ -76,6 +76,16 @@ class TeamRepository:
         stmt = select(TeamMember.user_id).where(TeamMember.team_id == team_id)
         return set(self.db.scalars(stmt).all())
 
+    def list_team_ids_for_user(self, user_id: int, team_ids: list[int]) -> set[int]:
+        ids = list(set(team_ids))
+        if not ids:
+            return set()
+        stmt = select(TeamMember.team_id).where(
+            TeamMember.user_id == user_id,
+            TeamMember.team_id.in_(ids),
+        )
+        return set(self.db.scalars(stmt).all())
+
     def count_members(self, team_id: int) -> int:
         stmt = select(func.count()).select_from(TeamMember).where(TeamMember.team_id == team_id)
         return self.db.scalar(stmt) or 0

@@ -44,7 +44,12 @@ class TeamService:
                 return code
         return "".join(secrets.choice(_INVITE_ALPHABET) for _ in range(length + 4))
 
-    def _team_to_summary(self, team: Team, member_count: int | None = None) -> dict:
+    def _team_to_summary(
+        self,
+        team: Team,
+        member_count: int | None = None,
+        include_invite_code: bool = False,
+    ) -> dict:
         return {
             "id": team.id,
             "name": team.name,
@@ -52,7 +57,7 @@ class TeamService:
             "game_id": team.game_id,
             "leader_id": team.leader_id,
             "description": team.description,
-            "invite_code": team.invite_code,
+            "invite_code": team.invite_code if include_invite_code else None,
             "member_count": (
                 member_count if member_count is not None else self.team_repo.count_members(team.id)
             ),
@@ -96,7 +101,7 @@ class TeamService:
         )
         self.team_repo.add(TeamMember(team_id=team.id, user_id=actor_id, role="leader"))
         self.team_repo.commit()
-        return self.get_team_detail(team.id)
+        return self.get_team_detail(team.id, viewer_id=actor_id)
 
     def list_teams(
         self,
@@ -104,16 +109,54 @@ class TeamService:
         q: str | None = None,
         limit: int = 100,
         offset: int = 0,
+        viewer_id: int | None = None,
+        viewer_role: str | None = None,
     ) -> list[dict]:
         teams = self.team_repo.list_teams(game_id=game_id, q=q, limit=limit, offset=offset)
         counts = self.team_repo.count_members_by_team_ids([t.id for t in teams])
-        return [self._team_to_summary(t, member_count=counts.get(t.id, 0)) for t in teams]
+        if viewer_id is not None and viewer_role is None:
+            viewer = self.user_repo.get_by_id(viewer_id)
+            viewer_role = viewer.role if viewer else None
+        is_admin = viewer_role == "admin"
+        member_team_ids = (
+            self.team_repo.list_team_ids_for_user(viewer_id, [t.id for t in teams])
+            if viewer_id is not None and not is_admin
+            else set()
+        )
+        return [
+            self._team_to_summary(
+                t,
+                member_count=counts.get(t.id, 0),
+                include_invite_code=is_admin
+                or (
+                    viewer_id is not None
+                    and (t.leader_id == viewer_id or t.id in member_team_ids)
+                ),
+            )
+            for t in teams
+        ]
 
-    def get_team_detail(self, team_id: int) -> dict:
+    def get_team_detail(
+        self,
+        team_id: int,
+        viewer_id: int | None = None,
+        viewer_role: str | None = None,
+    ) -> dict:
         team = self._get_team(team_id)
-        members = [self._member_to_dict(m) for m in self.team_repo.list_members(team.id)]
-        summary = self._team_to_summary(team)
-        summary["members"] = members
+        if viewer_id is not None and viewer_role is None:
+            viewer = self.user_repo.get_by_id(viewer_id)
+            viewer_role = viewer.role if viewer else None
+        member_rows = self.team_repo.list_members(team.id)
+        can_see_invite_code = viewer_role == "admin" or (
+            viewer_id is not None
+            and (team.leader_id == viewer_id or any(m.user_id == viewer_id for m in member_rows))
+        )
+        summary = self._team_to_summary(
+            team,
+            member_count=len(member_rows),
+            include_invite_code=can_see_invite_code,
+        )
+        summary["members"] = [self._member_to_dict(m) for m in member_rows]
         return summary
 
     def add_member_by_username(self, team_id: int, actor_id: int, username: str) -> dict:
@@ -185,7 +228,7 @@ class TeamService:
         team.leader_id = new_leader_id
         self.team_repo.commit()
         self.notifier.notify(new_leader_id, f"Kamu kini menjadi kapten tim '{team.name}'")
-        return self.get_team_detail(team.id)
+        return self.get_team_detail(team.id, viewer_id=actor_id)
 
     def delete_team(self, team_id: int, actor_id: int) -> bool:
         team = self._get_team(team_id)
@@ -240,7 +283,7 @@ class TeamService:
                 team.leader_id,
                 f"{actor.username} bergabung ke tim '{team.name}' via kode undangan",
             )
-        return self.get_team_detail(team.id)
+        return self.get_team_detail(team.id, viewer_id=actor_id)
 
     def get_team_history(self, team_id: int) -> dict:
         team = self._get_team(team_id)

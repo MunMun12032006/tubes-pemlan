@@ -1,3 +1,4 @@
+from datetime import datetime, timedelta, timezone
 import os
 import subprocess
 import sys
@@ -618,16 +619,13 @@ def test_e6_approval_waitlist_autopromote_and_custom_fields():
 # ---------- Alembic Migration Roundtrip Test ----------
 def test_alembic_fase_e_upgrade_downgrade_roundtrip(tmp_path: Path):
     backend_dir = Path(__file__).resolve().parent.parent
-    alembic_exe = backend_dir.parent / ".venv" / "Scripts" / "alembic.exe"
-    if not alembic_exe.exists():
-        alembic_exe = Path(sys.executable).parent / "alembic"
     db_file = tmp_path / "migration_e.db"
     env = {
         **os.environ,
         "DATABASE_URL": f"sqlite:///{db_file.as_posix()}",
     }
     up = subprocess.run(
-        [str(alembic_exe), "upgrade", "head"],
+        [sys.executable, "-m", "alembic", "upgrade", "head"],
         cwd=str(backend_dir),
         env=env,
         capture_output=True,
@@ -635,7 +633,7 @@ def test_alembic_fase_e_upgrade_downgrade_roundtrip(tmp_path: Path):
     )
     assert up.returncode == 0, up.stderr + up.stdout
     down = subprocess.run(
-        [str(alembic_exe), "downgrade", "d4b8f6a0e525"],
+        [sys.executable, "-m", "alembic", "downgrade", "d4b8f6a0e525"],
         cwd=str(backend_dir),
         env=env,
         capture_output=True,
@@ -643,10 +641,282 @@ def test_alembic_fase_e_upgrade_downgrade_roundtrip(tmp_path: Path):
     )
     assert down.returncode == 0, down.stderr + down.stdout
     up2 = subprocess.run(
-        [str(alembic_exe), "upgrade", "head"],
+        [sys.executable, "-m", "alembic", "upgrade", "head"],
         cwd=str(backend_dir),
         env=env,
         capture_output=True,
         text=True,
     )
     assert up2.returncode == 0, up2.stderr + up2.stdout
+
+
+# ---------- Targeted Audit Patch Regression Tests ----------
+def test_team_invite_code_privacy():
+    client, sf = _create_app_client()
+    admin = _create_admin(client, sf, username="admin_inv", email="admininv@test.com")
+    org = _reg_login(client, "org_inv", "orginv@test.com", "organizer")
+    cap = _reg_login(client, "cap_inv", "capinv@test.com", "player")
+    mem = _reg_login(client, "mem_inv", "meminv@test.com", "player")
+    outsider = _reg_login(client, "out_inv", "outinv@test.com", "player")
+    game = _create_game(client, org["headers"], "MLBB Invite Test", participant_type="team", team_size=2)
+
+    created = client.post(
+        "/api/teams",
+        json={"name": "Invite Guard Squad", "tag": "IGS", "game_id": game["id"]},
+        headers=cap["headers"],
+    )
+    assert created.status_code == 201, created.text
+    team = created.json()
+    code = team["invite_code"]
+    assert code
+
+    join = client.post(
+        "/api/teams/join",
+        json={"invite_code": code},
+        headers=mem["headers"],
+    )
+    assert join.status_code == 201, join.text
+    assert join.json()["invite_code"] == code
+
+    # Guest cannot see invite_code on list or detail
+    guest_list = client.get("/api/teams").json()
+    assert guest_list[0]["invite_code"] is None
+    guest_detail = client.get(f"/api/teams/{team['id']}").json()
+    assert guest_detail["invite_code"] is None
+
+    # Non-member cannot see invite_code on list or detail
+    out_list = client.get("/api/teams", headers=outsider["headers"]).json()
+    assert out_list[0]["invite_code"] is None
+    out_detail = client.get(f"/api/teams/{team['id']}", headers=outsider["headers"]).json()
+    assert out_detail["invite_code"] is None
+
+    # Captain, member, and admin CAN see invite_code
+    for actor in (cap, mem, admin):
+        lst = client.get("/api/teams", headers=actor["headers"]).json()
+        assert lst[0]["invite_code"] == code
+        det = client.get(f"/api/teams/{team['id']}", headers=actor["headers"]).json()
+        assert det["invite_code"] == code
+
+
+def test_registration_close_at_enforced_utc():
+    from models import Tournament
+
+    client, sf = _create_app_client()
+    org = _reg_login(client, "org_dl", "orgdl@test.com", "organizer")
+    p1 = _reg_login(client, "p1_dl", "p1dl@test.com", "player")
+    p2 = _reg_login(client, "p2_dl", "p2dl@test.com", "player")
+    game = _create_game(client, org["headers"], "Tekken Deadline Test")
+
+    past_close = (datetime.now(timezone.utc) - timedelta(minutes=10)).isoformat()
+    future_close = (datetime.now(timezone.utc) + timedelta(hours=2)).isoformat()
+
+    t_closed = client.post(
+        "/api/tournaments",
+        json={
+            "name": "Deadline Passed Cup",
+            "game_id": game["id"],
+            "format": "single_elimination",
+            "max_participants": 4,
+            "registration_close_at": past_close,
+        },
+        headers=org["headers"],
+    ).json()
+    assert client.post(
+        f"/api/tournaments/{t_closed['id']}/status",
+        json={"status": "open"},
+        headers=org["headers"],
+    ).status_code == 200
+    r_closed = client.post(
+        f"/api/tournaments/{t_closed['id']}/register",
+        json={"in_game_id": "DL#1"},
+        headers=p1["headers"],
+    )
+    assert r_closed.status_code == 409, r_closed.text
+
+    # Naive UTC timestamp stored directly in SQLite also rejected safely
+    with sf() as db:
+        t_row = db.get(Tournament, t_closed["id"])
+        t_row.registration_close_at = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(minutes=5)
+        db.commit()
+    r_naive = client.post(
+        f"/api/tournaments/{t_closed['id']}/register",
+        json={"in_game_id": "DL#2"},
+        headers=p2["headers"],
+    )
+    assert r_naive.status_code == 409, r_naive.text
+
+    t_open = client.post(
+        "/api/tournaments",
+        json={
+            "name": "Deadline Open Cup",
+            "game_id": game["id"],
+            "format": "single_elimination",
+            "max_participants": 4,
+            "registration_close_at": future_close,
+        },
+        headers=org["headers"],
+    ).json()
+    assert client.post(
+        f"/api/tournaments/{t_open['id']}/status",
+        json={"status": "open"},
+        headers=org["headers"],
+    ).status_code == 200
+    r_open = client.post(
+        f"/api/tournaments/{t_open['id']}/register",
+        json={"in_game_id": "OPEN#1"},
+        headers=p1["headers"],
+    )
+    assert r_open.status_code == 201, r_open.text
+
+
+def test_reapply_after_rejected_individual_and_team():
+    client, _ = _create_app_client()
+    org = _reg_login(client, "org_re", "orgre@test.com", "organizer")
+    p1 = _reg_login(client, "p1_re", "p1re@test.com", "player")
+    cap = _reg_login(client, "cap_re", "capre@test.com", "player")
+    _reg_login(client, "mem_re", "memre@test.com", "player")
+    _reg_login(client, "sub_re", "subre@test.com", "player")
+    game_ind = _create_game(client, org["headers"], "Tekken Reapply")
+    game_team = _create_game(client, org["headers"], "MLBB Reapply", participant_type="team", team_size=2)
+
+    # Individual flow
+    t_ind = client.post(
+        "/api/tournaments",
+        json={
+            "name": "Reapply Ind Cup",
+            "game_id": game_ind["id"],
+            "format": "single_elimination",
+            "max_participants": 4,
+            "require_approval": True,
+            "registration_fields": [{"key": "discord", "label": "Discord", "required": True}],
+        },
+        headers=org["headers"],
+    ).json()
+    assert client.post(
+        f"/api/tournaments/{t_ind['id']}/status",
+        json={"status": "open"},
+        headers=org["headers"],
+    ).status_code == 200
+
+    first = client.post(
+        f"/api/tournaments/{t_ind['id']}/register",
+        json={"in_game_id": "OLD#01", "custom_answers": {"discord": "old#1234"}},
+        headers=p1["headers"],
+    )
+    assert first.status_code == 201, first.text
+    first_reg = first.json()
+    assert first_reg["approval_status"] == "pending"
+
+    rej = client.post(
+        f"/api/registrations/{first_reg['id']}/reject",
+        json={"reason": "ID discord belum sesuai aturan"},
+        headers=org["headers"],
+    )
+    assert rej.status_code == 200, rej.text
+    assert rej.json()["approval_status"] == "rejected"
+    assert rej.json()["is_active"] is False
+
+    reapply = client.post(
+        f"/api/tournaments/{t_ind['id']}/register",
+        json={"in_game_id": "NEW#99", "custom_answers": {"discord": "new#5678"}},
+        headers=p1["headers"],
+    )
+    assert reapply.status_code == 201, reapply.text
+    re_reg = reapply.json()
+    assert re_reg["id"] == first_reg["id"]
+    assert re_reg["approval_status"] == "pending"
+    assert re_reg["is_active"] is True
+    assert re_reg["in_game_id"] == "NEW#99"
+    assert re_reg["custom_answers"] == {"discord": "new#5678"}
+
+    dup = client.post(
+        f"/api/tournaments/{t_ind['id']}/register",
+        json={"in_game_id": "DUP#00", "custom_answers": {"discord": "dup#0000"}},
+        headers=p1["headers"],
+    )
+    assert dup.status_code == 409
+
+    # Team flow
+    team = client.post(
+        "/api/teams",
+        json={"name": "Reapply Squad", "tag": "RPL", "game_id": game_team["id"]},
+        headers=cap["headers"],
+    ).json()
+    client.post(f"/api/teams/{team['id']}/members", json={"username": "mem_re"}, headers=cap["headers"])
+
+    t_team = client.post(
+        "/api/tournaments",
+        json={
+            "name": "Reapply Team Cup",
+            "game_id": game_team["id"],
+            "format": "single_elimination",
+            "max_participants": 4,
+            "require_approval": True,
+        },
+        headers=org["headers"],
+    ).json()
+    assert client.post(
+        f"/api/tournaments/{t_team['id']}/status",
+        json={"status": "open"},
+        headers=org["headers"],
+    ).status_code == 200
+
+    t_first = client.post(
+        f"/api/tournaments/{t_team['id']}/register",
+        json={"team_id": team["id"], "in_game_id": "T-OLD"},
+        headers=cap["headers"],
+    )
+    assert t_first.status_code == 201, t_first.text
+    t_first_reg = t_first.json()
+    assert client.post(
+        f"/api/registrations/{t_first_reg['id']}/reject",
+        json={"reason": "Lengkapi anggota cadangan dahulu"},
+        headers=org["headers"],
+    ).status_code == 200
+
+    client.post(f"/api/teams/{team['id']}/members", json={"username": "sub_re"}, headers=cap["headers"])
+    t_reapply = client.post(
+        f"/api/tournaments/{t_team['id']}/register",
+        json={"team_id": team["id"], "in_game_id": "T-NEW"},
+        headers=cap["headers"],
+    )
+    assert t_reapply.status_code == 201, t_reapply.text
+    t_re_reg = t_reapply.json()
+    assert t_re_reg["id"] == t_first_reg["id"]
+    assert t_re_reg["approval_status"] == "pending"
+    assert t_re_reg["is_active"] is True
+    assert t_re_reg["in_game_id"] == "T-NEW"
+    roster_names = {m["username"] for m in t_re_reg["roster_snapshot"]}
+    assert {"cap_re", "mem_re", "sub_re"}.issubset(roster_names)
+
+
+def test_admin_list_users_rbac_and_search():
+    client, sf = _create_app_client()
+    admin = _create_admin(client, sf, username="admin_lu", email="adminlu@test.com")
+    org = _reg_login(client, "org_lu", "orglu@test.com", "organizer")
+    p1 = _reg_login(client, "alpha_user", "alpha@test.com", "player")
+    _reg_login(client, "beta_user", "beta@test.com", "player")
+
+    assert client.get("/api/admin/users").status_code == 401
+    assert client.get("/api/admin/users", headers=p1["headers"]).status_code == 403
+    assert client.get("/api/admin/users", headers=org["headers"]).status_code == 403
+
+    # Suspend alpha_user and ensure it stays visible to admin
+    st = client.patch(
+        f"/api/admin/users/{p1['user']['id']}/status",
+        json={"is_active": False},
+        headers=admin["headers"],
+    )
+    assert st.status_code == 200, st.text
+
+    all_users = client.get("/api/admin/users", headers=admin["headers"])
+    assert all_users.status_code == 200, all_users.text
+    names = {u["username"] for u in all_users.json()}
+    assert {"admin_lu", "org_lu", "alpha_user", "beta_user"}.issubset(names)
+
+    filtered = client.get("/api/admin/users?q=alpha", headers=admin["headers"])
+    assert filtered.status_code == 200
+    items = filtered.json()
+    assert len(items) == 1
+    assert items[0]["username"] == "alpha_user"
+    assert items[0]["is_active"] is False

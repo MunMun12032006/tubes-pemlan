@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { ArrowLeft, Calendar, Copy, Download, Link2, Lock, Megaphone, Trash2, Users } from "lucide-react";
@@ -122,6 +122,22 @@ export default function TournamentDetailPage() {
     isCoOrganizerOrHigher || detail?.my_staff_role === "referee"
   );
   const isOrganizerOrAdmin = isCoOrganizerOrHigher;
+  const myTeamIds = useMemo(() => {
+    if (!user) return [];
+    const ids = new Set<number>(myTeams.map((t) => t.id));
+    for (const r of registrations) {
+      if (
+        r.team_id != null &&
+        r.roster_snapshot?.some((member) => member.user_id === user.id)
+      ) {
+        ids.add(r.team_id);
+      }
+    }
+    return Array.from(ids);
+  }, [user, myTeams, registrations]);
+
+  const [flagMatch, setFlagMatch] = useState<MatchOut | null>(null);
+  const [flagReason, setFlagReason] = useState("");
 
   const loadAll = useCallback(
     async (silent = false) => {
@@ -320,6 +336,30 @@ export default function TournamentDetailPage() {
     setWalkoverMatch(null);
     setBrMatch(null);
     setMetaMatch(null);
+    setFlagMatch(null);
+  }
+
+  function openFlagMatchForm(m: MatchOut) {
+    closeMatchForms();
+    setFlagReason("");
+    setFlagMatch(m);
+  }
+
+  async function handleFlagMatchSubmit(e: FormEvent) {
+    e.preventDefault();
+    if (!flagMatch) return;
+    await runAction(async () => {
+      await apiFetch("/api/reports", {
+        method: "POST",
+        body: JSON.stringify({
+          target_type: "match",
+          target_id: flagMatch.id,
+          reason: flagReason.trim(),
+        }),
+      });
+      setFlagMatch(null);
+      setFlagReason("");
+    }, `Laporan untuk Match #${flagMatch.id} telah dikirim ke moderasi Admin.`);
   }
 
   function openReportForm(matchId: number) {
@@ -885,6 +925,8 @@ export default function TournamentDetailPage() {
             isOrganizerOrAdmin={isCoOrganizerOrHigher}
             isMatchOfficial={isMatchOfficial}
             canCorrectScore={isCoOrganizerOrHigher}
+            currentUserId={user?.id ?? null}
+            myTeamIds={myTeamIds}
             onSelectReport={openReportForm}
             onSelectCorrect={openCorrectForm}
             onReady={(id) =>
@@ -894,6 +936,7 @@ export default function TournamentDetailPage() {
               )
             }
             onEditMeta={openMetaForm}
+            onFlagMatch={user ? openFlagMatchForm : undefined}
             onConfirm={(id) =>
               void runAction(
                 () => apiFetch(`/api/matches/${id}/confirm`, { method: "POST" }),
@@ -911,6 +954,43 @@ export default function TournamentDetailPage() {
             onEvaluate={(id) => void handleEvaluateMatch(id)}
             onSelectBattleRoyale={openBattleRoyaleForm}
           />
+
+          {/* Report Match Violation Form */}
+          {flagMatch ? (
+            <form onSubmit={handleFlagMatchSubmit} className="card-elevated space-y-4">
+              <div className="flex items-center justify-between border-b border-white/[0.07] pb-3">
+                <h3 className="text-sm font-semibold text-[#F4F6F8]">
+                  Laporkan Match{" "}
+                  <span className="font-mono text-[#9A9FA8]">#{flagMatch.id}</span>
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setFlagMatch(null)}
+                  className="text-xs text-[#9A9FA8] hover:text-[#F4F6F8]"
+                >
+                  Tutup
+                </button>
+              </div>
+              <div>
+                <label className="mb-1 block text-xs text-[#9A9FA8]">
+                  Alasan Laporan (wajib 5-300 karakter)
+                </label>
+                <textarea
+                  rows={3}
+                  required
+                  minLength={5}
+                  maxLength={300}
+                  value={flagReason}
+                  onChange={(e) => setFlagReason(e.target.value)}
+                  className="input-field text-xs"
+                  placeholder="Jelaskan indikasi kecurangan, manipulasi skor, atau pelanggaran match..."
+                />
+              </div>
+              <button type="submit" className="btn-primary text-xs">
+                Kirim Laporan Match
+              </button>
+            </form>
+          ) : null}
 
           {/* Match Meta (Schedule & Lobby Info) Form */}
           {metaMatch ? (

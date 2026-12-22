@@ -363,4 +363,74 @@ describe("Komponen & Formatter Obsidian Precision", () => {
     expect(screen.queryByText("EA FC 26 Weekend Open")).not.toBeInTheDocument();
     expect(screen.getAllByText("PUBG Mobile Solo Showdown").length).toBeGreaterThanOrEqual(1);
   });
+
+  it("membatasi tombol Ready, Lapor, dan Confirm di BracketTree hanya untuk peserta match dan memicu onFlagMatch", () => {
+    const onFlag = vi.fn();
+    const { rerender } = render(
+      <BracketTree
+        format="single_elimination"
+        tournamentStatus="ongoing"
+        canInteract={true}
+        isOrganizerOrAdmin={false}
+        currentUserId={99}
+        myTeamIds={[]}
+        onSelectReport={() => {}}
+        onVerify={() => {}}
+        onEvaluate={() => {}}
+        onReady={() => {}}
+        onConfirm={() => {}}
+        onFlagMatch={onFlag}
+        matches={[
+          {
+            id: 50,
+            tournament_id: 1,
+            round_number: 1,
+            match_number: 1,
+            player1_id: 1,
+            player2_id: 2,
+            player1_name: "alice",
+            player2_name: "bob",
+            status: "reported",
+          },
+        ]}
+      />
+    );
+
+    expect(screen.queryByRole("button", { name: "Ready" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Lapor" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Confirm" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Laporkan Match" }));
+    expect(onFlag).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <BracketTree
+        format="single_elimination"
+        tournamentStatus="ongoing"
+        canInteract={true}
+        isOrganizerOrAdmin={false}
+        currentUserId={99}
+        myTeamIds={[7]}
+        onSelectReport={() => {}}
+        onVerify={() => {}}
+        onEvaluate={() => {}}
+        onReady={() => {}}
+        onConfirm={() => {}}
+        matches={[
+          {
+            id: 51,
+            tournament_id: 1,
+            round_number: 1,
+            match_number: 1,
+            team1_id: 7,
+            team2_id: 8,
+            team1_name: "Garuda",
+            team2_name: "Nusantara",
+            status: "reported",
+          },
+        ]}
+      />
+    );
+    expect(screen.getByRole("button", { name: "Lapor" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Confirm" })).toBeInTheDocument();
+  });
 });

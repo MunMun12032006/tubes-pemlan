@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 import hmac
 
 from business_logic.exceptions import (
@@ -34,6 +35,12 @@ class TournamentService:
         self.notifier = notifier
         self.format_resolver = format_resolver
         self.scoring_resolver = scoring_resolver
+
+    @staticmethod
+    def _as_utc(dt: datetime) -> datetime:
+        if dt.tzinfo is None:
+            return dt.replace(tzinfo=timezone.utc)
+        return dt.astimezone(timezone.utc)
 
     # ---------- helper ----------
     def _get_tournament(self, tournament_id: int) -> Tournament:
@@ -297,7 +304,11 @@ class TournamentService:
             raise InvalidInputError("Slot peserta minimal 2")
         if format_name == "battle_royale_points" and not (1 <= total_rounds <= 12):
             raise InvalidInputError("total_rounds Battle Royale harus antara 1 dan 12")
-        if registration_close_at is not None and start_at is not None and registration_close_at > start_at:
+        if (
+            registration_close_at is not None
+            and start_at is not None
+            and self._as_utc(registration_close_at) > self._as_utc(start_at)
+        ):
             raise InvalidInputError("Waktu tutup pendaftaran tidak boleh melewati waktu mulai turnamen")
         organizer = self.repo.get_user(organizer_id)
         if organizer is None:
@@ -399,6 +410,9 @@ class TournamentService:
             raise NotFoundError(f"Turnamen {tournament_id} tidak ditemukan")
         if t.status != "open":                              # aturan bisnis 2
             raise RegistrationClosedError("Pendaftaran belum dibuka atau sudah ditutup")
+        if t.registration_close_at is not None:
+            if datetime.now(timezone.utc) >= self._as_utc(t.registration_close_at):
+                raise RegistrationClosedError("Batas waktu pendaftaran turnamen telah berakhir")
         actor = self.repo.get_user(user_id)
         if actor is None:
             raise NotFoundError("Pengguna tidak ditemukan")
@@ -453,7 +467,8 @@ class TournamentService:
                 member_user = self.repo.get_user(member.user_id)
                 if member_user is not None and member_user.role == "admin":
                     raise PermissionDeniedError("Tim yang memiliki anggota admin tidak boleh mendaftar turnamen")
-            if self.repo.find_team_registration(t.id, team.id):
+            existing = self.repo.find_team_registration(t.id, team.id)
+            if existing is not None and existing.approval_status != "rejected":
                 raise DuplicateRegistrationError("Tim ini sudah terdaftar di turnamen ini")
             conflicts = self.repo.find_conflicting_team_member_ids(
                 t.id, {m.user_id for m in members}
@@ -467,17 +482,26 @@ class TournamentService:
                 leader_acc = self.repo.get_user_game_account(user_id, t.game_id)
                 if leader_acc is not None:
                     in_game_id = leader_acc.in_game_id
-            reg = self.repo.add(
-                Registration(
-                    tournament_id=t.id,
-                    user_id=None,
-                    team_id=team.id,
-                    in_game_id=in_game_id,
-                    approval_status=approval_status,
-                    custom_answers=cleaned_answers,
-                    roster_snapshot=roster_snapshot,
+            if existing is not None:
+                existing.in_game_id = in_game_id
+                existing.approval_status = approval_status
+                existing.is_active = True
+                existing.checked_in = False
+                existing.custom_answers = cleaned_answers
+                existing.roster_snapshot = roster_snapshot
+                reg = existing
+            else:
+                reg = self.repo.add(
+                    Registration(
+                        tournament_id=t.id,
+                        user_id=None,
+                        team_id=team.id,
+                        in_game_id=in_game_id,
+                        approval_status=approval_status,
+                        custom_answers=cleaned_answers,
+                        roster_snapshot=roster_snapshot,
+                    )
                 )
-            )
             self.repo.commit()
             if approval_status == "pending":
                 self._notify_registration(
@@ -500,22 +524,32 @@ class TournamentService:
 
         if team_id is not None:
             raise BusinessRuleError("Turnamen individu tidak menerima pendaftaran tim")
-        if self.repo.find_registration(t.id, user_id):
+        existing = self.repo.find_registration(t.id, user_id)
+        if existing is not None and existing.approval_status != "rejected":
             raise DuplicateRegistrationError("Kamu sudah terdaftar di turnamen ini")
         if in_game_id is None:
             acc = self.repo.get_user_game_account(user_id, t.game_id)
             if acc is not None:
                 in_game_id = acc.in_game_id
 
-        reg = self.repo.add(
-            Registration(
-                tournament_id=t.id,
-                user_id=user_id,
-                in_game_id=in_game_id,
-                approval_status=approval_status,
-                custom_answers=cleaned_answers,
+        if existing is not None:
+            existing.in_game_id = in_game_id
+            existing.approval_status = approval_status
+            existing.is_active = True
+            existing.checked_in = False
+            existing.custom_answers = cleaned_answers
+            existing.roster_snapshot = None
+            reg = existing
+        else:
+            reg = self.repo.add(
+                Registration(
+                    tournament_id=t.id,
+                    user_id=user_id,
+                    in_game_id=in_game_id,
+                    approval_status=approval_status,
+                    custom_answers=cleaned_answers,
+                )
             )
-        )
         self.repo.commit()
         if approval_status == "pending":
             self._notify_registration(
@@ -1322,7 +1356,7 @@ class TournamentService:
         if (
             t.registration_close_at is not None
             and t.start_at is not None
-            and t.registration_close_at > t.start_at
+            and self._as_utc(t.registration_close_at) > self._as_utc(t.start_at)
         ):
             raise InvalidInputError("Waktu tutup pendaftaran tidak boleh melewati waktu mulai turnamen")
         self.repo.commit()

@@ -172,7 +172,7 @@ export interface TeamOut {
   game_id: number;
   leader_id: number;
   description?: string | null;
-  invite_code?: string;
+  invite_code?: string | null;
   member_count: number;
   created_at?: string | null;
 }

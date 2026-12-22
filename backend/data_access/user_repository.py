@@ -26,6 +26,21 @@ class UserRepository:
     def commit(self) -> None:
         self.db.commit()
 
+    def list_users(
+        self, q: str | None = None, limit: int = 100, offset: int = 0
+    ) -> list[User]:
+        stmt = select(User)
+        term = (q or "").strip().lower()
+        if term:
+            stmt = stmt.where(
+                or_(
+                    func.lower(User.username).contains(term),
+                    func.lower(User.email).contains(term),
+                )
+            )
+        stmt = stmt.order_by(User.id.asc()).limit(limit).offset(offset)
+        return list(self.db.scalars(stmt).all())
+
     def search_users(self, q: str, limit: int = 10) -> list[tuple[User, UserProfile | None]]:
         term = (q or "").strip().lower()
         if not term:

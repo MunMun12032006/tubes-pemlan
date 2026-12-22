@@ -1,9 +1,15 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { apiFetch, ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
-import type { AuditLogOut, AuditSummaryOut, ContentReportOut, DashboardOut } from "@/lib/types";
+import type {
+  AuditLogOut,
+  AuditSummaryOut,
+  ContentReportOut,
+  DashboardOut,
+  UserOut,
+} from "@/lib/types";
 import { StatusBadge } from "@/components/StatusBadge";
 
 function formatAuditDetails(details?: Record<string, unknown> | null) {
@@ -40,6 +46,8 @@ export default function DashboardPage() {
   const [history, setHistory] = useState<AuditLogOut[]>([]);
   const [reports, setReports] = useState<ContentReportOut[]>([]);
   const [reportFilter, setReportFilter] = useState<string>("open");
+  const [users, setUsers] = useState<UserOut[]>([]);
+  const [userQuery, setUserQuery] = useState<string>("");
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -74,9 +82,55 @@ export default function DashboardPage() {
       });
   }, [isAllowed]);
 
+  const loadUsers = useCallback(
+    async (search = "") => {
+      if (!isAdmin) return;
+      try {
+        const term = search.trim();
+        const qs = term ? `?q=${encodeURIComponent(term)}` : "";
+        const list = await apiFetch<UserOut[]>(`/api/admin/users${qs}`);
+        setUsers(list);
+      } catch (err) {
+        setError(err instanceof ApiError ? err.message : "Gagal memuat daftar user.");
+      }
+    },
+    [isAdmin]
+  );
+
   useEffect(() => {
     void loadReports();
   }, [loadReports]);
+
+  useEffect(() => {
+    void loadUsers();
+  }, [loadUsers]);
+
+  async function handleSearchUsers(e: FormEvent) {
+    e.preventDefault();
+    await loadUsers(userQuery);
+  }
+
+  async function handleToggleUserStatus(target: UserOut) {
+    setError(null);
+    setNotice(null);
+    const nextActive = target.is_active === false;
+    try {
+      await apiFetch<UserOut>(`/api/admin/users/${target.id}/status`, {
+        method: "PATCH",
+        body: JSON.stringify({ is_active: nextActive }),
+      });
+      setNotice(
+        nextActive
+          ? `Akun @${target.username} berhasil diaktifkan kembali.`
+          : `Akun @${target.username} berhasil di-suspend.`
+      );
+      await loadUsers(userQuery);
+      const updatedHistory = await apiFetch<AuditLogOut[]>("/api/audit/history?limit=25");
+      setHistory(updatedHistory);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Gagal memperbarui status user.");
+    }
+  }
 
   async function handleResolveReport(reportId: number, status: "resolved" | "dismissed") {
     setError(null);
@@ -240,6 +294,89 @@ export default function DashboardPage() {
                       </td>
                     </tr>
                   ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      ) : null}
+
+      {isAdmin ? (
+        <div className="surface-panel overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] px-5 py-3">
+            <h2 className="text-sm font-semibold text-[#F4F6F8]">
+              Manajemen User ({users.length})
+            </h2>
+            <form onSubmit={handleSearchUsers} className="flex items-center gap-2">
+              <input
+                type="text"
+                value={userQuery}
+                onChange={(e) => setUserQuery(e.target.value)}
+                placeholder="Cari username / email..."
+                className="input-field w-48 py-1 text-xs"
+              />
+              <button type="submit" className="btn-secondary px-3 py-1 text-xs">
+                Cari
+              </button>
+            </form>
+          </div>
+          {users.length === 0 ? (
+            <div className="p-6 text-center text-xs text-[#636A75]">
+              Tidak ada user yang cocok.
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left font-mono text-xs tabular-nums">
+                <thead className="border-b border-white/[0.06] bg-white/[0.015] text-[10px] uppercase tracking-wider text-[#636A75]">
+                  <tr>
+                    <th className="px-4 py-2.5">ID</th>
+                    <th className="px-4 py-2.5">Username</th>
+                    <th className="px-4 py-2.5">Email</th>
+                    <th className="px-4 py-2.5">Role</th>
+                    <th className="px-4 py-2.5">Status</th>
+                    <th className="px-4 py-2.5 text-right">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-white/[0.05]">
+                  {users.map((u) => {
+                    const isActive = u.is_active !== false;
+                    return (
+                      <tr key={u.id} className="hover:bg-white/[0.02]">
+                        <td className="px-4 py-2.5 text-[#636A75]">#{u.id}</td>
+                        <td className="px-4 py-2.5 text-[#F4F6F8]">@{u.username}</td>
+                        <td className="px-4 py-2.5 text-[#9A9FA8]">{u.email}</td>
+                        <td className="px-4 py-2.5 uppercase text-[#9A9FA8]">{u.role}</td>
+                        <td className="px-4 py-2.5">
+                          <span
+                            className={
+                              isActive
+                                ? "rounded border border-[#34D399]/30 bg-[#34D399]/10 px-2 py-0.5 text-[10px] text-[#A7F3D0]"
+                                : "rounded border border-[#FF4655]/35 bg-[#FF4655]/10 px-2 py-0.5 text-[10px] text-[#FF858F]"
+                            }
+                          >
+                            {isActive ? "Aktif" : "Suspended"}
+                          </span>
+                        </td>
+                        <td className="px-4 py-2.5 text-right">
+                          {u.id === user?.id ? (
+                            <span className="text-[10px] text-[#636A75]">Akun sendiri</span>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => void handleToggleUserStatus(u)}
+                              className={
+                                isActive
+                                  ? "rounded border border-[#FF4655]/35 bg-[#FF4655]/10 px-2.5 py-1 text-[10px] font-medium text-[#FF858F] transition-colors hover:bg-[#FF4655]/20"
+                                  : "rounded border border-[#34D399]/30 bg-[#34D399]/10 px-2.5 py-1 text-[10px] font-medium text-[#A7F3D0] transition-colors hover:bg-[#34D399]/20"
+                              }
+                            >
+                              {isActive ? "Suspend" : "Aktifkan"}
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

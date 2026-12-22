@@ -60,6 +60,11 @@ class AuthService:
         user.password_hash = hash_password(new_password)
         self.users.commit()
 
+    def list_users(
+        self, q: str | None = None, limit: int = 100, offset: int = 0
+    ) -> list[User]:
+        return self.users.list_users(q=q, limit=limit, offset=offset)
+
     def set_user_active(self, target_user_id: int, actor_id: int, is_active: bool) -> tuple[User, bool]:
         if target_user_id == actor_id and not is_active:
             raise BusinessRuleError("Admin tidak dapat menonaktifkan akunnya sendiri")

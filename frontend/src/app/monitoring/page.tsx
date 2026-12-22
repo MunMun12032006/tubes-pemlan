@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { Socket } from "socket.io-client";
+import { useAuth } from "@/lib/auth";
 import { createBattleHubSocket } from "@/lib/ws";
 
 interface EventItem {
@@ -40,6 +41,7 @@ const EVENT_TAG_STYLE: Record<string, string> = {
 };
 
 export default function MonitoringPage() {
+  const { token } = useAuth();
   const socketRef = useRef<Socket | null>(null);
   const [connected, setConnected] = useState(false);
   const [onlineCount, setOnlineCount] = useState(0);
@@ -60,7 +62,7 @@ export default function MonitoringPage() {
   };
 
   useEffect(() => {
-    const socket = createBattleHubSocket();
+    const socket = createBattleHubSocket(token);
     socketRef.current = socket;
 
     socket.on("connect", () => {
@@ -94,7 +96,7 @@ export default function MonitoringPage() {
       socket.disconnect();
       socketRef.current = null;
     };
-  }, []);
+  }, [token]);
 
   function handleSendPublic(e: FormEvent) {
     e.preventDefault();
