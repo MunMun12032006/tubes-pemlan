@@ -1,32 +1,34 @@
 # Entity Relationship Diagram (ERD) — BattleHub
 
-**Versi:** 1.0 (Draf Kontrak Skema — Fase 3)  
-**Tanggal:** 20 Desember 2026  
-**Acuan Utama:** [PRD.md](PRD.md) (v1.3, Bagian 8 & 12) | [RULES-DAN-WORKFLOW.md](RULES-DAN-WORKFLOW.md) (v1.3, Bagian 1.3 & Fase 3–8)  
+**Versi:** 2.0 (Final — Synchronized with Codebase & Alembic Head `e5c9a7b1f636`)  
+**Tanggal:** 22 Desember 2026  
+**Acuan Utama:** [PRD.md](PRD.md) (v2.0 Final) | [API-Documentation.md](API-Documentation.md) (v2.0 Final)  
 **Database Target:** PostgreSQL (`postgresql+psycopg2://...`)  
 **Kompatibilitas Uji:** SQLite in-memory (`pytest` melalui `backend/conftest.py`)
 
-Dokumen ini mengunci rancangan skema relasional lengkap (**17 tabel**) sebagai kontrak resmi sebelum migrasi Alembic Fase 4–8 ditulis, guna mencegah perubahan skema ganda (*rework*) dan *multiple Alembic heads*.
+Dokumen ini merefleksikan **100% skema relasional aktual** pada `backend/models/entities.py` (**21 tabel**) dan **9 migrasi Alembic** (*single head* `e5c9a7b1f636`).
 
 ---
 
-## 1. Ringkasan Kelompok Tabel (17 Tabel)
+## 1. Ringkasan Kelompok Tabel (21 Tabel)
 
-| Kelompok | Fase | Jumlah | Daftar Tabel | Catatan Evolusi |
-| :--- | :---: | :---: | :--- | :--- |
-| **Baseline (Sudah Ada)** | Fase 1 | 8 | `users`, `games`, `tournaments`, `registrations`, `matches`, `match_results`, `chat_messages`, `audit_logs` | Perluasan kolom/constraint pada `registrations` (Fase 4), `matches` (Fase 4), `audit_logs` (Fase 5), dan refactor `chat_messages` → `room_id` (Fase 6). |
-| **Tim / Squad** | Fase 4 (`feat/teams`) | 2 | `teams`, `team_members` | Mendukung pendaftaran & turnamen tipe `team` serta riwayat tim. |
-| **Notifikasi & Chat Multi-Room** | Fase 6 (`feat/notifications-chat`) | 2 | `notifications`, `chat_rooms` | `chat_rooms` memakai 3 FK nullable eksplisit (`match_id`, `tournament_id`, `team_id`) + `UNIQUE` + `CHECK` tepat satu terisi (tanpa `ref_id`). |
-| **Social Gaming** | Fase 8 (`feat/social`) | 5 | `user_profiles`, `follows`, `posts`, `post_comments`, `post_likes` | Profil 1:1, follow searah (`follower_id <> following_id`), feed filter `game_id`, komentar & like. |
-| **Total** | — | **17** | — | Seluruh tabel menggunakan penamaan `snake_case` huruf kecil dan `TIMESTAMPTZ` untuk stempel waktu. |
+| Kelompok | Jumlah | Daftar Tabel |
+| :--- | :---: | :--- |
+| **Baseline (Fase 1)** | 8 | `users`, `games`, `tournaments`, `registrations`, `matches`, `match_results`, `chat_messages`, `audit_logs` |
+| **Tim / Squad (Fase 4 + B2)** | 2 | `teams`, `team_members` |
+| **Notifikasi & Chat Multi-Room (Fase 6)** | 2 | `notifications`, `chat_rooms` |
+| **Social Gaming (Fase 8)** | 5 | `user_profiles`, `follows`, `posts`, `post_comments`, `post_likes` |
+| **Operasional Esports (Fase E)** | 4 | `user_game_accounts`, `tournament_staff`, `tournament_announcements`, `content_reports` |
+| **Total** | **21** | Seluruh tabel menggunakan penamaan `snake_case` huruf kecil dan `TIMESTAMPTZ`. |
 
 ---
 
-## 2. Diagram ERD Lengkap (Mermaid — 17 Tabel)
+## 2. Diagram ERD Lengkap (Mermaid — 21 Tabel)
 
 ```mermaid
 erDiagram
     users ||--o| user_profiles : "has profile"
+    users ||--o{ user_game_accounts : "owns IGN"
     users ||--o{ follows : "follows (follower_id)"
     users ||--o{ follows : "followed by (following_id)"
     users ||--o{ posts : "authors"
@@ -35,6 +37,9 @@ erDiagram
     users ||--o{ notifications : "receives"
     users ||--o{ audit_logs : "triggers"
     users ||--o{ tournaments : "organizes"
+    users ||--o{ tournament_staff : "staffs"
+    users ||--o{ tournament_announcements : "announces"
+    users ||--o{ content_reports : "reports / resolves"
     users ||--o{ teams : "leads"
     users ||--o{ team_members : "joins"
     users ||--o{ registrations : "registers (individual)"
@@ -44,8 +49,9 @@ erDiagram
 
     games ||--o{ tournaments : "configures"
     games ||--o{ teams : "for game"
-    games ||--o{ posts : "tags (optional)"
+    games ||--o{ posts : "tags"
     games ||--o{ user_profiles : "favorite_game_id"
+    games ||--o{ user_game_accounts : "game IGN"
 
     teams ||--o{ team_members : "contains"
     teams ||--o{ registrations : "registers (team)"
@@ -54,6 +60,8 @@ erDiagram
 
     tournaments ||--o{ registrations : "has"
     tournaments ||--o{ matches : "schedules"
+    tournaments ||--o{ tournament_staff : "assigns"
+    tournaments ||--o{ tournament_announcements : "pins"
     tournaments ||--o| chat_rooms : "tournament room"
 
     matches ||--o{ match_results : "records"
@@ -71,6 +79,7 @@ erDiagram
         varchar email UK
         varchar password_hash
         varchar role
+        boolean is_active
         timestamptz created_at
     }
 
@@ -80,6 +89,16 @@ erDiagram
         varchar bio
         varchar avatar_url
         int favorite_game_id FK
+    }
+
+    user_game_accounts {
+        int id PK
+        int user_id FK
+        int game_id FK
+        varchar in_game_id
+        varchar server_id
+        timestamptz created_at
+        timestamptz updated_at
     }
 
     follows {
@@ -105,6 +124,7 @@ erDiagram
         int game_id FK
         int leader_id FK
         varchar description
+        varchar invite_code UK
         timestamptz created_at
     }
 
@@ -125,7 +145,32 @@ erDiagram
         varchar format
         varchar status
         int max_participants
+        int total_rounds
         timestamptz start_at
+        timestamptz registration_close_at
+        boolean has_third_place_match
+        boolean is_private
+        varchar join_code
+        boolean require_approval
+        boolean allow_waitlist
+        json registration_fields
+        timestamptz created_at
+    }
+
+    tournament_staff {
+        int tournament_id PK,FK
+        int user_id PK,FK
+        varchar staff_role
+        timestamptz created_at
+    }
+
+    tournament_announcements {
+        int id PK
+        int tournament_id FK
+        int author_id FK
+        varchar title
+        text content
+        boolean is_pinned
         timestamptz created_at
     }
 
@@ -136,7 +181,11 @@ erDiagram
         int team_id FK
         varchar token UK
         boolean checked_in
+        boolean is_active
+        varchar approval_status
         varchar in_game_id
+        json custom_answers
+        json roster_snapshot
         timestamptz created_at
     }
 
@@ -153,6 +202,11 @@ erDiagram
         int winner_team_id FK
         int next_match_id FK
         varchar status
+        timestamptz scheduled_at
+        json lobby_info
+        boolean p1_ready
+        boolean p2_ready
+        boolean is_third_place
     }
 
     match_results {
@@ -228,306 +282,337 @@ erDiagram
         json details
         timestamptz created_at
     }
+
+    content_reports {
+        int id PK
+        int reporter_id FK
+        varchar target_type
+        int target_id
+        varchar reason
+        varchar status
+        int resolved_by FK
+        varchar resolution_note
+        timestamptz created_at
+    }
 ```
 
 ---
 
-## 3. Kamus Tabel & Kolom Lengkap (17 Tabel)
+## 3. Kamus Tabel & Kolom Lengkap (21 Tabel)
 
-> Kolom bertanda **(Fase X)** merupakan penambahan atau refactor terhadap model baseline `backend/models/entities.py`.
+### 3.1 `users`
+| Kolom | Tipe | Null | Default | Key / Constraint |
+| :--- | :--- | :---: | :--- | :--- |
+| `id` | `INTEGER` | NO | auto | `PK` |
+| `username` | `VARCHAR(50)` | NO | — | `UNIQUE` |
+| `email` | `VARCHAR(120)` | NO | — | `UNIQUE` |
+| `password_hash` | `VARCHAR(255)` | NO | — | bcrypt hash |
+| `role` | `VARCHAR(20)` | NO | `'player'` | `player`/`organizer`/`admin` |
+| `is_active` | `BOOLEAN` | NO | `true` | Status akun (suspend/aktif oleh Admin) |
+| `created_at` | `TIMESTAMPTZ` | YES | `now()` | Waktu pembuatan |
 
-### 3.1 `users` *(Baseline — Fase 1)*
-| Kolom | Tipe Data | Nullable | Default | Key / Constraint | Keterangan |
-| :--- | :--- | :---: | :--- | :--- | :--- |
-| `id` | `INTEGER` | NO | auto-increment | `PK` | Identifier unik pengguna. |
-| `username` | `VARCHAR(50)` | NO | — | `UNIQUE` | Username unik untuk login & tambah anggota tim. |
-| `email` | `VARCHAR(120)` | NO | — | `UNIQUE` | Email unik pengguna. |
-| `password_hash` | `VARCHAR(255)` | NO | — | — | Hash bcrypt (`passlib`), tidak pernah dikirim ke response/log. |
-| `role` | `VARCHAR(20)` | NO | `'player'` | — | Nilai: `player`, `organizer`, `admin` (`admin` tidak bisa dipilih di register publik). |
-| `created_at` | `TIMESTAMPTZ` | YES | `now()` | — | Waktu pembuatan akun. |
+### 3.2 `user_profiles`
+| Kolom | Tipe | Null | Default | Key / Constraint |
+| :--- | :--- | :---: | :--- | :--- |
+| `user_id` | `INTEGER` | NO | — | `PK`, `FK → users.id (CASCADE)` |
+| `display_name` | `VARCHAR(60)` | YES | `NULL` | Nama tampilan |
+| `bio` | `VARCHAR(300)` | YES | `NULL` | Bio gamer |
+| `avatar_url` | `VARCHAR(255)` | YES | `NULL` | URL aman `http(s)` |
+| `favorite_game_id` | `INTEGER` | YES | `NULL` | `FK → games.id (SET NULL)` |
 
-### 3.2 `user_profiles` *(Baru — Fase 8)*
-| Kolom | Tipe Data | Nullable | Default | Key / Constraint | Keterangan |
-| :--- | :--- | :---: | :--- | :--- | :--- |
-| `user_id` | `INTEGER` | NO | — | `PK`, `FK → users.id` (`ON DELETE CASCADE`) | Relasi 1:1 dengan `users`. |
-| `display_name` | `VARCHAR(60)` | YES | `NULL` | — | Nama tampilan publik (≤60 karakter). |
-| `bio` | `VARCHAR(300)` | YES | `NULL` | — | Bio singkat gamer (≤300 karakter). |
-| `avatar_url` | `VARCHAR(255)` | YES | `NULL` | — | URL tervalidasi `http://` atau `https://` di Pydantic. |
-| `favorite_game_id` | `INTEGER` | YES | `NULL` | `FK → games.id` (`ON DELETE SET NULL`) | Game favorit pengguna. |
+### 3.3 `user_game_accounts` *(Fase E1)*
+| Kolom | Tipe | Null | Default | Key / Constraint |
+| :--- | :--- | :---: | :--- | :--- |
+| `id` | `INTEGER` | NO | auto | `PK` |
+| `user_id` | `INTEGER` | NO | — | `FK → users.id (CASCADE)` |
+| `game_id` | `INTEGER` | NO | — | `FK → games.id (CASCADE)` |
+| `in_game_id` | `VARCHAR(60)` | NO | — | IGN pemain per game |
+| `server_id` | `VARCHAR(30)` | YES | `NULL` | Server/region opsional |
+| `created_at` | `TIMESTAMPTZ` | NO | `now()` | Waktu dibuat |
+| `updated_at` | `TIMESTAMPTZ` | NO | `now()` | Waktu diperbarui |
+| *Unique* | — | — | — | `uq_user_game_accounts_user_game (user_id, game_id)` |
 
-### 3.3 `follows` *(Baru — Fase 8)*
-| Kolom | Tipe Data | Nullable | Default | Key / Constraint | Keterangan |
-| :--- | :--- | :---: | :--- | :--- | :--- |
-| `follower_id` | `INTEGER` | NO | — | `PK`, `FK → users.id` (`ON DELETE CASCADE`) | Pengguna yang mengikuti. |
-| `following_id` | `INTEGER` | NO | — | `PK`, `FK → users.id` (`ON DELETE CASCADE`) | Pengguna yang diikuti. |
-| `created_at` | `TIMESTAMPTZ` | NO | `now()` | — | Waktu follow. |
-| *Table Check* | — | — | — | `ck_follows_no_self_follow` | `CHECK (follower_id <> following_id)`. |
+### 3.4 `follows`
+| Kolom | Tipe | Null | Default | Key / Constraint |
+| :--- | :--- | :---: | :--- | :--- |
+| `follower_id` | `INTEGER` | NO | — | `PK`, `FK → users.id (CASCADE)` |
+| `following_id` | `INTEGER` | NO | — | `PK`, `FK → users.id (CASCADE)` |
+| `created_at` | `TIMESTAMPTZ` | NO | `now()` | Waktu follow |
+| *Check* | — | — | — | `ck_follows_no_self_follow (follower_id <> following_id)` |
 
-### 3.4 `games` *(Baseline — Fase 1)*
-| Kolom | Tipe Data | Nullable | Default | Key / Constraint | Keterangan |
-| :--- | :--- | :---: | :--- | :--- | :--- |
-| `id` | `INTEGER` | NO | auto-increment | `PK` | Identifier game. |
-| `name` | `VARCHAR(80)` | NO | — | `UNIQUE` | Nama game (unik). |
-| `participant_type` | `VARCHAR(20)` | NO | — | — | `individual` atau `team`. |
-| `team_size` | `INTEGER` | NO | `1` | — | Ukuran inti tim (cadangan maks `+2` saat registrasi tim). |
-| `scoring_type` | `VARCHAR(30)` | NO | — | — | `win_loss`, `round_score`, atau `battle_royale_points`. |
-| `default_best_of` | `INTEGER` | NO | `1` | — | Default Best-of (mis. Bo1, Bo3, Bo5). |
-| `points_config` | `JSON` | YES | `NULL` | — | Konfigurasi poin placement & kill untuk Battle Royale. |
+### 3.5 `games`
+| Kolom | Tipe | Null | Default | Key / Constraint |
+| :--- | :--- | :---: | :--- | :--- |
+| `id` | `INTEGER` | NO | auto | `PK` |
+| `name` | `VARCHAR(80)` | NO | — | `UNIQUE` |
+| `participant_type` | `VARCHAR(20)` | NO | — | `individual`/`team` |
+| `team_size` | `INTEGER` | NO | `1` | Ukuran inti tim |
+| `scoring_type` | `VARCHAR(30)` | NO | — | `win_loss`/`round_score`/`battle_royale_points` |
+| `default_best_of` | `INTEGER` | NO | `1` | Default Best-of |
+| `points_config` | `JSON` | YES | `NULL` | Konfigurasi poin BR |
 
-### 3.5 `teams` *(Baru — Fase 4)*
-| Kolom | Tipe Data | Nullable | Default | Key / Constraint | Keterangan |
-| :--- | :--- | :---: | :--- | :--- | :--- |
-| `id` | `INTEGER` | NO | auto-increment | `PK` | Identifier tim/squad. |
-| `name` | `VARCHAR(80)` | NO | — | `UNIQUE(game_id, name)` | Nama tim (3–80 karakter), unik per game. |
-| `tag` | `VARCHAR(10)` | NO | — | — | Singkatan/tag tim (2–10 karakter). |
-| `game_id` | `INTEGER` | NO | — | `FK → games.id` | Wajib sama dengan `tournaments.game_id` saat mendaftar. |
-| `leader_id` | `INTEGER` | NO | — | `FK → users.id` | Kapten tim (pembuat otomatis menjadi `leader`). |
-| `description` | `VARCHAR(500)` | YES | `NULL` | — | Deskripsi tim (≤500 karakter). |
-| `created_at` | `TIMESTAMPTZ` | NO | `now()` | — | Waktu pembuatan tim. |
+### 3.6 `teams`
+| Kolom | Tipe | Null | Default | Key / Constraint |
+| :--- | :--- | :---: | :--- | :--- |
+| `id` | `INTEGER` | NO | auto | `PK` |
+| `name` | `VARCHAR(80)` | NO | — | `uq_teams_game_name (game_id, name)` |
+| `tag` | `VARCHAR(10)` | NO | — | Tag tim |
+| `game_id` | `INTEGER` | NO | — | `FK → games.id` |
+| `leader_id` | `INTEGER` | NO | — | `FK → users.id` |
+| `description` | `VARCHAR(500)` | YES | `NULL` | Deskripsi tim |
+| `invite_code` | `VARCHAR(16)` | NO | auto 8-char | `uq_teams_invite_code` (`UNIQUE`) |
+| `created_at` | `TIMESTAMPTZ` | NO | `now()` | Waktu dibuat |
 
-### 3.6 `team_members` *(Baru — Fase 4)*
-| Kolom | Tipe Data | Nullable | Default | Key / Constraint | Keterangan |
-| :--- | :--- | :---: | :--- | :--- | :--- |
-| `team_id` | `INTEGER` | NO | — | `PK`, `FK → teams.id` (`ON DELETE CASCADE`) | Tim tempat anggota tergabung. |
-| `user_id` | `INTEGER` | NO | — | `PK`, `FK → users.id` (`ON DELETE CASCADE`) | Pengguna anggota tim. |
-| `role` | `VARCHAR(20)` | NO | `'member'` | `CHECK (role IN ('leader', 'member'))` | Peran di dalam tim. |
-| `joined_at` | `TIMESTAMPTZ` | NO | `now()` | — | Waktu bergabung. |
+### 3.7 `team_members`
+| Kolom | Tipe | Null | Default | Key / Constraint |
+| :--- | :--- | :---: | :--- | :--- |
+| `team_id` | `INTEGER` | NO | — | `PK`, `FK → teams.id (CASCADE)` |
+| `user_id` | `INTEGER` | NO | — | `PK`, `FK → users.id (CASCADE)` |
+| `role` | `VARCHAR(20)` | NO | `'member'` | `ck_team_members_role (IN ('leader', 'member'))` |
+| `joined_at` | `TIMESTAMPTZ` | NO | `now()` | Waktu gabung |
 
-### 3.7 `tournaments` *(Baseline — Fase 1)*
-| Kolom | Tipe Data | Nullable | Default | Key / Constraint | Keterangan |
-| :--- | :--- | :---: | :--- | :--- | :--- |
-| `id` | `INTEGER` | NO | auto-increment | `PK` | Identifier turnamen. |
-| `name` | `VARCHAR(120)` | NO | — | — | Judul turnamen. |
-| `description` | `TEXT` | YES | `NULL` | — | Deskripsi umum turnamen. |
-| `rules` | `TEXT` | YES | `NULL` | — | Aturan pertandingan / pick-ban / map veto. |
-| `game_id` | `INTEGER` | NO | — | `FK → games.id` | Game yang dipertandingkan. |
-| `organizer_id` | `INTEGER` | NO | — | `FK → users.id` | Pembuat/penyelenggara turnamen. |
-| `format` | `VARCHAR(40)` | NO | — | — | `single_elimination`, `round_robin`, `battle_royale_points`. |
-| `status` | `VARCHAR(20)` | NO | `'draft'` | — | `draft`, `open`, `check_in`, `ongoing`, `finished`. |
-| `max_participants` | `INTEGER` | NO | `8` | — | Batas peserta (validasi 2–128 di Pydantic). |
-| `start_at` | `TIMESTAMPTZ` | YES | `NULL` | — | Jadwal mulai turnamen. |
-| `created_at` | `TIMESTAMPTZ` | YES | `now()` | — | Waktu pembuatan turnamen. |
+### 3.8 `tournaments`
+| Kolom | Tipe | Null | Default | Key / Constraint |
+| :--- | :--- | :---: | :--- | :--- |
+| `id` | `INTEGER` | NO | auto | `PK` |
+| `name` | `VARCHAR(120)` | NO | — | Judul turnamen |
+| `description` | `TEXT` | YES | `NULL` | Deskripsi |
+| `rules` | `TEXT` | YES | `NULL` | Aturan pertandingan |
+| `game_id` | `INTEGER` | NO | — | `FK → games.id` |
+| `organizer_id` | `INTEGER` | NO | — | `FK → users.id` |
+| `format` | `VARCHAR(40)` | NO | — | `single_elimination`/`round_robin`/`battle_royale_points` |
+| `status` | `VARCHAR(20)` | NO | `'draft'` | `draft`/`open`/`check_in`/`ongoing`/`finished`/`cancelled` |
+| `max_participants` | `INTEGER` | NO | `8` | 2–128 |
+| `total_rounds` | `INTEGER` | NO | `3` | Ronde BR dinamis (1–12) |
+| `start_at` | `TIMESTAMPTZ` | YES | `NULL` | Jadwal mulai |
+| `registration_close_at` | `TIMESTAMPTZ` | YES | `NULL` | Batas tutup registrasi |
+| `has_third_place_match` | `BOOLEAN` | NO | `false` | Perebutan juara 3 (SE ≥ 4) |
+| `is_private` | `BOOLEAN` | NO | `false` | Mode turnamen privat |
+| `join_code` | `VARCHAR(32)` | YES | `NULL` | Kode masuk privat (disembunyikan dari publik) |
+| `require_approval` | `BOOLEAN` | NO | `false` | Wajib persetujuan panitia |
+| `allow_waitlist` | `BOOLEAN` | NO | `false` | Aktifkan daftar tunggu saat penuh |
+| `registration_fields` | `JSON` | YES | `NULL` | Skema custom registration fields (maks 10) |
+| `created_at` | `TIMESTAMPTZ` | YES | `now()` | Waktu dibuat |
 
-### 3.8 `registrations` *(Baseline + Perluasan Fase 4)*
-| Kolom | Tipe Data | Nullable | Default | Key / Constraint | Keterangan |
-| :--- | :--- | :---: | :--- | :--- | :--- |
-| `id` | `INTEGER` | NO | auto-increment | `PK` | Identifier pendaftaran. |
-| `tournament_id` | `INTEGER` | NO | — | `FK → tournaments.id` (`ON DELETE CASCADE`) | Turnamen tujuan. |
-| `user_id` | `INTEGER` | **YES** *(Fase 4)* | `NULL` | `FK → users.id`, `UNIQUE(tournament_id, user_id)` | Diisi untuk turnamen individu; `NULL` jika tipe tim. |
-| `team_id` | `INTEGER` | **YES** *(Fase 4)* | `NULL` | `FK → teams.id`, `UNIQUE(tournament_id, team_id)` | **(Fase 4)** Diisi untuk turnamen tim; `NULL` jika individu. |
-| `token` | `VARCHAR(36)` | NO | UUIDv4 | `UNIQUE` | Token pendaftaran unik. |
-| `checked_in` | `BOOLEAN` | NO | `FALSE` | — | Status check-in peserta/tim. |
-| `in_game_id` | `VARCHAR(50)` | YES | `NULL` | — | ID in-game peserta (sudah ada sejak migrasi `70b14027a766`). |
-| `created_at` | `TIMESTAMPTZ` | YES | `now()` | — | Waktu pendaftaran. |
-| *Table Check* | — | — | — | `ck_registration_participant_xor` | **(Fase 4)** Tepat satu dari `user_id` atau `team_id` wajib terisi. |
+### 3.9 `tournament_staff` *(Fase E2)*
+| Kolom | Tipe | Null | Default | Key / Constraint |
+| :--- | :--- | :---: | :--- | :--- |
+| `tournament_id` | `INTEGER` | NO | — | `PK`, `FK → tournaments.id (CASCADE)` |
+| `user_id` | `INTEGER` | NO | — | `PK`, `FK → users.id (CASCADE)` |
+| `staff_role` | `VARCHAR(20)` | NO | — | `ck_tournament_staff_role (IN ('co_organizer', 'referee'))` |
+| `created_at` | `TIMESTAMPTZ` | NO | `now()` | Waktu penunjukan |
 
-### 3.9 `matches` *(Baseline + Perluasan Fase 4)*
-| Kolom | Tipe Data | Nullable | Default | Key / Constraint | Keterangan |
-| :--- | :--- | :---: | :--- | :--- | :--- |
-| `id` | `INTEGER` | NO | auto-increment | `PK` | Identifier pertandingan. |
-| `tournament_id` | `INTEGER` | NO | — | `FK → tournaments.id` (`ON DELETE CASCADE`) | Turnamen pemilik match. |
-| `round_number` | `INTEGER` | NO | — | — | Nomor ronde/babak. |
-| `match_number` | `INTEGER` | NO | — | — | Nomor urut pertandingan dalam ronde. |
-| `player1_id` | `INTEGER` | YES | `NULL` | `FK → users.id` | Peserta 1 (individu). |
-| `player2_id` | `INTEGER` | YES | `NULL` | `FK → users.id` | Peserta 2 (individu; `NULL` bila *bye*). |
-| `winner_id` | `INTEGER` | YES | `NULL` | `FK → users.id` | Pemenang individu (`NULL` saat belum verified atau seri RR). |
-| `team1_id` | `INTEGER` | YES | `NULL` | `FK → teams.id` | **(Fase 4)** Tim 1 (turnamen tipe tim). |
-| `team2_id` | `INTEGER` | YES | `NULL` | `FK → teams.id` | **(Fase 4)** Tim 2 (turnamen tipe tim; `NULL` bila *bye*). |
-| `winner_team_id` | `INTEGER` | YES | `NULL` | `FK → teams.id` | **(Fase 4)** Tim pemenang (`NULL` saat belum verified atau seri RR). |
-| `next_match_id` | `INTEGER` | YES | `NULL` | `FK → matches.id` | Self-referencing FK untuk bracket Single Elimination. |
-| `status` | `VARCHAR(20)` | NO | `'pending'` | — | `pending`, `reported`, `verified`. |
+### 3.10 `tournament_announcements` *(Fase E3)*
+| Kolom | Tipe | Null | Default | Key / Constraint |
+| :--- | :--- | :---: | :--- | :--- |
+| `id` | `INTEGER` | NO | auto | `PK` |
+| `tournament_id` | `INTEGER` | NO | — | `FK → tournaments.id (CASCADE)` |
+| `author_id` | `INTEGER` | NO | — | `FK → users.id (CASCADE)` |
+| `title` | `VARCHAR(120)` | NO | — | Judul pengumuman |
+| `content` | `TEXT` | NO | — | Isi pengumuman |
+| `is_pinned` | `BOOLEAN` | NO | `true` | Status sematan |
+| `created_at` | `TIMESTAMPTZ` | NO | `now()` | Waktu dibuat |
 
-### 3.10 `match_results` *(Baseline — Fase 1)*
-| Kolom | Tipe Data | Nullable | Default | Key / Constraint | Keterangan |
-| :--- | :--- | :---: | :--- | :--- | :--- |
-| `id` | `INTEGER` | NO | auto-increment | `PK` | Identifier laporan/hasil match. |
-| `match_id` | `INTEGER` | NO | — | `FK → matches.id` (`ON DELETE CASCADE`) | Match terkait. |
-| `reported_by` | `INTEGER` | NO | — | `FK → users.id` | Pelapor (peserta/anggota tim/organizer/admin). |
-| `score_p1` | `INTEGER` | NO | `0` | — | Skor peserta/tim 1. |
-| `score_p2` | `INTEGER` | NO | `0` | — | Skor peserta/tim 2. |
-| `details` | `JSON` | YES | `NULL` | — | Array placement & kills untuk format Battle Royale. |
-| `evidence_url` | `VARCHAR(255)` | YES | `NULL` | — | Bukti hasil (validasi `http://` atau `https://` di Pydantic, Fase 5). |
-| `verified` | `BOOLEAN` | NO | `FALSE` | — | Status verifikasi organizer/admin. |
-| `verified_by` | `INTEGER` | YES | `NULL` | `FK → users.id` | Verifikator (organizer/admin). |
-| `created_at` | `TIMESTAMPTZ` | YES | `now()` | — | Waktu pelaporan. |
+### 3.11 `registrations`
+| Kolom | Tipe | Null | Default | Key / Constraint |
+| :--- | :--- | :---: | :--- | :--- |
+| `id` | `INTEGER` | NO | auto | `PK` |
+| `tournament_id` | `INTEGER` | NO | — | `FK → tournaments.id` |
+| `user_id` | `INTEGER` | YES | `NULL` | `FK → users.id`, `uq_registration (tournament_id, user_id)` |
+| `team_id` | `INTEGER` | YES | `NULL` | `FK → teams.id`, `uq_registration_team (tournament_id, team_id)` |
+| `token` | `VARCHAR(36)` | NO | UUIDv4 | `UNIQUE` (disembunyikan dari publik) |
+| `checked_in` | `BOOLEAN` | NO | `false` | Status check-in |
+| `is_active` | `BOOLEAN` | NO | `true` | Status keikutsertaan aktif pasca check-in |
+| `approval_status` | `VARCHAR(20)` | NO | `'approved'` | `ck_registrations_approval_status` |
+| `in_game_id` | `VARCHAR(50)` | YES | `NULL` | IGN peserta |
+| `custom_answers` | `JSON` | YES | `NULL` | Jawaban custom fields (disembunyikan dari publik) |
+| `roster_snapshot` | `JSON` | YES | `NULL` | Snapshot IGN anggota tim (anti-joki) |
+| `created_at` | `TIMESTAMPTZ` | YES | `now()` | Waktu daftar |
+| *Check* | — | — | — | `ck_registration_participant_xor` |
 
-### 3.11 `chat_rooms` *(Baru — Fase 6)*
-| Kolom | Tipe Data | Nullable | Default | Key / Constraint | Keterangan |
-| :--- | :--- | :---: | :--- | :--- | :--- |
-| `id` | `INTEGER` | NO | auto-increment | `PK` | Identifier ruang chat. |
-| `room_type` | `VARCHAR(20)` | NO | — | — | `match`, `tournament`, atau `team`. |
-| `match_id` | `INTEGER` | YES | `NULL` | `FK → matches.id` (`ON DELETE CASCADE`), `UNIQUE` | Terisi hanya jika `room_type = 'match'`. |
-| `tournament_id` | `INTEGER` | YES | `NULL` | `FK → tournaments.id` (`ON DELETE CASCADE`), `UNIQUE` | Terisi hanya jika `room_type = 'tournament'`. |
-| `team_id` | `INTEGER` | YES | `NULL` | `FK → teams.id` (`ON DELETE CASCADE`), `UNIQUE` | Terisi hanya jika `room_type = 'team'`. |
-| `created_at` | `TIMESTAMPTZ` | NO | `now()` | — | Waktu pembuatan room. |
-| *Table Check* | — | — | — | `ck_chat_rooms_single_target` | Tepat satu FK terisi dan cocok dengan `room_type`. |
+### 3.12 `matches`
+| Kolom | Tipe | Null | Default | Key / Constraint |
+| :--- | :--- | :---: | :--- | :--- |
+| `id` | `INTEGER` | NO | auto | `PK` |
+| `tournament_id` | `INTEGER` | NO | — | `FK → tournaments.id` |
+| `round_number` | `INTEGER` | NO | — | Nomor ronde |
+| `match_number` | `INTEGER` | NO | — | Nomor match |
+| `player1_id` | `INTEGER` | YES | `NULL` | `FK → users.id` |
+| `player2_id` | `INTEGER` | YES | `NULL` | `FK → users.id` |
+| `winner_id` | `INTEGER` | YES | `NULL` | `FK → users.id` |
+| `team1_id` | `INTEGER` | YES | `NULL` | `FK → teams.id` |
+| `team2_id` | `INTEGER` | YES | `NULL` | `FK → teams.id` |
+| `winner_team_id` | `INTEGER` | YES | `NULL` | `FK → teams.id` |
+| `next_match_id` | `INTEGER` | YES | `NULL` | `FK → matches.id` |
+| `status` | `VARCHAR(20)` | NO | `'pending'` | `pending`/`reported`/`disputed`/`verified` |
+| `scheduled_at` | `TIMESTAMPTZ` | YES | `NULL` | Jadwal tanding |
+| `lobby_info` | `JSON` | YES | `NULL` | `host`, `room_id`, `password`, `server` |
+| `p1_ready` | `BOOLEAN` | NO | `false` | Ready-up pihak 1 |
+| `p2_ready` | `BOOLEAN` | NO | `false` | Ready-up pihak 2 |
+| `is_third_place` | `BOOLEAN` | NO | `false` | Penanda perebutan juara 3 |
+| *Check* | — | — | — | `ck_matches_no_mixed_participants` |
 
-### 3.12 `chat_messages` *(Baseline + Refactor Fase 6)*
-| Kolom | Tipe Data | Nullable | Default | Key / Constraint | Keterangan |
-| :--- | :--- | :---: | :--- | :--- | :--- |
-| `id` | `INTEGER` | NO | auto-increment | `PK` | Identifier pesan. |
-| `room_id` | `INTEGER` | NO | — | `FK → chat_rooms.id` (`ON DELETE CASCADE`) | **(Fase 6)** Menggantikan FK langsung `match_id`. |
-| `sender_id` | `INTEGER` | NO | — | `FK → users.id` | Pengirim pesan. |
-| `content` | `VARCHAR(500)` | NO | — | — | Isi pesan (1–500 karakter). |
-| `created_at` | `TIMESTAMPTZ` | YES | `now()` | — | Waktu kirim pesan. |
+### 3.13 `match_results`
+| Kolom | Tipe | Null | Default | Key / Constraint |
+| :--- | :--- | :---: | :--- | :--- |
+| `id` | `INTEGER` | NO | auto | `PK` |
+| `match_id` | `INTEGER` | NO | — | `FK → matches.id` |
+| `reported_by` | `INTEGER` | NO | — | `FK → users.id` |
+| `score_p1` | `INTEGER` | NO | `0` | Skor pihak 1 |
+| `score_p2` | `INTEGER` | NO | `0` | Skor pihak 2 |
+| `details` | `JSON` | YES | `NULL` | Entries BR / metadata `walkover` |
+| `evidence_url` | `VARCHAR(255)` | YES | `NULL` | Bukti `http(s)` |
+| `verified` | `BOOLEAN` | NO | `false` | Status verifikasi |
+| `verified_by` | `INTEGER` | YES | `NULL` | `FK → users.id` |
+| `created_at` | `TIMESTAMPTZ` | YES | `now()` | Waktu laporan |
 
-### 3.13 `notifications` *(Baru — Fase 6)*
-| Kolom | Tipe Data | Nullable | Default | Key / Constraint | Keterangan |
-| :--- | :--- | :---: | :--- | :--- | :--- |
-| `id` | `INTEGER` | NO | auto-increment | `PK` | Identifier notifikasi. |
-| `user_id` | `INTEGER` | NO | — | `FK → users.id` (`ON DELETE CASCADE`) | Penerima notifikasi. |
-| `title` | `VARCHAR(120)` | NO | — | — | Judul singkat notifikasi. |
-| `message` | `TEXT` | NO | — | — | Isi pesan notifikasi. |
-| `type` | `VARCHAR(40)` | NO | `'general'` | — | Kategori (mis. `tournament`, `match`, `team`, `social`). |
-| `is_read` | `BOOLEAN` | NO | `FALSE` | — | Status sudah dibaca. |
-| `created_at` | `TIMESTAMPTZ` | NO | `now()` | — | Waktu pembuatan notifikasi. |
+### 3.14 `chat_rooms`
+| Kolom | Tipe | Null | Default | Key / Constraint |
+| :--- | :--- | :---: | :--- | :--- |
+| `id` | `INTEGER` | NO | auto | `PK` |
+| `room_type` | `VARCHAR(20)` | NO | — | `match`/`tournament`/`team` |
+| `match_id` | `INTEGER` | YES | `NULL` | `FK → matches.id (CASCADE)`, `uq_chat_rooms_match_id` |
+| `tournament_id` | `INTEGER` | YES | `NULL` | `FK → tournaments.id (CASCADE)`, `uq_chat_rooms_tournament_id` |
+| `team_id` | `INTEGER` | YES | `NULL` | `FK → teams.id (CASCADE)`, `uq_chat_rooms_team_id` |
+| `created_at` | `TIMESTAMPTZ` | NO | `now()` | Waktu dibuat |
+| *Check* | — | — | — | `ck_chat_rooms_single_target` |
 
-### 3.14 `posts` *(Baru — Fase 8)*
-| Kolom | Tipe Data | Nullable | Default | Key / Constraint | Keterangan |
-| :--- | :--- | :---: | :--- | :--- | :--- |
-| `id` | `INTEGER` | NO | auto-increment | `PK` | Identifier post feed. |
-| `author_id` | `INTEGER` | NO | — | `FK → users.id` (`ON DELETE CASCADE`) | Pembuat post. |
-| `game_id` | `INTEGER` | YES | `NULL` | `FK → games.id` (`ON DELETE SET NULL`) | Tag game opsional untuk filter feed. |
-| `content` | `VARCHAR(1000)` | NO | — | — | Konten teks (1–1000 karakter). |
-| `image_url` | `VARCHAR(255)` | YES | `NULL` | — | URL gambar opsional (`http://` / `https://`). |
-| `created_at` | `TIMESTAMPTZ` | NO | `now()` | — | Waktu publikasi post. |
+### 3.15 `chat_messages`
+| Kolom | Tipe | Null | Default | Key / Constraint |
+| :--- | :--- | :---: | :--- | :--- |
+| `id` | `INTEGER` | NO | auto | `PK` |
+| `room_id` | `INTEGER` | NO | — | `FK → chat_rooms.id (CASCADE)` |
+| `sender_id` | `INTEGER` | NO | — | `FK → users.id` |
+| `content` | `VARCHAR(500)` | NO | — | Isi pesan (1–500 char) |
+| `created_at` | `TIMESTAMPTZ` | YES | `now()` | Waktu kirim |
 
-### 3.15 `post_comments` *(Baru — Fase 8)*
-| Kolom | Tipe Data | Nullable | Default | Key / Constraint | Keterangan |
-| :--- | :--- | :---: | :--- | :--- | :--- |
-| `id` | `INTEGER` | NO | auto-increment | `PK` | Identifier komentar. |
-| `post_id` | `INTEGER` | NO | — | `FK → posts.id` (`ON DELETE CASCADE`) | Post induk. |
-| `author_id` | `INTEGER` | NO | — | `FK → users.id` (`ON DELETE CASCADE`) | Pembuat komentar. |
-| `content` | `VARCHAR(500)` | NO | — | — | Isi komentar (1–500 karakter). |
-| `created_at` | `TIMESTAMPTZ` | NO | `now()` | — | Waktu komentar dibuat. |
+### 3.16 `notifications`
+| Kolom | Tipe | Null | Default | Key / Constraint |
+| :--- | :--- | :---: | :--- | :--- |
+| `id` | `INTEGER` | NO | auto | `PK` |
+| `user_id` | `INTEGER` | NO | — | `FK → users.id (CASCADE)` |
+| `title` | `VARCHAR(120)` | NO | `'Notifikasi'` | Judul |
+| `message` | `TEXT` | NO | — | Pesan |
+| `type` | `VARCHAR(40)` | NO | `'general'` | Kategori |
+| `is_read` | `BOOLEAN` | NO | `false` | Status terbaca |
+| `created_at` | `TIMESTAMPTZ` | NO | `now()` | Waktu dibuat |
 
-### 3.16 `post_likes` *(Baru — Fase 8)*
-| Kolom | Tipe Data | Nullable | Default | Key / Constraint | Keterangan |
-| :--- | :--- | :---: | :--- | :--- | :--- |
-| `post_id` | `INTEGER` | NO | — | `PK`, `FK → posts.id` (`ON DELETE CASCADE`) | Post yang disukai. |
-| `user_id` | `INTEGER` | NO | — | `PK`, `FK → users.id` (`ON DELETE CASCADE`) | Pengguna yang menyukai. |
-| `created_at` | `TIMESTAMPTZ` | NO | `now()` | — | Waktu like. |
+### 3.17 `posts`
+| Kolom | Tipe | Null | Default | Key / Constraint |
+| :--- | :--- | :---: | :--- | :--- |
+| `id` | `INTEGER` | NO | auto | `PK` |
+| `author_id` | `INTEGER` | NO | — | `FK → users.id (CASCADE)` |
+| `game_id` | `INTEGER` | YES | `NULL` | `FK → games.id (SET NULL)` |
+| `content` | `VARCHAR(1000)` | NO | — | Isi post |
+| `image_url` | `VARCHAR(255)` | YES | `NULL` | URL gambar aman `http(s)` |
+| `created_at` | `TIMESTAMPTZ` | NO | `now()` | Waktu publikasi |
 
-### 3.17 `audit_logs` *(Baseline + Perluasan Fase 5)*
-| Kolom | Tipe Data | Nullable | Default | Key / Constraint | Keterangan |
-| :--- | :--- | :---: | :--- | :--- | :--- |
-| `id` | `INTEGER` | NO | auto-increment | `PK` | Identifier log audit. |
-| `ip_address` | `VARCHAR(45)` | NO | — | — | Mendukung IPv4 dan IPv6. |
-| `endpoint` | `VARCHAR(255)` | NO | — | — | Path request `/api/*` (tidak mencatat `/internal/live-stats`). |
-| `status_code` | `INTEGER` | NO | — | — | Status HTTP respons. |
-| `action` | `VARCHAR(100)` | YES | `NULL` | — | Nama aksi bisnis/request. |
-| `user_id` | `INTEGER` | YES | `NULL` | `FK → users.id` (`ON DELETE SET NULL`) | Aktor request/override admin. |
-| `details` | `JSON` | YES | `NULL` | — | **(Fase 5)** Payload `old_value`, `new_value`, `reason` untuk perubahan status, verifikasi, & koreksi skor. |
-| `created_at` | `TIMESTAMPTZ` | YES | `now()` | — | Waktu pencatatan. |
+### 3.18 `post_comments`
+| Kolom | Tipe | Null | Default | Key / Constraint |
+| :--- | :--- | :---: | :--- | :--- |
+| `id` | `INTEGER` | NO | auto | `PK` |
+| `post_id` | `INTEGER` | NO | — | `FK → posts.id (CASCADE)` |
+| `author_id` | `INTEGER` | NO | — | `FK → users.id (CASCADE)` |
+| `content` | `VARCHAR(500)` | NO | — | Isi komentar |
+| `created_at` | `TIMESTAMPTZ` | NO | `now()` | Waktu dibuat |
+
+### 3.19 `post_likes`
+| Kolom | Tipe | Null | Default | Key / Constraint |
+| :--- | :--- | :---: | :--- | :--- |
+| `post_id` | `INTEGER` | NO | — | `PK`, `FK → posts.id (CASCADE)` |
+| `user_id` | `INTEGER` | NO | — | `PK`, `FK → users.id (CASCADE)` |
+| `created_at` | `TIMESTAMPTZ` | NO | `now()` | Waktu like |
+
+### 3.20 `audit_logs`
+| Kolom | Tipe | Null | Default | Key / Constraint |
+| :--- | :--- | :---: | :--- | :--- |
+| `id` | `INTEGER` | NO | auto | `PK` |
+| `ip_address` | `VARCHAR(45)` | NO | — | IPv4/IPv6 |
+| `endpoint` | `VARCHAR(255)` | NO | — | Path `/api/*` |
+| `status_code` | `INTEGER` | NO | — | Status HTTP |
+| `action` | `VARCHAR(100)` | YES | `NULL` | Label aksi bisnis |
+| `user_id` | `INTEGER` | YES | `NULL` | `FK → users.id` |
+| `details` | `JSON` | YES | `NULL` | `old_value`, `new_value`, `reason`, `admin_override` |
+| `created_at` | `TIMESTAMPTZ` | YES | `now()` | Waktu dicatat |
+
+### 3.21 `content_reports` *(Fase E5)*
+| Kolom | Tipe | Null | Default | Key / Constraint |
+| :--- | :--- | :---: | :--- | :--- |
+| `id` | `INTEGER` | NO | auto | `PK` |
+| `reporter_id` | `INTEGER` | NO | — | `FK → users.id (CASCADE)` |
+| `target_type` | `VARCHAR(20)` | NO | — | `ck_content_reports_target_type (IN ('post', 'comment', 'user', 'match'))` |
+| `target_id` | `INTEGER` | NO | — | ID target laporan |
+| `reason` | `VARCHAR(300)` | NO | — | Alasan laporan |
+| `status` | `VARCHAR(20)` | NO | `'open'` | `ck_content_reports_status (IN ('open', 'resolved', 'dismissed'))` |
+| `resolved_by` | `INTEGER` | YES | `NULL` | `FK → users.id (SET NULL)` |
+| `resolution_note` | `VARCHAR(300)` | YES | `NULL` | Catatan admin |
+| `created_at` | `TIMESTAMPTZ` | NO | `now()` | Waktu laporan |
 
 ---
 
 ## 4. Ringkasan Constraint Integritas (Kompatibel PostgreSQL & SQLite)
 
-### 4.1 `registrations` — Eksklusif Individu vs Tim (XOR)
-```sql
-CONSTRAINT uq_registration UNIQUE (tournament_id, user_id),
-CONSTRAINT uq_registration_team UNIQUE (tournament_id, team_id),
-CONSTRAINT ck_registration_participant_xor CHECK (
-    (user_id IS NOT NULL AND team_id IS NULL) OR
-    (user_id IS NULL AND team_id IS NOT NULL)
-)
-```
-> **Catatan Service Layer:** Pencegahan 1 pengguna terdaftar di lebih dari 1 tim pada turnamen yang sama (pemain rangkap) serta kecocokan `team.game_id = tournament.game_id` dan jumlah anggota `team_size..team_size + 2` divalidasi di `business_logic/` karena melibatkan join lintas tabel.
-
-### 4.2 `chat_rooms` — 3 FK Eksplisit + `UNIQUE` + `CHECK`
-```sql
-CONSTRAINT uq_chat_rooms_match_id UNIQUE (match_id),
-CONSTRAINT uq_chat_rooms_tournament_id UNIQUE (tournament_id),
-CONSTRAINT uq_chat_rooms_team_id UNIQUE (team_id),
-CONSTRAINT ck_chat_rooms_single_target CHECK (
-    (room_type = 'match'      AND match_id IS NOT NULL AND tournament_id IS NULL     AND team_id IS NULL) OR
-    (room_type = 'tournament' AND match_id IS NULL     AND tournament_id IS NOT NULL AND team_id IS NULL) OR
-    (room_type = 'team'       AND match_id IS NULL     AND tournament_id IS NULL     AND team_id IS NOT NULL)
-)
-```
-> **Kenapa tidak memakai `ref_id` tanpa FK?** Pola polymorphic `ref_id` tanpa Foreign Key menghilangkan integritas referensial di level database (bisa meninggalkan *orphan room* saat data dihapus) dan tidak sejalan dengan standar Materi 5.
-
-### 4.3 `follows` — Larangan Self-Follow
-```sql
-CONSTRAINT pk_follows PRIMARY KEY (follower_id, following_id),
-CONSTRAINT ck_follows_no_self_follow CHECK (follower_id <> following_id)
-```
-
-### 4.4 `team_members` — Validasi Role Anggota Tim
-```sql
-CONSTRAINT pk_team_members PRIMARY KEY (team_id, user_id),
-CONSTRAINT ck_team_members_role CHECK (role IN ('leader', 'member'))
-```
-
-### 4.5 `teams` — Nama Unik per Game
-```sql
-CONSTRAINT uq_teams_game_name UNIQUE (game_id, name)
-```
-
-### 4.6 Aturan `ON DELETE`
-- **`ON DELETE CASCADE`**: tabel anak/junction yang tidak bermakna tanpa induk (`registrations` dari `tournaments`, `matches` dari `tournaments`, `match_results` dari `matches`, `chat_rooms` dari `matches`/`tournaments`/`teams`, `chat_messages` dari `chat_rooms`, `team_members` dari `teams`/`users`, `user_profiles`/`follows`/`notifications` dari `users`, `posts` dari `users`, `post_comments`/`post_likes` dari `posts`/`users`).
-- **`ON DELETE SET NULL`**: referensi opsional yang tidak boleh menghapus histori (`user_profiles.favorite_game_id`, `posts.game_id`, `audit_logs.user_id`).
+- `registrations`:
+  - `uq_registration UNIQUE (tournament_id, user_id)`
+  - `uq_registration_team UNIQUE (tournament_id, team_id)`
+  - `ck_registration_participant_xor CHECK ((user_id IS NOT NULL AND team_id IS NULL) OR (user_id IS NULL AND team_id IS NOT NULL))`
+  - `ck_registrations_approval_status CHECK (approval_status IN ('approved', 'pending', 'waitlisted', 'rejected'))`
+- `matches`:
+  - `ck_matches_no_mixed_participants CHECK (NOT ((player1_id IS NOT NULL OR player2_id IS NOT NULL OR winner_id IS NOT NULL) AND (team1_id IS NOT NULL OR team2_id IS NOT NULL OR winner_team_id IS NOT NULL)))`
+- `chat_rooms`:
+  - `uq_chat_rooms_match_id`, `uq_chat_rooms_tournament_id`, `uq_chat_rooms_team_id`
+  - `ck_chat_rooms_single_target` (tepat satu FK terisi cocok dengan `room_type`)
+- `teams`: `uq_teams_game_name (game_id, name)`, `uq_teams_invite_code (invite_code)`
+- `team_members`: `ck_team_members_role (role IN ('leader', 'member'))`
+- `follows`: `ck_follows_no_self_follow (follower_id <> following_id)`
+- `user_game_accounts`: `uq_user_game_accounts_user_game (user_id, game_id)`
+- `tournament_staff`: `ck_tournament_staff_role (staff_role IN ('co_organizer', 'referee'))`
+- `content_reports`: `ck_content_reports_target_type`, `ck_content_reports_status`
 
 ---
 
-## 5. Rancangan Indeks PostgreSQL
+## 5. Indeks Eksplisit Aktual (25 Indeks)
 
-Mengikuti praktik terbaik PostgreSQL (`supabase-postgres-best-practices`):
-- PostgreSQL **tidak otomatis membuat indeks pada kolom Foreign Key**, sehingga kolom FK yang sering di-JOIN atau terdampak `ON DELETE CASCADE` diberi indeks eksplisit.
-- Query multi-kolom (filter + sort/pagination) memakai **composite index** dengan kolom *equality* terlebih dahulu dan kolom *range/sort* di akhir.
-
-| Tabel | Nama Indeks | Kolom | Alasan Query / Performa |
-| :--- | :--- | :--- | :--- |
-| `tournaments` | `idx_tournaments_game_id` | `(game_id)` | FK index & filter turnamen per game. |
-| `tournaments` | `idx_tournaments_organizer_id` | `(organizer_id)` | FK index & dashboard organizer. |
-| `tournaments` | `idx_tournaments_status_created_at` | `(status, created_at DESC)` | Composite index daftar turnamen berdasarkan status & urutan terbaru. |
-| `registrations` | `idx_registrations_user_id` | `(user_id)` | FK index & riwayat turnamen individu (`GET /api/users/{id}/history`). |
-| `registrations` | `idx_registrations_team_id` | `(team_id)` | FK index & riwayat turnamen tim (`GET /api/teams/{id}/history`). |
-| `matches` | `idx_matches_tournament_round` | `(tournament_id, round_number, match_number)` | Composite index rendering bracket & urutan jadwal. |
-| `matches` | `idx_matches_player1_id` | `(player1_id)` | FK index & query riwayat/akses match. |
-| `matches` | `idx_matches_player2_id` | `(player2_id)` | FK index & query riwayat/akses match. |
-| `matches` | `idx_matches_team1_id` | `(team1_id)` | FK index & riwayat match tim. |
-| `matches` | `idx_matches_team2_id` | `(team2_id)` | FK index & riwayat match tim. |
-| `matches` | `idx_matches_next_match_id` | `(next_match_id)` | FK index & validasi koreksi skor SE (*next_match* guard). |
-| `match_results` | `idx_match_results_match_id` | `(match_id)` | FK index & load hasil/verifikasi match. |
-| `teams` | `idx_teams_game_id` | `(game_id)` | FK index & filter tim per game. |
-| `teams` | `idx_teams_leader_id` | `(leader_id)` | FK index & cek kepemimpinan tim. |
-| `team_members` | `idx_team_members_user_id` | `(user_id)` | FK index & daftar tim milik user (PK sudah mengindeks `team_id`). |
-| `notifications` | `idx_notifications_user_unread_created` | `(user_id, is_read, created_at DESC)` | Composite index inbox notifikasi belum terbaca & pagination. |
-| `chat_messages` | `idx_chat_messages_room_created` | `(room_id, created_at DESC)` | Composite index riwayat chat `limit=50` per room. |
-| `audit_logs` | `idx_audit_logs_user_id` | `(user_id)` | FK index & filter audit per aktor. |
-| `audit_logs` | `idx_audit_logs_created_at` | `(created_at DESC)` | Urutan terbaru pada `/api/audit/history`. |
-| `follows` | `idx_follows_following_id` | `(following_id)` | FK index untuk daftar *followers* (PK sudah mengindeks `follower_id`). |
-| `posts` | `idx_posts_game_created` | `(game_id, created_at DESC)` | Composite index feed terfilter `game_id` + pagination terbaru. |
-| `posts` | `idx_posts_created_at` | `(created_at DESC)` | Feed global terbaru + pagination default 20. |
-| `posts` | `idx_posts_author_id` | `(author_id)` | FK index & feed profil user. |
-| `post_comments` | `idx_post_comments_post_created` | `(post_id, created_at ASC)` | Composite index komentar urut waktu per post. |
-| `post_likes` | `idx_post_likes_user_id` | `(user_id)` | FK index & cek daftar post yang disukai user (PK sudah mengindeks `post_id`). |
+| Tabel | Nama Indeks | Kolom |
+| :--- | :--- | :--- |
+| `teams` | `idx_teams_game_id` | `(game_id)` |
+| `teams` | `idx_teams_leader_id` | `(leader_id)` |
+| `team_members` | `idx_team_members_user_id` | `(user_id)` |
+| `tournaments` | `idx_tournaments_status_game` | `(status, game_id)` |
+| `registrations` | `idx_registrations_user_id` | `(user_id)` |
+| `registrations` | `idx_registrations_team_id` | `(team_id)` |
+| `registrations` | `idx_registrations_tournament_approval` | `(tournament_id, approval_status)` |
+| `matches` | `idx_matches_tournament_round` | `(tournament_id, round_number, match_number)` |
+| `matches` | `idx_matches_team1_id` | `(team1_id)` |
+| `matches` | `idx_matches_team2_id` | `(team2_id)` |
+| `match_results` | `idx_match_results_match_id` | `(match_id, id)` |
+| `chat_messages` | `idx_chat_messages_room_created` | `(room_id, created_at)` |
+| `notifications` | `idx_notifications_user_unread_created` | `(user_id, is_read, created_at)` |
+| `follows` | `idx_follows_following_id` | `(following_id)` |
+| `posts` | `idx_posts_game_created` | `(game_id, created_at)` |
+| `posts` | `idx_posts_created_at` | `(created_at)` |
+| `posts` | `idx_posts_author_id` | `(author_id)` |
+| `post_comments` | `idx_post_comments_post_created` | `(post_id, created_at)` |
+| `post_likes` | `idx_post_likes_user_id` | `(user_id)` |
+| `audit_logs` | `idx_audit_logs_user_id` | `(user_id)` |
+| `audit_logs` | `idx_audit_logs_created_at` | `(created_at)` |
+| `user_game_accounts` | `idx_user_game_accounts_user_id` | `(user_id)` |
+| `tournament_staff` | `idx_tournament_staff_user_id` | `(user_id)` |
+| `tournament_announcements` | `idx_tournament_announcements_tourn_pin_created` | `(tournament_id, is_pinned, created_at)` |
+| `content_reports` | `idx_content_reports_status_created` | `(status, created_at)` |
 
 ---
 
-## 6. Rencana Urutan Migrasi Alembic (*Single-Head Roadmap*)
+## 6. Riwayat Migrasi Alembic (*Single Head*: `e5c9a7b1f636`)
 
-Untuk menjaga `alembic heads` selalu bernilai **1 head** (aturan `RULES-DAN-WORKFLOW.md` Bagian 1.3):
-
-| No | Status / Fase | Branch | Revision / Cakupan Migrasi |
-| :---: | :---: | :--- | :--- |
-| 1 | ✅ Baseline | `feat/database` | `5fb0e8a89e42` — Membuat 8 tabel awal (`games`, `users`, `audit_logs`, `tournaments`, `matches`, `registrations`, `chat_messages`, `match_results`). *(Immutable)* |
-| 2 | ✅ Baseline | `feat/ai-evaluator` | `70b14027a766` — Menambah kolom `registrations.in_game_id`. *(Immutable)* |
-| 3 | ⬜ Fase 4 | `feat/teams` | Membuat `teams`, `team_members`; mengubah `registrations.user_id` menjadi nullable, menambah `team_id`, `uq_registration_team`, `ck_registration_participant_xor`; menambah `matches.team1_id`, `team2_id`, `winner_team_id`; menambah indeks FK terkait. |
-| 4 | ⬜ Fase 5 | `feat/checkin-score-rr` | Menambah kolom `audit_logs.details` (`JSON`, nullable) dan indeks `audit_logs`. |
-| 5 | ⬜ Fase 6 | `feat/notifications-chat` | Membuat `notifications` dan `chat_rooms` (3 FK eksplisit, `UNIQUE`, `ck_chat_rooms_single_target`); migrasi data `chat_messages.match_id` ke `chat_rooms`, mengganti kolom menjadi `room_id` FK, menghapus `match_id`; menambah indeks `notifications` & `chat_messages`. |
-| 6 | ⬜ Fase 8 | `feat/social` | Membuat `user_profiles`, `follows` (`ck_follows_no_self_follow`), `posts`, `post_comments`, `post_likes` beserta indeks FK & composite index feed/komentar. |
-
-> **Catatan Alembic & SQLite:** Saat mengubah kolom/constraint di `registrations` dan `chat_messages`, gunakan `op.batch_alter_table(...)` agar migrasi tetap aman jika dijalankan terhadap SQLite. Pada PostgreSQL, tambahkan constraint secara eksplisit tanpa `ADD CONSTRAINT IF NOT EXISTS` (tidak didukung sintaks PostgreSQL).
-
----
-
-## 7. Alasan Pemilihan PostgreSQL (Materi 5.1)
-
-Selaras dengan [PRD.md Bagian 12.1](PRD.md#121-alasan-pemilihan-postgresql-materi-51), PostgreSQL dipilih sebagai database relasional utama BattleHub karena:
-1. **Integritas relasional kuat:** dukungan penuh terhadap *Foreign Key*, *Unique Constraint*, dan *Check Constraint* (`ck_registration_participant_xor`, `ck_chat_rooms_single_target`, `ck_follows_no_self_follow`).
-2. **Dukungan kolom `JSON` native:** sesuai untuk `games.points_config`, `match_results.details` (placement/kill Battle Royale), dan `audit_logs.details` (snapshot *before/after* & alasan koreksi skor).
-3. **Keandalan transaksional (ACID) & konkurensi:** aman saat pendaftaran turnamen, check-in, pelaporan skor, chat, dan like terjadi bersamaan.
-4. **Ekosistem Python/ORM matang:** terintegrasi langsung dengan SQLAlchemy 2.x, `psycopg2-binary`, dan Alembic migrations.
+| No | Status | Revision | `down_revision` | Cakupan Perubahan |
+| :---: | :---: | :--- | :--- | :--- |
+| 1 | ✅ | `5fb0e8a89e42` | `None` | Membuat 8 tabel awal (`games`, `users`, `audit_logs`, `tournaments`, `matches`, `registrations`, `chat_messages`, `match_results`). |
+| 2 | ✅ | `70b14027a766` | `5fb0e8a89e42` | Menambah kolom `registrations.in_game_id`. |
+| 3 | ✅ | `8c3e1b4f2a90` | `70b14027a766` | Membuat `teams`, `team_members`; menambah `team_id` & `ck_registration_participant_xor` di `registrations`; menambah `team1_id`/`team2_id`/`winner_team_id` di `matches`; indeks FK terkait. |
+| 4 | ✅ | `9d4f2c6e1b81` | `8c3e1b4f2a90` | Menambah kolom `audit_logs.details` (`JSON`) + indeks `user_id`, `created_at`. |
+| 5 | ✅ | `a1e5c3d7b292` | `9d4f2c6e1b81` | Membuat `notifications` & `chat_rooms` (`ck_chat_rooms_single_target`); migrasi data `chat_messages.match_id` → `room_id`. |
+| 6 | ✅ | `b2f6d4e8c303` | `a1e5c3d7b292` | Membuat `user_profiles`, `follows` (`ck_follows_no_self_follow`), `posts`, `post_comments`, `post_likes` + indeks. |
+| 7 | ✅ | `c3a7e5f9d414` | `b2f6d4e8c303` | **Fase A–B:** `users.is_active`, `tournaments.registration_close_at` & `total_rounds`, `registrations.is_active`, `teams.invite_code` (+ backfill unik & `uq_teams_invite_code`). |
+| 8 | ✅ | `d4b8f6a0e525` | `c3a7e5f9d414` | **Fase C–D:** `ck_matches_no_mixed_participants`, `idx_tournaments_status_game`, `idx_match_results_match_id`. |
+| 9 | ✅ | `e5c9a7b1f636` | `d4b8f6a0e525` | **Fase E:** kolom operasional di `tournaments`/`registrations`/`matches`, `ck_registrations_approval_status`, `idx_registrations_tournament_approval`, serta tabel `user_game_accounts`, `tournament_staff`, `tournament_announcements`, dan `content_reports`. |
