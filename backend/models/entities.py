@@ -64,6 +64,7 @@ class Team(Base):
     game = relationship("Game")
     leader = relationship("User")
     members = relationship("TeamMember", back_populates="team", cascade="all, delete-orphan")
+    guests = relationship("TeamGuestMember", cascade="all, delete-orphan")
     chat_room = relationship("ChatRoom", back_populates="team", cascade="all, delete-orphan", uselist=False)
 
 
@@ -81,6 +82,19 @@ class TeamMember(Base):
 
     team = relationship("Team", back_populates="members")
     user = relationship("User")
+
+
+class TeamGuestMember(Base):
+    """Anggota roster tanpa akun, ditambahkan manual oleh kapten."""
+
+    __tablename__ = "team_guest_members"
+    __table_args__ = (Index("idx_team_guest_members_team_id", "team_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    team_id: Mapped[int] = mapped_column(ForeignKey("teams.id", ondelete="CASCADE"))
+    name: Mapped[str] = mapped_column(String(50))
+    in_game_id: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    joined_at = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
 
 class Tournament(Base):

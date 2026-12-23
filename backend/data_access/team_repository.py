@@ -1,7 +1,7 @@
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
-from models import Match, MatchResult, Registration, Team, TeamMember, Tournament
+from models import Match, MatchResult, Registration, Team, TeamGuestMember, TeamMember, Tournament
 
 
 class TeamRepository:
@@ -34,6 +34,15 @@ class TeamRepository:
 
     def find_by_invite_code(self, invite_code: str) -> Team | None:
         stmt = select(Team).where(func.upper(Team.invite_code) == invite_code.upper())
+        return self.db.scalars(stmt).first()
+
+    def find_by_invite_code_for_update(self, invite_code: str) -> Team | None:
+        """Kunci baris tim agar satu kode tidak bisa dipakai dua orang bersamaan."""
+        stmt = (
+            select(Team)
+            .where(func.upper(Team.invite_code) == invite_code.upper())
+            .with_for_update()
+        )
         return self.db.scalars(stmt).first()
 
     def list_teams(
@@ -76,30 +85,36 @@ class TeamRepository:
         stmt = select(TeamMember.user_id).where(TeamMember.team_id == team_id)
         return set(self.db.scalars(stmt).all())
 
-    def list_team_ids_for_user(self, user_id: int, team_ids: list[int]) -> set[int]:
-        ids = list(set(team_ids))
-        if not ids:
-            return set()
-        stmt = select(TeamMember.team_id).where(
-            TeamMember.user_id == user_id,
-            TeamMember.team_id.in_(ids),
-        )
-        return set(self.db.scalars(stmt).all())
-
     def count_members(self, team_id: int) -> int:
-        stmt = select(func.count()).select_from(TeamMember).where(TeamMember.team_id == team_id)
-        return self.db.scalar(stmt) or 0
+        """Total roster: anggota berakun + anggota manual."""
+        return self.count_members_by_team_ids([team_id]).get(team_id, 0)
 
     def count_members_by_team_ids(self, team_ids: list[int]) -> dict[int, int]:
         ids = list(set(team_ids))
+        counts: dict[int, int] = {}
         if not ids:
-            return {}
+            return counts
+        for model in (TeamMember, TeamGuestMember):
+            stmt = (
+                select(model.team_id, func.count())
+                .where(model.team_id.in_(ids))
+                .group_by(model.team_id)
+            )
+            for tid, cnt in self.db.execute(stmt).all():
+                counts[tid] = counts.get(tid, 0) + cnt
+        return counts
+
+    def list_guests(self, team_id: int) -> list[TeamGuestMember]:
         stmt = (
-            select(TeamMember.team_id, func.count())
-            .where(TeamMember.team_id.in_(ids))
-            .group_by(TeamMember.team_id)
+            select(TeamGuestMember)
+            .where(TeamGuestMember.team_id == team_id)
+            .order_by(TeamGuestMember.id)
         )
-        return {tid: cnt for tid, cnt in self.db.execute(stmt).all()}
+        return list(self.db.scalars(stmt).all())
+
+    def get_guest(self, team_id: int, guest_id: int) -> TeamGuestMember | None:
+        guest = self.db.get(TeamGuestMember, guest_id)
+        return guest if guest is not None and guest.team_id == team_id else None
 
     def list_active_tournaments_for_team(
         self, team_id: int, statuses: tuple[str, ...]

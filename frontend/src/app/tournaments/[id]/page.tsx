@@ -1758,7 +1758,7 @@ export default function TournamentDetailPage() {
                             <div className="mt-1 flex flex-wrap gap-1">
                               {r.roster_snapshot.map((m) => (
                                 <span
-                                  key={m.user_id}
+                                  key={m.user_id ?? `guest-${m.username}`}
                                   className="rounded border border-white/[0.08] bg-white/[0.03] px-1.5 py-0.5 font-mono text-[10px] text-[#9A9FA8]"
                                 >
                                   {m.username}: {m.in_game_id || "-"}

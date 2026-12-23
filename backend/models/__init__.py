@@ -1,5 +1,5 @@
 from models.entities import (  # noqa: F401
     AuditLog, ChatMessage, ChatRoom, ContentReport, Follow, Game, Match, MatchResult,
-    Notification, Post, PostComment, PostLike, Registration, Team, TeamMember,
+    Notification, Post, PostComment, PostLike, Registration, Team, TeamGuestMember, TeamMember,
     Tournament, TournamentAnnouncement, TournamentStaff, User, UserGameAccount, UserProfile,
 )

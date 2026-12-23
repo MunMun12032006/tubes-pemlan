@@ -2,7 +2,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, joinedload
 
 from models import (
-    Game, Match, MatchResult, Registration, Team, TeamMember, Tournament,
+    Game, Match, MatchResult, Registration, Team, TeamGuestMember, TeamMember, Tournament,
     TournamentAnnouncement, TournamentStaff, User, UserGameAccount,
 )
 
@@ -191,6 +191,14 @@ class TournamentRepository:
             Registration.team_id == team_id,
         )
         return self.db.scalars(stmt).first()
+
+    def list_team_guests(self, team_id: int) -> list[TeamGuestMember]:
+        stmt = (
+            select(TeamGuestMember)
+            .where(TeamGuestMember.team_id == team_id)
+            .order_by(TeamGuestMember.id)
+        )
+        return list(self.db.scalars(stmt).all())
 
     def list_team_members(self, team_id: int) -> list[TeamMember]:
         stmt = (

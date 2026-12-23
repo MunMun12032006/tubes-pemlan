@@ -86,6 +86,7 @@ class EvaluationService:
             leader = self.repo.get_user(team.leader_id)
             game = self.repo.get_game(t.game_id)
             members = self.repo.list_team_members(team.id)
+            guests = self.repo.list_team_guests(team.id)
             snapshot = getattr(reg, "roster_snapshot", None) or []
             if snapshot:
                 roster_igns = [
@@ -98,14 +99,14 @@ class EvaluationService:
                 roster_igns = [
                     acc_map[m.user_id].in_game_id if m.user_id in acc_map else None
                     for m in members
-                ]
+                ] + [g.in_game_id for g in guests]
             payload = {
                 "is_team": True,
                 "team_name": team.name,
                 "username": team.name,
                 "leader_email": leader.email,
                 "email": leader.email,
-                "member_count": len(members),
+                "member_count": len(snapshot) if snapshot else len(members) + len(guests),
                 "team_size": game.team_size if game is not None else 1,
                 "in_game_id": reg.in_game_id,
                 "roster_igns": roster_igns if any(roster_igns) else [],

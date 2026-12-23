@@ -36,7 +36,7 @@ from schemas.api_schemas import (
     TournamentUpdate, TrophyOut, UserGameAccountOut, UserGameAccountUpsert, UserHistoryOut,
     UserOut, UserProfileOut, UserStatusUpdate,
     RegistrationCreate, ChatCreate, ChatMessageOut, TeamCreate, TeamDetailOut,
-    TeamHistoryOut, TeamJoinByCodeRequest, TeamMemberAdd, TeamMemberOut, TeamOut, TeamTransferLeaderRequest,
+    TeamGuestAdd, TeamGuestOut, TeamHistoryOut, TeamJoinByCodeRequest, TeamMemberAdd, TeamMemberOut, TeamOut, TeamTransferLeaderRequest,
 )
 from ai_evaluator.schemas import EvaluationResult
 from ai_evaluator.service import EvaluationService
@@ -806,6 +806,24 @@ def remove_team_member(team_id: int, target_user_id: int, request: Request,
                        svc: TeamService = Depends(get_team_service)):
     svc.remove_member(team_id, user.id, target_user_id)
     _label(request, f"REMOVE_TEAM_MEMBER team={team_id} user={target_user_id}")
+    return Response(status_code=204)
+
+
+@router.post("/teams/{team_id}/guests", response_model=TeamGuestOut, status_code=201, tags=["Teams"])
+def add_team_guest(team_id: int, body: TeamGuestAdd, request: Request,
+                   user: User = Depends(get_current_user),
+                   svc: TeamService = Depends(get_team_service)):
+    guest = svc.add_guest(team_id, user.id, body.name, body.in_game_id)
+    _label(request, f"ADD_TEAM_GUEST team={team_id} guest={guest['id']}")
+    return guest
+
+
+@router.delete("/teams/{team_id}/guests/{guest_id}", status_code=204, tags=["Teams"])
+def remove_team_guest(team_id: int, guest_id: int, request: Request,
+                      user: User = Depends(get_current_user),
+                      svc: TeamService = Depends(get_team_service)):
+    svc.remove_guest(team_id, user.id, guest_id)
+    _label(request, f"REMOVE_TEAM_GUEST team={team_id} guest={guest_id}")
     return Response(status_code=204)
 
 

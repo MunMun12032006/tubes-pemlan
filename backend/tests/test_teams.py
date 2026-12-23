@@ -597,3 +597,58 @@ def test_team_battle_royale_flow_and_history(env):
     h1 = client.get(f"/api/teams/{t1['id']}/history").json()
     br_row = [m for m in h1["matches"] if m["match_id"] == matches[0]["id"]][0]
     assert br_row["placement"] == 1 and br_row["kills"] == 3 and br_row["points"] == 15
+
+
+# ---------- Anggota manual (tanpa akun) ----------
+def test_guest_members_count_toward_roster_and_snapshot(env):
+    client, _, _ = env
+    org = signup(client, "org_g", "organizer")
+    game = make_game(client, org, name="Guest Game", participant_type="team", team_size=2)
+    cap = signup(client, "cap_g")
+    other = signup(client, "other_g")
+    team = create_team_with_members(client, game["id"], "Guest Squad", "GST", cap)
+    url = f"/api/teams/{team['id']}/guests"
+
+    assert client.post(url, json={"name": "Budi"}, headers=other["headers"]).status_code == 403
+    added = client.post(url, json={"name": "Budi", "in_game_id": "BUDI#1"}, headers=cap["headers"])
+    assert added.status_code == 201, added.text
+    assert client.post(url, json={"name": "budi"}, headers=cap["headers"]).status_code == 409
+    assert client.post(url, json={"name": " "}, headers=cap["headers"]).status_code == 422
+
+    detail = client.get(f"/api/teams/{team['id']}").json()
+    assert detail["member_count"] == 2
+    assert [g["name"] for g in detail["guests"]] == ["Budi"]
+    assert client.get("/api/teams").json()[0]["member_count"] == 2
+
+    t = make_tournament(client, org, game)
+    client.post(f"/api/tournaments/{t['id']}/status", json={"status": "open"}, headers=org["headers"])
+    reg = client.post(
+        f"/api/tournaments/{t['id']}/register", json={"team_id": team["id"]}, headers=cap["headers"]
+    )
+    assert reg.status_code == 201, reg.text
+    regs = client.get(f"/api/tournaments/{t['id']}/registrations").json()
+    assert {m["username"] for m in regs[0]["roster_snapshot"]} == {"cap_g", "Budi"}
+
+    # Tidak boleh turun di bawah ukuran minimum saat turnamen aktif
+    guest_url = f"{url}/{added.json()['id']}"
+    assert client.delete(guest_url, headers=cap["headers"]).status_code == 409
+    # Batas atas team_size + 2 saat turnamen aktif
+    for name in ("Sari", "Tono"):
+        assert client.post(url, json={"name": name}, headers=cap["headers"]).status_code == 201
+    assert client.post(url, json={"name": "Wati"}, headers=cap["headers"]).status_code == 409
+    assert client.delete(guest_url, headers=cap["headers"]).status_code == 204
+
+
+def test_add_member_username_is_case_sensitive(env):
+    client, _, _ = env
+    org = signup(client, "org_cs", "organizer")
+    game = make_game(client, org, name="Case Game", participant_type="team", team_size=2)
+    cap = signup(client, "cap_cs")
+    signup(client, "Joy")
+    team = create_team_with_members(client, game["id"], "Case Squad", "CSQ", cap)
+    url = f"/api/teams/{team['id']}/members"
+
+    for wrong in ("joy", "JOY"):
+        r = client.post(url, json={"username": wrong}, headers=cap["headers"])
+        assert r.status_code == 404, r.text
+    assert client.post(url, json={"username": "Joy"}, headers=cap["headers"]).status_code == 201

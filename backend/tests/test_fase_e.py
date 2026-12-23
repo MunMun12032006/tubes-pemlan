@@ -676,7 +676,10 @@ def test_team_invite_code_privacy():
         headers=mem["headers"],
     )
     assert join.status_code == 201, join.text
-    assert join.json()["invite_code"] == code
+    # Anggota tidak melihat kode; kode berganti setelah dipakai
+    assert join.json()["invite_code"] is None
+    new_code = client.get(f"/api/teams/{team['id']}", headers=cap["headers"]).json()["invite_code"]
+    assert new_code and new_code != code
 
     # Guest cannot see invite_code on list or detail
     guest_list = client.get("/api/teams").json()
@@ -690,12 +693,15 @@ def test_team_invite_code_privacy():
     out_detail = client.get(f"/api/teams/{team['id']}", headers=outsider["headers"]).json()
     assert out_detail["invite_code"] is None
 
-    # Captain, member, and admin CAN see invite_code
-    for actor in (cap, mem, admin):
+    mem_det = client.get(f"/api/teams/{team['id']}", headers=mem["headers"]).json()
+    assert mem_det["invite_code"] is None
+
+    # Hanya captain dan admin yang melihat invite_code
+    for actor in (cap, admin):
         lst = client.get("/api/teams", headers=actor["headers"]).json()
-        assert lst[0]["invite_code"] == code
+        assert lst[0]["invite_code"] == new_code
         det = client.get(f"/api/teams/{team['id']}", headers=actor["headers"]).json()
-        assert det["invite_code"] == code
+        assert det["invite_code"] == new_code
 
 
 def test_registration_close_at_enforced_utc():
