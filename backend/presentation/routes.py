@@ -281,6 +281,10 @@ def register_to_tournament(tournament_id: int, request: Request,
         team_id=body.team_id if body else None,
         join_code=body.join_code if body else None,
         custom_answers=body.custom_answers if body else None,
+        starter_user_ids=body.starter_user_ids if body else None,
+        substitute_user_ids=body.substitute_user_ids if body else None,
+        starter_guest_ids=body.starter_guest_ids if body else None,
+        substitute_guest_ids=body.substitute_guest_ids if body else None,
     )
     _label(request, f"REGISTER_TOURNAMENT tournament={tournament_id}")
     return reg
@@ -393,7 +397,13 @@ def check_in_tournament(tournament_id: int, request: Request,
                         body: CheckInRequest | None = None,
                         user: User = Depends(get_current_user),
                         svc: TournamentService = Depends(get_tournament_service)):
-    reg = svc.check_in(tournament_id, user.id, team_id=body.team_id if body else None)
+    reg = svc.check_in(
+        tournament_id, user.id, team_id=body.team_id if body else None,
+        starter_user_ids=body.starter_user_ids if body else None,
+        substitute_user_ids=body.substitute_user_ids if body else None,
+        starter_guest_ids=body.starter_guest_ids if body else None,
+        substitute_guest_ids=body.substitute_guest_ids if body else None,
+    )
     _label(request, f"CHECK_IN tournament={tournament_id}")
     return reg
 

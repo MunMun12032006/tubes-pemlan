@@ -14,6 +14,7 @@ import type {
   MatchOut,
   RegistrationOut,
   TeamOut,
+  TeamDetailOut,
   TournamentAnnouncementOut,
   TournamentDetailOut,
   TournamentStaffOut,
@@ -31,6 +32,9 @@ interface BrFormRow {
   placement: number;
   kills: number;
 }
+
+const isTeamTournamentForLineup = (value: TournamentDetailOut | null): boolean =>
+  value?.game.participant_type === "team";
 
 const GRADE_STYLE: Record<string, string> = {
   A: "border-[#34D399]/40 bg-[#34D399]/15 text-[#A7F3D0]",
@@ -59,6 +63,8 @@ export default function TournamentDetailPage() {
   // Registration form
   const [inGameId, setInGameId] = useState("");
   const [selectedTeamId, setSelectedTeamId] = useState<number | "">("");
+  const [selectedTeamDetail, setSelectedTeamDetail] = useState<TeamDetailOut | null>(null);
+  const [lineupRoles, setLineupRoles] = useState<Record<string, "starter" | "substitute" | "">>({});
   const [joinCodeInput, setJoinCodeInput] = useState("");
   const [customAnswers, setCustomAnswers] = useState<Record<string, string>>({});
 
@@ -191,6 +197,56 @@ export default function TournamentDetailPage() {
   }, [tournamentId, loadAll]);
 
   useEffect(() => {
+    if (!selectedTeamId || !isTeamTournamentForLineup(detail)) {
+      setSelectedTeamDetail(null);
+      setLineupRoles({});
+      return;
+    }
+    let cancelled = false;
+    apiFetch<TeamDetailOut>(`/api/teams/${selectedTeamId}`)
+      .then((team) => {
+        if (cancelled) return;
+        setSelectedTeamDetail(team);
+        setLineupRoles((current) => {
+          const registered = registrations.find((registration) => registration.team_id === Number(selectedTeamId));
+          const savedLineup = registered?.roster_snapshot?.filter((item) =>
+            item.role === "starter" || item.role === "substitute"
+          );
+          if (savedLineup && savedLineup.length > 0) {
+            const saved: Record<string, "starter" | "substitute" | ""> = {};
+            for (const item of savedLineup) {
+              if (item.user_id != null) saved[`user:${item.user_id}`] = item.role as "starter" | "substitute";
+              else if (item.guest_id != null) saved[`guest:${item.guest_id}`] = item.role as "starter" | "substitute";
+            }
+            return saved;
+          }
+          if (Object.keys(current).length > 0) return current;
+          const initial: Record<string, "starter" | "substitute" | ""> = {};
+          let starterCount = 0;
+          for (const member of team.members) {
+            if (starterCount < (detail?.game.team_size ?? 0)) {
+              initial[`user:${member.user_id}`] = "starter";
+              starterCount += 1;
+            } else {
+              initial[`user:${member.user_id}`] = "substitute";
+            }
+          }
+          for (const guest of team.guests) {
+            if (starterCount < (detail?.game.team_size ?? 0)) {
+              initial[`guest:${guest.id}`] = "starter";
+              starterCount += 1;
+            } else {
+              initial[`guest:${guest.id}`] = "substitute";
+            }
+          }
+          return initial;
+        });
+      })
+      .catch((err) => setError(err instanceof ApiError ? err.message : "Gagal memuat anggota tim."));
+    return () => { cancelled = true; };
+  }, [selectedTeamId, detail?.game.team_size, registrations]);
+
+  useEffect(() => {
     if (Number.isNaN(tournamentId)) return;
     const socket = createBattleHubSocket();
     const joinTournament = () => {
@@ -221,6 +277,31 @@ export default function TournamentDetailPage() {
     }
   }
 
+  function getLineupPayload() {
+    const starter_user_ids: number[] = [];
+    const substitute_user_ids: number[] = [];
+    const starter_guest_ids: number[] = [];
+    const substitute_guest_ids: number[] = [];
+    for (const [key, role] of Object.entries(lineupRoles)) {
+      if (!role) continue;
+      const [kind, rawId] = key.split(":");
+      const id = Number(rawId);
+      if (kind === "user") (role === "starter" ? starter_user_ids : substitute_user_ids).push(id);
+      else (role === "starter" ? starter_guest_ids : substitute_guest_ids).push(id);
+    }
+    return { starter_user_ids, substitute_user_ids, starter_guest_ids, substitute_guest_ids };
+  }
+
+  const lineupPayload = getLineupPayload();
+  const selectedStarterCount = lineupPayload.starter_user_ids.length + lineupPayload.starter_guest_ids.length;
+  const maxRosterSize = detail?.game.name.toLowerCase().includes("mobile legends")
+    ? 10
+    : detail?.game.name.toLowerCase().includes("valorant") ? 7 : (detail?.game.team_size ?? 1) + 2;
+  const selectedRosterCount = selectedStarterCount + lineupPayload.substitute_user_ids.length + lineupPayload.substitute_guest_ids.length;
+  const lineupIsValid = !isTeamTournamentForLineup(detail) || (
+    selectedStarterCount === (detail?.game.team_size ?? 0) && selectedRosterCount <= maxRosterSize
+  );
+
   async function handleRegister(e: FormEvent) {
     e.preventDefault();
     await runAction(async () => {
@@ -235,6 +316,7 @@ export default function TournamentDetailPage() {
           team_id: selectedTeamId ? Number(selectedTeamId) : null,
           join_code: detail?.is_private ? joinCodeInput.trim() || null : null,
           custom_answers: Object.keys(cleanedAnswers).length > 0 ? cleanedAnswers : null,
+          ...(isTeamTournamentForLineup(detail) ? lineupPayload : {}),
         }),
       });
       setJoinCodeInput("");
@@ -1448,9 +1530,10 @@ export default function TournamentDetailPage() {
                     </label>
                     <select
                       value={selectedTeamId}
-                      onChange={(e) =>
-                        setSelectedTeamId(e.target.value ? Number(e.target.value) : "")
-                      }
+                      onChange={(e) => {
+                        setSelectedTeamId(e.target.value ? Number(e.target.value) : "");
+                        setLineupRoles({});
+                      }}
                       className="input-field"
                       required
                     >
@@ -1469,6 +1552,47 @@ export default function TournamentDetailPage() {
                         </Link>
                       </p>
                     ) : null}
+                  </div>
+                ) : null}
+                {isTeamTournamentForLineup(detail) && selectedTeamId ? (
+                  <div className="space-y-2 rounded-md border border-white/[0.08] bg-white/[0.02] p-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <div className="text-xs font-semibold text-[#F4F6F8]">Lineup Turnamen</div>
+                        <p className="mt-0.5 text-[10px] text-[#9A9FA8]">Pilih {detail.game.team_size} pemain inti. Cadangan bersifat opsional.</p>
+                      </div>
+                      <span className="font-mono text-[10px] text-[#9A9FA8]">{selectedRosterCount}/{maxRosterSize}</span>
+                    </div>
+                    {selectedTeamDetail ? (
+                      <div className="space-y-2">
+                        {selectedTeamDetail.members.map((member) => {
+                          const key = `user:${member.user_id}`;
+                          return (
+                            <div key={key} className="flex items-center justify-between gap-3 text-xs">
+                              <span className="text-[#CBD2DC]">{member.username}{member.role === "leader" ? " (Kapten)" : ""}</span>
+                              <select disabled={detail.status !== "open" && detail.status !== "check_in"} value={lineupRoles[key] || ""} onChange={(e) => setLineupRoles((prev) => ({ ...prev, [key]: e.target.value as "starter" | "substitute" | "" }))} className="input-field max-w-36 py-1 text-[11px] disabled:opacity-50">
+                                <option value="">Tidak dipilih</option><option value="starter">Pemain inti</option><option value="substitute">Cadangan</option>
+                              </select>
+                            </div>
+                          );
+                        })}
+                        {selectedTeamDetail.guests.map((guest) => {
+                          const key = `guest:${guest.id}`;
+                          return (
+                            <div key={key} className="flex items-center justify-between gap-3 text-xs">
+                              <span className="text-[#CBD2DC]">{guest.name} (anggota manual)</span>
+                              <select disabled={detail.status !== "open" && detail.status !== "check_in"} value={lineupRoles[key] || ""} onChange={(e) => setLineupRoles((prev) => ({ ...prev, [key]: e.target.value as "starter" | "substitute" | "" }))} className="input-field max-w-36 py-1 text-[11px] disabled:opacity-50">
+                                <option value="">Tidak dipilih</option><option value="starter">Pemain inti</option><option value="substitute">Cadangan</option>
+                              </select>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ) : <p className="text-[11px] text-[#9A9FA8]">Memuat anggota tim...</p>}
+                    <p className={`text-[10px] ${lineupIsValid ? "text-[#34D399]" : "text-[#FF858F]"}`}>
+                      {selectedStarterCount}/{detail.game.team_size} pemain inti dipilih · {selectedRosterCount} total roster (maks. {maxRosterSize})
+                    </p>
+                    {detail.status === "check_in" ? <p className="text-[10px] text-[#FDE68A]">Lineup masih bisa diubah sampai turnamen dimulai.</p> : null}
                   </div>
                 ) : null}
                 <div>
@@ -1525,8 +1649,8 @@ export default function TournamentDetailPage() {
                   </div>
                 ) : null}
                 <div className="flex flex-wrap gap-2">
-                  <button type="submit" className="btn-primary text-xs">
-                    Daftar Turnamen
+                  <button type="submit" disabled={!lineupIsValid || detail.status !== "open"} className="btn-primary text-xs disabled:cursor-not-allowed disabled:opacity-50">
+                    {registrations.some((registration) => registration.team_id === selectedTeamId) ? "Simpan Lineup" : "Daftar Turnamen"}
                   </button>
                   <button
                     type="button"
@@ -1537,12 +1661,14 @@ export default function TournamentDetailPage() {
                             method: "POST",
                             body: JSON.stringify({
                               team_id: selectedTeamId ? Number(selectedTeamId) : null,
+                              ...(isTeamTournamentForLineup(detail) ? lineupPayload : {}),
                             }),
                           }),
                         "Check-in berhasil!"
                       )
                     }
-                    className="btn-secondary text-xs"
+                    disabled={!lineupIsValid || detail.status !== "check_in"}
+                    className="btn-secondary text-xs disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     Check-In
                   </button>
@@ -1761,7 +1887,7 @@ export default function TournamentDetailPage() {
                                   key={m.user_id ?? `guest-${m.username}`}
                                   className="rounded border border-white/[0.08] bg-white/[0.03] px-1.5 py-0.5 font-mono text-[10px] text-[#9A9FA8]"
                                 >
-                                  {m.username}: {m.in_game_id || "-"}
+                                  {m.username} ({m.role === "starter" ? "Inti" : m.role === "substitute" ? "Cadangan" : m.role}): {m.in_game_id || "-"}
                                 </span>
                               ))}
                             </div>

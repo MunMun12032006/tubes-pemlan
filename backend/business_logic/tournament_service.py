@@ -232,14 +232,87 @@ class TournamentService:
             if getattr(r, "is_active", True) and getattr(r, "approval_status", "approved") == "approved"
         ]
 
+    @staticmethod
+    def _max_roster_size(game) -> int:
+        name = (game.name or "").lower()
+        if "mobile legends" in name:
+            return 10
+        if "valorant" in name:
+            return 7
+        return game.team_size + 2
+
     def _validate_team_roster_size(self, game, team_id: int) -> list:
         members = self.repo.list_team_members(team_id)
-        total = len(members) + len(self.repo.list_team_guests(team_id))
-        if total < game.team_size or total > game.team_size + 2:
+        guests = self.repo.list_team_guests(team_id)
+        total = len(members) + len(guests)
+        maximum = self._max_roster_size(game)
+        if total < game.team_size or total > maximum:
             raise BusinessRuleError(
-                f"Jumlah anggota tim harus antara {game.team_size} dan {game.team_size + 2}"
+                f"Jumlah anggota tim harus antara {game.team_size} dan {maximum} orang"
             )
         return members
+
+    def _selected_roster_snapshot(
+        self, game, team_id: int, starter_user_ids=None, substitute_user_ids=None,
+        starter_guest_ids=None, substitute_guest_ids=None,
+    ) -> list[dict]:
+        members = self.repo.list_team_members(team_id)
+        guests = self.repo.list_team_guests(team_id)
+        member_ids = {m.user_id for m in members}
+        guest_ids = {g.id for g in guests}
+        all_ids = (starter_user_ids or []) + (substitute_user_ids or [])
+        all_guest_ids = (starter_guest_ids or []) + (substitute_guest_ids or [])
+        if len(all_ids) != len(set(all_ids)) or len(all_guest_ids) != len(set(all_guest_ids)):
+            raise BusinessRuleError("Pemain tidak boleh dipilih lebih dari satu kali")
+        if set(all_ids) - member_ids or set(all_guest_ids) - guest_ids:
+            raise BusinessRuleError("Lineup hanya boleh berisi anggota tim yang terdaftar")
+
+        # Jika klien lama belum mengirim pilihan, bentuk lineup default secara deterministik.
+        if not any((starter_user_ids, substitute_user_ids, starter_guest_ids, substitute_guest_ids)):
+            ordered = [("user", m.user_id) for m in members] + [("guest", g.id) for g in guests]
+            starters = ordered[:game.team_size]
+            substitutes = ordered[game.team_size:]
+            starter_user_ids = [value for kind, value in starters if kind == "user"]
+            starter_guest_ids = [value for kind, value in starters if kind == "guest"]
+            substitute_user_ids = [value for kind, value in substitutes if kind == "user"]
+            substitute_guest_ids = [value for kind, value in substitutes if kind == "guest"]
+
+        starters = len(starter_user_ids or []) + len(starter_guest_ids or [])
+        substitutes = len(substitute_user_ids or []) + len(substitute_guest_ids or [])
+        maximum = self._max_roster_size(game)
+        if starters != game.team_size:
+            raise BusinessRuleError(f"Pilih tepat {game.team_size} pemain inti")
+        if starters + substitutes > maximum:
+            raise BusinessRuleError(f"Maksimal roster {maximum} pemain, termasuk cadangan")
+
+        user_ids = list(starter_user_ids or []) + list(substitute_user_ids or [])
+        user_map = self.repo.get_users_by_ids(user_ids)
+        acc_map = self.repo.get_user_game_accounts_map(user_ids, game.id)
+        roles = {uid: "starter" for uid in (starter_user_ids or [])}
+        roles.update({uid: "substitute" for uid in (substitute_user_ids or [])})
+        guest_roles = {gid: "starter" for gid in (starter_guest_ids or [])}
+        guest_roles.update({gid: "substitute" for gid in (substitute_guest_ids or [])})
+        snapshot = []
+        for uid in user_ids:
+            user = user_map.get(uid)
+            account = acc_map.get(uid)
+            member = next((m for m in members if m.user_id == uid), None)
+            snapshot.append({
+                "user_id": uid,
+                "username": user.username if user is not None else f"User #{uid}",
+                "role": roles[uid],
+                "team_role": member.role if member is not None else "member",
+                "in_game_id": account.in_game_id if account is not None else None,
+                "server_id": account.server_id if account is not None else None,
+            })
+        for guest in guests:
+            if guest.id in guest_roles:
+                snapshot.append({
+                    "user_id": None, "guest_id": guest.id, "username": guest.name,
+                    "role": guest_roles[guest.id], "team_role": "guest",
+                    "in_game_id": guest.in_game_id, "server_id": None,
+                })
+        return snapshot
 
     def _match_side(self, is_team: bool, match: Match, user_id: int) -> int | None:
         if is_team:
@@ -415,7 +488,8 @@ class TournamentService:
 
     def register(self, tournament_id: int, user_id: int, in_game_id: str | None = None,
                  team_id: int | None = None, join_code: str | None = None,
-                 custom_answers: dict | None = None) -> Registration:
+                 custom_answers: dict | None = None, starter_user_ids=None,
+                 substitute_user_ids=None, starter_guest_ids=None, substitute_guest_ids=None) -> Registration:
         t = self.repo.get_tournament_for_update(tournament_id)
         if t is None:
             raise NotFoundError(f"Turnamen {tournament_id} tidak ditemukan")
@@ -444,13 +518,23 @@ class TournamentService:
             getattr(t, "registration_fields", None), custom_answers
         )
 
-        approved_count = self.repo.count_approved_registrations(t.id)
-        if approved_count < t.max_participants:
-            approval_status = "pending" if getattr(t, "require_approval", False) else "approved"
-        elif getattr(t, "allow_waitlist", False):
-            approval_status = "waitlisted"
+        existing_team_registration = (
+            self.repo.find_team_registration(t.id, team_id) if team_id is not None else None
+        )
+        if (
+            existing_team_registration is not None
+            and existing_team_registration.approval_status != "rejected"
+        ):
+            # Perubahan lineup tidak mengambil slot pendaftaran baru.
+            approval_status = existing_team_registration.approval_status
         else:
-            raise TournamentFullError("Slot turnamen sudah penuh")
+            approved_count = self.repo.count_approved_registrations(t.id)
+            if approved_count < t.max_participants:
+                approval_status = "pending" if getattr(t, "require_approval", False) else "approved"
+            elif getattr(t, "allow_waitlist", False):
+                approval_status = "waitlisted"
+            else:
+                raise TournamentFullError("Slot turnamen sudah penuh")
 
         game = self.repo.get_game(t.game_id)
         in_game_id = (in_game_id or "").strip() or None
@@ -480,6 +564,16 @@ class TournamentService:
                     raise PermissionDeniedError("Tim yang memiliki anggota admin tidak boleh mendaftar turnamen")
             existing = self.repo.find_team_registration(t.id, team.id)
             if existing is not None and existing.approval_status != "rejected":
+                lineup_supplied = any(value is not None for value in (
+                    starter_user_ids, substitute_user_ids, starter_guest_ids, substitute_guest_ids
+                ))
+                if lineup_supplied:
+                    existing.roster_snapshot = self._selected_roster_snapshot(
+                        game, team.id, starter_user_ids, substitute_user_ids,
+                        starter_guest_ids, substitute_guest_ids,
+                    )
+                    self.repo.commit()
+                    return existing
                 raise DuplicateRegistrationError("Tim ini sudah terdaftar di turnamen ini")
             conflicts = self.repo.find_conflicting_team_member_ids(
                 t.id, {m.user_id for m in members}
@@ -488,8 +582,9 @@ class TournamentService:
                 raise BusinessRuleError(
                     "Salah satu anggota tim sudah terdaftar di tim lain pada turnamen ini"
                 )
-            roster_snapshot = self._build_roster_snapshot(
-                t.game_id, members, self.repo.list_team_guests(team.id)
+            roster_snapshot = self._selected_roster_snapshot(
+                game, team.id, starter_user_ids, substitute_user_ids,
+                starter_guest_ids, substitute_guest_ids,
             )
             if in_game_id is None:
                 leader_acc = self.repo.get_user_game_account(user_id, t.game_id)
@@ -668,7 +763,8 @@ class TournamentService:
         }
 
     def check_in(
-        self, tournament_id: int, actor_id: int, team_id: int | None = None
+        self, tournament_id: int, actor_id: int, team_id: int | None = None,
+        starter_user_ids=None, substitute_user_ids=None, starter_guest_ids=None, substitute_guest_ids=None,
     ) -> Registration:
         t = self._get_tournament(tournament_id)
         if t.status != "check_in":
@@ -676,11 +772,21 @@ class TournamentService:
         reg = self._resolve_participant_registration(t, actor_id, team_id=team_id)
         if getattr(reg, "approval_status", "approved") != "approved":
             raise BusinessRuleError("Hanya peserta berstatus approved yang boleh check-in")
-        if reg.checked_in:
+        lineup_supplied = any(value is not None for value in (
+            starter_user_ids, substitute_user_ids, starter_guest_ids, substitute_guest_ids
+        ))
+        if reg.checked_in and not (reg.team_id is not None and lineup_supplied):
             raise BusinessRuleError("Peserta sudah melakukan check-in")
         if reg.team_id is not None:
             game = self.repo.get_game(t.game_id)
             self._validate_team_roster_size(game, reg.team_id)
+            if lineup_supplied:
+                if self.repo.get_team(reg.team_id).leader_id != actor_id:
+                    raise PermissionDeniedError("Hanya kapten tim yang boleh mengubah lineup saat check-in")
+                reg.roster_snapshot = self._selected_roster_snapshot(
+                    game, reg.team_id, starter_user_ids, substitute_user_ids,
+                    starter_guest_ids, substitute_guest_ids,
+                )
         reg.checked_in = True
         self.repo.commit()
         return reg
