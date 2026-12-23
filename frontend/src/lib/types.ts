@@ -187,6 +187,8 @@ export interface TeamGuestOut {
 export interface TeamDetailOut extends TeamOut {
   members: TeamMemberOut[];
   guests: TeamGuestOut[];
+  join_requests: { user_id: number; username: string }[];
+  my_request_status?: "pending" | "rejected" | null;
 }
 
 export interface TeamHistoryTournament {

@@ -1,7 +1,7 @@
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
-from models import Match, MatchResult, Registration, Team, TeamGuestMember, TeamMember, Tournament
+from models import Match, MatchResult, Registration, Team, TeamGuestMember, TeamJoinRequest, TeamMember, Tournament
 
 
 class TeamRepository:
@@ -51,8 +51,13 @@ class TeamRepository:
         q: str | None = None,
         limit: int = 100,
         offset: int = 0,
+        viewer_id: int | None = None,
+        mine: bool | None = None,
     ) -> list[Team]:
         stmt = select(Team)
+        if mine is not None:
+            my_ids = select(TeamMember.team_id).where(TeamMember.user_id == viewer_id)
+            stmt = stmt.where(Team.id.in_(my_ids) if mine else Team.id.not_in(my_ids))
         if game_id is not None:
             stmt = stmt.where(Team.game_id == game_id)
         term = (q or "").strip().lower()
@@ -103,6 +108,17 @@ class TeamRepository:
             for tid, cnt in self.db.execute(stmt).all():
                 counts[tid] = counts.get(tid, 0) + cnt
         return counts
+
+    def get_join_request(self, team_id: int, user_id: int) -> TeamJoinRequest | None:
+        return self.db.get(TeamJoinRequest, (team_id, user_id))
+
+    def list_pending_join_requests(self, team_id: int) -> list[TeamJoinRequest]:
+        stmt = (
+            select(TeamJoinRequest)
+            .where(TeamJoinRequest.team_id == team_id, TeamJoinRequest.status == "pending")
+            .order_by(TeamJoinRequest.updated_at, TeamJoinRequest.user_id)
+        )
+        return list(self.db.scalars(stmt).all())
 
     def list_guests(self, team_id: int) -> list[TeamGuestMember]:
         stmt = (

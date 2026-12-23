@@ -65,6 +65,7 @@ class Team(Base):
     leader = relationship("User")
     members = relationship("TeamMember", back_populates="team", cascade="all, delete-orphan")
     guests = relationship("TeamGuestMember", cascade="all, delete-orphan")
+    join_requests = relationship("TeamJoinRequest", cascade="all, delete-orphan")
     chat_room = relationship("ChatRoom", back_populates="team", cascade="all, delete-orphan", uselist=False)
 
 
@@ -95,6 +96,22 @@ class TeamGuestMember(Base):
     name: Mapped[str] = mapped_column(String(50))
     in_game_id: Mapped[str | None] = mapped_column(String(50), nullable=True)
     joined_at = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+class TeamJoinRequest(Base):
+    """Permintaan gabung tim yang menunggu keputusan kapten."""
+
+    __tablename__ = "team_join_requests"
+    __table_args__ = (
+        CheckConstraint("status IN ('pending', 'rejected')", name="ck_team_join_requests_status"),
+    )
+
+    team_id: Mapped[int] = mapped_column(ForeignKey("teams.id", ondelete="CASCADE"), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    status: Mapped[str] = mapped_column(String(20), default="pending")
+    updated_at = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    user = relationship("User")
 
 
 class Tournament(Base):

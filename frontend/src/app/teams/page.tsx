@@ -1,8 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
-import { Copy, Search } from "lucide-react";
+import { Copy, Crown, Plus, Search, Users, X } from "lucide-react";
 import { apiFetch, ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { formatShortDate, formatTournamentFormat } from "@/lib/format";
@@ -39,6 +39,10 @@ export default function TeamsPage() {
   const [inviteCodeInput, setInviteCodeInput] = useState("");
   const [guestName, setGuestName] = useState("");
   const [guestIgn, setGuestIgn] = useState("");
+  const [tab, setTab] = useState<"mine" | "others">("mine");
+  const [showCreate, setShowCreate] = useState(false);
+  const latestRequest = useRef(0);
+  const view = user ? tab : "others";
 
   useEffect(() => {
     apiFetch<GameOut[]>("/api/games", { token: null })
@@ -54,17 +58,20 @@ export default function TeamsPage() {
   }, []);
 
   const loadTeams = useCallback(async () => {
+    const requestId = ++latestRequest.current;
     try {
       const qs = new URLSearchParams();
       if (gameFilter !== "all") qs.set("game_id", gameFilter);
       if (searchQuery.trim()) qs.set("q", searchQuery.trim());
+      if (user) qs.set("mine", String(view === "mine"));
       const query = qs.toString() ? `?${qs.toString()}` : "";
-      const tList = await apiFetch<TeamOut[]>(`/api/teams${query}`, { token: null });
-      setTeams(tList);
+      const tList = await apiFetch<TeamOut[]>(`/api/teams${query}`);
+      // Abaikan respons lama kalau tab/filter sudah berganti.
+      if (requestId === latestRequest.current) setTeams(tList);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Gagal memuat daftar tim.");
     }
-  }, [gameFilter, searchQuery]);
+  }, [gameFilter, searchQuery, user, view]);
 
   useEffect(() => {
     void loadTeams();
@@ -85,6 +92,21 @@ export default function TeamsPage() {
     }
   }
 
+  function switchTab(next: "mine" | "others") {
+    if (next === tab) return;
+    setTab(next);
+    setTeams([]);
+    setSelectedTeam(null);
+    setTeamHistory(null);
+  }
+
+  // Setelah buat/gabung tim, pindah ke "Tim Saya"; daftar dimuat ulang otomatis bila tab berubah.
+  async function showMyTeam(id: number) {
+    if (tab === "mine") await loadTeams();
+    else setTab("mine");
+    await selectTeam(id);
+  }
+
   async function handleCreateTeam(e: FormEvent) {
     e.preventDefault();
     setError(null);
@@ -103,8 +125,8 @@ export default function TeamsPage() {
       setTag("");
       setDescription("");
       setMessage(`Tim ${created.name} berhasil dibuat.`);
-      await loadTeams();
-      await selectTeam(created.id);
+      setShowCreate(false);
+      await showMyTeam(created.id);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Gagal membuat tim.");
     }
@@ -123,8 +145,7 @@ export default function TeamsPage() {
       });
       setInviteCodeInput("");
       setMessage(`Berhasil bergabung ke tim ${joined.name}.`);
-      await loadTeams();
-      await selectTeam(joined.id);
+      await showMyTeam(joined.id);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Gagal bergabung via invite code.");
     }
@@ -181,6 +202,20 @@ export default function TeamsPage() {
     }
   }
 
+  async function handleJoinRequest(path: string, method: "POST" | "DELETE", success: string) {
+    if (!selectedTeam) return;
+    setError(null);
+    setMessage(null);
+    try {
+      await apiFetch(`/api/teams/${selectedTeam.id}/join-requests${path}`, { method });
+      setMessage(success);
+      await selectTeam(selectedTeam.id);
+      await loadTeams();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Gagal memproses permintaan gabung.");
+    }
+  }
+
   async function handleTransferLeader(newLeaderId: number, username: string) {
     if (!selectedTeam) return;
     setError(null);
@@ -229,14 +264,30 @@ export default function TeamsPage() {
       user.id !== selectedTeam.leader_id &&
       selectedTeam.members.some((m) => m.user_id === user.id)
   );
+  const canRequestJoin = Boolean(
+    user && selectedTeam && !selectedTeam.members.some((m) => m.user_id === user.id)
+  );
+
+  useEffect(() => {
+    if (!showCreate) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setShowCreate(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [showCreate]);
+
   const filterGame = allGames.find((g) => String(g.id) === gameFilter);
-  let emptyText = "Belum ada tim yang terbentuk.";
+  let emptyText =
+    view === "mine" ? "Kamu belum punya tim." : "Belum ada tim yang terbentuk.";
   if (searchQuery.trim()) {
     emptyText = "Tidak ada tim yang cocok dengan pencarian.";
   } else if (filterGame) {
     emptyText =
       filterGame.participant_type === "team"
-        ? `Belum ada tim yang terbentuk untuk ${filterGame.name}.`
+        ? view === "mine"
+          ? `Kamu belum punya tim ${filterGame.name}.`
+          : `Belum ada tim yang terbentuk untuk ${filterGame.name}.`
         : `Tidak ada tim: ${filterGame.name} dimainkan perorangan.`;
   }
   const canDeleteSelected = Boolean(
@@ -263,32 +314,66 @@ export default function TeamsPage() {
         <Toast type="error" message={error} onClose={setError} />
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-12">
-        <div className="space-y-5 lg:col-span-4">
-          {user ? (
-            <>
-              <form onSubmit={handleJoinByCode} className="card space-y-3">
-                <h2 className="text-sm font-semibold text-[#F4F6F8]">Gabung via Invite Code</h2>
-                <div className="flex gap-2">
-                  <input
-                    type="text"
-                    required
-                    minLength={4}
-                    maxLength={16}
-                    value={inviteCodeInput}
-                    onChange={(e) => setInviteCodeInput(e.target.value.toUpperCase())}
-                    placeholder="MIS. AB12CD34"
-                    className="input-field font-mono text-xs uppercase"
-                  />
-                  <button type="submit" className="btn-primary shrink-0 text-xs">
-                    Gabung
+      {user ? (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="inline-flex rounded-lg border border-white/[0.1] bg-[#07080A] p-1">
+            {(
+              [
+                ["mine", "Tim Saya", Users],
+                ["others", "Cari Tim", Search],
+              ] as const
+            ).map(([key, label, Icon]) => (
+              <button
+                key={key}
+                type="button"
+                aria-pressed={tab === key}
+                onClick={() => switchTab(key)}
+                className={`flex items-center gap-2 rounded-md px-5 py-2 text-sm font-semibold transition-colors ${
+                  tab === key ? "bg-[#F4F6F8] text-[#07080A]" : "text-[#9A9FA8] hover:text-white"
+                }`}
+              >
+                <Icon className="h-4 w-4" />
+                {label}
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowCreate(true)}
+            className="btn-secondary flex items-center gap-1.5 text-xs"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            Buat Tim
+          </button>
+        </div>
+      ) : null}
+
+      {user && showCreate ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="buat-tim-judul"
+          className="fixed inset-0 z-[90] flex items-center justify-center overflow-y-auto bg-black/70 p-4 backdrop-blur-sm"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setShowCreate(false);
+          }}
+        >
+              <form onSubmit={handleCreateTeam} className="card w-full max-w-md space-y-3">
+                <div className="flex items-center justify-between">
+                  <h2 id="buat-tim-judul" className="text-sm font-semibold text-[#F4F6F8]">
+                    Buat Tim Baru
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => setShowCreate(false)}
+                    aria-label="Tutup form"
+                    className="text-[#9A9FA8] hover:text-white"
+                  >
+                    <X className="h-4 w-4" />
                   </button>
                 </div>
-              </form>
-
-              <form onSubmit={handleCreateTeam} className="card space-y-3">
-                <h2 className="text-sm font-semibold text-[#F4F6F8]">Buat Tim Baru</h2>
                 <input
+                  autoFocus
                   type="text"
                   required
                   minLength={3}
@@ -329,13 +414,36 @@ export default function TeamsPage() {
                   Buat Tim
                 </button>
               </form>
-            </>
+        </div>
+      ) : null}
+
+      <div className="grid gap-6 lg:grid-cols-12">
+        <div className="space-y-5 lg:col-span-4">
+          {user && view === "others" ? (
+              <form onSubmit={handleJoinByCode} className="card space-y-3">
+                <h2 className="text-sm font-semibold text-[#F4F6F8]">Gabung via Invite Code</h2>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    required
+                    minLength={4}
+                    maxLength={16}
+                    value={inviteCodeInput}
+                    onChange={(e) => setInviteCodeInput(e.target.value.toUpperCase())}
+                    placeholder="MIS. AB12CD34"
+                    className="input-field font-mono text-xs uppercase"
+                  />
+                  <button type="submit" className="btn-primary shrink-0 text-xs">
+                    Gabung
+                  </button>
+                </div>
+              </form>
           ) : null}
 
           <div className="surface-panel overflow-hidden">
             <div className="space-y-2 border-b border-white/[0.06] px-4 py-3">
               <div className="font-mono text-[11px] uppercase tracking-wider text-[#636A75]">
-                Daftar Tim ({teams.length})
+                {view === "mine" ? "Tim Saya" : "Daftar Tim"} ({teams.length})
               </div>
               <div className="relative">
                 <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#636A75]" />
@@ -360,32 +468,80 @@ export default function TeamsPage() {
                 ))}
               </select>
             </div>
-            <div className="divide-y divide-white/[0.05]">
+            <div className="space-y-2 p-3">
               {teams.length === 0 ? (
-                <div className="p-6 text-center text-xs text-[#636A75]">
-                  {emptyText}
+                <div className="space-y-3 p-4 text-center text-xs text-[#636A75]">
+                  <Users className="mx-auto h-8 w-8 opacity-40" />
+                  <p>{emptyText}</p>
+                  {view === "mine" ? (
+                    <button
+                      type="button"
+                      onClick={() => switchTab("others")}
+                      className="btn-primary text-xs"
+                    >
+                      Cari Tim
+                    </button>
+                  ) : null}
                 </div>
               ) : (
-                teams.map((t) => (
-                  <button
-                    key={t.id}
-                    type="button"
-                    onClick={() => void selectTeam(t.id)}
-                    className={`flex w-full items-center gap-3 px-4 py-3 text-left transition-colors ${
-                      selectedTeam?.id === t.id ? "bg-white/[0.06]" : "hover:bg-white/[0.03]"
-                    }`}
-                  >
-                    <span className="inline-flex h-9 w-11 shrink-0 items-center justify-center rounded border border-white/[0.1] bg-[#11141A] font-mono text-[10px] font-semibold uppercase text-[#F4F6F8]">
-                      {t.tag}
-                    </span>
-                    <div className="min-w-0">
-                      <div className="truncate text-sm font-medium text-[#F4F6F8]">{t.name}</div>
-                      <div className="truncate font-mono text-[11px] text-[#636A75]">
-                        {gameMap.get(t.game_id) || `Game #${t.game_id}`} · {t.member_count} anggota
+                teams.map((t) => {
+                  const game = allGames.find((g) => g.id === t.game_id);
+                  const slots = game ? game.team_size + 2 : t.member_count;
+                  const percent = Math.min(100, (t.member_count / Math.max(slots, 1)) * 100);
+                  return (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => void selectTeam(t.id)}
+                      className={`flex w-full items-center gap-3 rounded-lg border p-3 text-left transition-colors ${
+                        selectedTeam?.id === t.id
+                          ? "border-[#FBBF24]/50 bg-[#FBBF24]/[0.07]"
+                          : "border-white/[0.07] bg-[#07080A] hover:border-white/[0.18]"
+                      }`}
+                    >
+                      <span className="inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-lg border border-white/[0.14] bg-[#11141A] font-mono text-[11px] font-bold uppercase text-[#F4F6F8]">
+                        {t.tag}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="truncate text-sm font-semibold text-[#F4F6F8]">
+                            {t.name}
+                          </span>
+                          {view === "mine" ? (
+                            t.leader_id === user?.id ? (
+                              <span className="flex shrink-0 items-center gap-1 text-[10px] font-semibold uppercase text-[#FDE68A]">
+                                <Crown className="h-3 w-3" />
+                                Kapten
+                              </span>
+                            ) : (
+                              <span className="shrink-0 text-[10px] uppercase text-[#9A9FA8]">
+                                Anggota
+                              </span>
+                            )
+                          ) : null}
+                        </div>
+                        <div className="truncate font-mono text-[11px] text-[#636A75]">
+                          {gameMap.get(t.game_id) || `Game #${t.game_id}`}
+                        </div>
+                        <div className="mt-1.5 flex items-center gap-2">
+                          <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-white/[0.08]">
+                            <div
+                              className={`h-full rounded-full ${
+                                game && t.member_count >= game.team_size
+                                  ? "bg-[#34D399]"
+                                  : "bg-[#60A5FA]"
+                              }`}
+                              style={{ width: `${percent}%` }}
+                            />
+                          </div>
+                          <span className="font-mono text-[10px] text-[#9A9FA8]">
+                            {t.member_count}/{slots}
+                          </span>
+                        </div>
                       </div>
-                    </div>
-                  </button>
-                ))
+                    </button>
+                  );
+                })
               )}
             </div>
           </div>
@@ -424,6 +580,23 @@ export default function TeamsPage() {
                   </div>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
+                  {canRequestJoin ? (
+                    selectedTeam.my_request_status === "pending" ? (
+                      <button type="button" disabled className="btn-secondary text-xs opacity-60">
+                        Menunggu Persetujuan
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void handleJoinRequest("", "POST", "Permintaan gabung terkirim.")
+                        }
+                        className="btn-primary text-xs"
+                      >
+                        Minta Gabung
+                      </button>
+                    )
+                  ) : null}
                   {canLeaveSelected ? (
                     <button
                       type="button"
@@ -470,6 +643,57 @@ export default function TeamsPage() {
                   ) : null}
                 </div>
               </div>
+
+              {selectedTeam.join_requests.length > 0 ? (
+                <div className="space-y-2">
+                  <h3 className="font-mono text-[11px] uppercase tracking-wider text-[#FDE68A]">
+                    Permintaan Gabung ({selectedTeam.join_requests.length})
+                  </h3>
+                  <div className="divide-y divide-white/[0.05] overflow-hidden rounded-md border border-[#FBBF24]/30 bg-[#07080A]">
+                    {selectedTeam.join_requests.map((r) => (
+                      <div
+                        key={r.user_id}
+                        className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-sm"
+                      >
+                        <Link
+                          href={`/profile/${r.user_id}`}
+                          className="font-medium text-[#F4F6F8] hover:underline"
+                        >
+                          {r.username}
+                        </Link>
+                        <div className="flex gap-2">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void handleJoinRequest(
+                                `/${r.user_id}/approve`,
+                                "POST",
+                                `${r.username} diterima ke tim.`
+                              )
+                            }
+                            className="btn-primary px-3 py-1 text-xs"
+                          >
+                            Terima
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void handleJoinRequest(
+                                `/${r.user_id}`,
+                                "DELETE",
+                                `Permintaan ${r.username} ditolak.`
+                              )
+                            }
+                            className="btn-secondary px-3 py-1 text-xs text-[#FF858F]"
+                          >
+                            Tolak
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
 
               <div className="space-y-2">
                 <h3 className="font-mono text-[11px] uppercase tracking-wider text-[#636A75]">
