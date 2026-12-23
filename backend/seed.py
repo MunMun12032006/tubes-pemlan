@@ -260,6 +260,42 @@ def seed_database(db: Session) -> dict[str, int]:
         },
     )
 
+    # Katalog tambahan game esports populer lintas platform. Seed tetap idempotent.
+    additional_games = [
+        ("Dota 2", "team", 5, "round_score", 3),
+        ("League of Legends", "team", 5, "round_score", 3),
+        ("Counter-Strike 2", "team", 5, "round_score", 3),
+        ("Overwatch 2", "team", 5, "round_score", 3),
+        ("Rainbow Six Siege", "team", 5, "round_score", 3),
+        ("Apex Legends", "team", 3, "battle_royale_points", 1),
+        ("Fortnite", "individual", 1, "battle_royale_points", 1),
+        ("Free Fire", "team", 4, "battle_royale_points", 1),
+        ("Call of Duty: Warzone", "individual", 1, "battle_royale_points", 1),
+        ("Call of Duty: Mobile", "team", 5, "round_score", 3),
+        ("Honor of Kings", "team", 5, "round_score", 3),
+        ("Pokémon Unite", "team", 5, "round_score", 3),
+        ("Rocket League", "team", 3, "round_score", 3),
+        ("Street Fighter 6", "individual", 1, "win_loss", 3),
+        ("Mortal Kombat 1", "individual", 1, "win_loss", 3),
+        ("Super Smash Bros. Ultimate", "individual", 1, "win_loss", 3),
+        ("Brawlhalla", "individual", 1, "win_loss", 3),
+        ("Clash Royale", "individual", 1, "win_loss", 3),
+        ("eFootball", "individual", 1, "win_loss", 3),
+        ("NBA 2K", "individual", 1, "win_loss", 3),
+        ("Chess.com", "individual", 1, "win_loss", 1),
+    ]
+    for game_name, participant_type, team_size, scoring_type, best_of in additional_games:
+        _get_or_create_game(
+            db,
+            {
+                "name": game_name,
+                "participant_type": participant_type,
+                "team_size": team_size,
+                "scoring_type": scoring_type,
+                "default_best_of": best_of,
+            },
+        )
+
     # 2. Akun Demo (admin, organizer, 10 player)
     admin = _get_or_create_user(db, "admin", "admin@battlehub.id", "admin", pw_hash)
     org = _get_or_create_user(db, "organizer1", "organizer@battlehub.id", "organizer", pw_hash)

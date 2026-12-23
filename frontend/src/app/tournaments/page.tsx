@@ -49,6 +49,12 @@ export default function TournamentsPage() {
   const [allowWaitlist, setAllowWaitlist] = useState(false);
   const [regFields, setRegFields] = useState<RegistrationFieldDef[]>([]);
   const [creating, setCreating] = useState(false);
+  const [showNewGame, setShowNewGame] = useState(false);
+  const [newGameName, setNewGameName] = useState("");
+  const [newGameType, setNewGameType] = useState<"individual" | "team">("team");
+  const [newGameTeamSize, setNewGameTeamSize] = useState(5);
+  const [newGameScoring, setNewGameScoring] = useState<"win_loss" | "round_score" | "battle_royale_points">("round_score");
+  const [savingGame, setSavingGame] = useState(false);
 
   const canCreate = user?.role === "organizer" || user?.role === "admin";
 
@@ -100,6 +106,36 @@ export default function TournamentsPage() {
       setFormat("battle_royale_points");
     } else if (format === "battle_royale_points") {
       setFormat("single_elimination");
+    }
+  }
+
+  async function handleCreateGame() {
+    if (!newGameName.trim()) return;
+    setSavingGame(true);
+    setError(null);
+    try {
+      const createdGame = await apiFetch<GameOut>("/api/games", {
+        method: "POST",
+        body: JSON.stringify({
+          name: newGameName.trim(),
+          participant_type: newGameType,
+          team_size: newGameType === "individual" ? 1 : Number(newGameTeamSize),
+          scoring_type: newGameScoring,
+          default_best_of: newGameScoring === "battle_royale_points" ? 1 : 3,
+          points_config: newGameScoring === "battle_royale_points"
+            ? { placement: [15, 12, 10, 8, 6, 4, 2, 1], per_kill: 1 }
+            : null,
+        }),
+      });
+      setGames((current) => [...current, createdGame].sort((a, b) => a.name.localeCompare(b.name)));
+      setGameId(createdGame.id);
+      setFormat(createdGame.scoring_type === "battle_royale_points" ? "battle_royale_points" : "single_elimination");
+      setNewGameName("");
+      setShowNewGame(false);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Gagal menambahkan game baru.");
+    } finally {
+      setSavingGame(false);
     }
   }
 
@@ -275,6 +311,44 @@ export default function TournamentsPage() {
                   </option>
                 ))}
               </select>
+              <button
+                type="button"
+                onClick={() => setShowNewGame((value) => !value)}
+                className="mt-2 text-xs font-medium text-[#A5B4FC] hover:text-white"
+              >
+                {showNewGame ? "− Tutup form game baru" : "+ Game tidak ada di daftar? Tambahkan game"}
+              </button>
+              {showNewGame ? (
+                <div className="mt-3 space-y-3 rounded-lg border border-white/[0.1] bg-white/[0.025] p-3">
+                  <p className="text-[11px] leading-relaxed text-[#9A9FA8]">Game yang ditambahkan akan masuk ke katalog BattleHub dan bisa dipakai organizer lain.</p>
+                  <input
+                    value={newGameName}
+                    onChange={(e) => setNewGameName(e.target.value)}
+                    maxLength={80}
+                    placeholder="Nama game, misalnya Genshin Impact"
+                    className="input-field text-xs"
+                  />
+                  <div className="grid grid-cols-2 gap-2">
+                    <select value={newGameType} onChange={(e) => setNewGameType(e.target.value as "individual" | "team")} className="input-field text-xs">
+                      <option value="team">Tim</option>
+                      <option value="individual">Individual</option>
+                    </select>
+                    {newGameType === "team" ? (
+                      <input type="number" min={2} max={10} value={newGameTeamSize} onChange={(e) => setNewGameTeamSize(Number(e.target.value))} className="input-field text-xs" aria-label="Jumlah pemain inti per tim" />
+                    ) : (
+                      <div className="input-field text-xs text-[#9A9FA8]">1 pemain per peserta</div>
+                    )}
+                  </div>
+                  <select value={newGameScoring} onChange={(e) => setNewGameScoring(e.target.value as "win_loss" | "round_score" | "battle_royale_points")} className="input-field text-xs">
+                    <option value="win_loss">Menang / Kalah</option>
+                    <option value="round_score">Skor ronde (mis. FPS / MOBA)</option>
+                    <option value="battle_royale_points">Poin Battle Royale</option>
+                  </select>
+                  <button type="button" disabled={savingGame || newGameName.trim().length < 2 || (newGameType === "team" && (newGameTeamSize < 2 || newGameTeamSize > 10))} onClick={() => void handleCreateGame()} className="btn-secondary w-full text-xs">
+                    {savingGame ? "Menambahkan..." : "Tambahkan ke Katalog"}
+                  </button>
+                </div>
+              ) : null}
             </div>
             <div>
               <label className="mb-1 block text-xs text-[#9A9FA8]">Format</label>
