@@ -652,3 +652,53 @@ def test_add_member_username_is_case_sensitive(env):
         r = client.post(url, json={"username": wrong}, headers=cap["headers"])
         assert r.status_code == 404, r.text
     assert client.post(url, json={"username": "Joy"}, headers=cap["headers"]).status_code == 201
+
+
+def test_list_teams_split_by_membership(env):
+    client, _, _ = env
+    org = signup(client, "org_m", "organizer")
+    game = make_game(client, org, name="Mine Game", participant_type="team", team_size=2)
+    me, other = signup(client, "me_m"), signup(client, "other_m")
+    create_team_with_members(client, game["id"], "Punyaku", "PNY", me)
+    create_team_with_members(client, game["id"], "Orang Lain", "OLN", other)
+
+    def names(query, headers=None):
+        r = client.get(f"/api/teams{query}", headers=headers or {})
+        assert r.status_code == 200, r.text
+        return sorted(t["name"] for t in r.json())
+
+    assert names("?mine=true", me["headers"]) == ["Punyaku"]
+    assert names("?mine=false", me["headers"]) == ["Orang Lain"]
+    assert names("", me["headers"]) == ["Orang Lain", "Punyaku"]
+    assert names("?mine=true") == []
+    assert names("?mine=false") == ["Orang Lain", "Punyaku"]
+
+
+def test_join_request_approve_reject_flow(env):
+    client, _, _ = env
+    org = signup(client, "org_r", "organizer")
+    game = make_game(client, org, name="Req Game", participant_type="team", team_size=2)
+    cap, a, b = signup(client, "cap_r"), signup(client, "a_r"), signup(client, "b_r")
+    team = create_team_with_members(client, game["id"], "Req Squad", "REQ", cap)
+    base = f"/api/teams/{team['id']}"
+    url = f"{base}/join-requests"
+
+    assert client.post(url, headers=cap["headers"]).status_code == 409  # sudah anggota
+    assert client.post(url, headers=a["headers"]).status_code == 204
+    assert client.post(url, headers=a["headers"]).status_code == 409  # masih pending
+    assert client.post(url, headers=b["headers"]).status_code == 204
+    assert client.get(base, headers=a["headers"]).json()["my_request_status"] == "pending"
+    assert client.get(base, headers=a["headers"]).json()["join_requests"] == []
+    pending = client.get(base, headers=cap["headers"]).json()["join_requests"]
+    assert {r["username"] for r in pending} == {"a_r", "b_r"}
+
+    # hanya kapten yang boleh memproses
+    assert client.post(f"{url}/{a['id']}/approve", headers=b["headers"]).status_code == 403
+    assert client.post(f"{url}/{a['id']}/approve", headers=cap["headers"]).status_code == 204
+    assert client.delete(f"{url}/{b['id']}", headers=cap["headers"]).status_code == 204
+    detail = client.get(base, headers=cap["headers"]).json()
+    assert detail["member_count"] == 2 and detail["join_requests"] == []
+    # ditolak: tidak bisa langsung minta lagi (anti-spam)
+    assert client.post(url, headers=b["headers"]).status_code == 409
+    # tim dengan permintaan tersisa tetap bisa dibubarkan
+    assert client.delete(base, headers=cap["headers"]).status_code == 204

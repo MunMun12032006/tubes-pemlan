@@ -313,6 +313,11 @@ class TeamGuestOut(BaseModel):
     joined_at: datetime | None = None
 
 
+class TeamJoinRequestOut(BaseModel):
+    user_id: int
+    username: str
+
+
 class TeamOut(BaseModel):
     id: int
     name: str
@@ -336,6 +341,8 @@ class TeamJoinByCodeRequest(BaseModel):
 class TeamDetailOut(TeamOut):
     members: list[TeamMemberOut]
     guests: list[TeamGuestOut] = []
+    join_requests: list[TeamJoinRequestOut] = []  # hanya diisi untuk kapten
+    my_request_status: str | None = None
 
 
 class TeamHistoryTournament(BaseModel):

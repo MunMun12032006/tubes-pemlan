@@ -1,4 +1,5 @@
 import secrets
+from datetime import datetime, timedelta, timezone
 
 from business_logic.exceptions import (
     BusinessRuleError,
@@ -7,9 +8,10 @@ from business_logic.exceptions import (
     PermissionDeniedError,
 )
 from business_logic.notifier import INotifier
-from models import Team, TeamGuestMember, TeamMember
+from models import Team, TeamGuestMember, TeamJoinRequest, TeamMember
 
 ACTIVE_TOURNAMENT_STATUSES = ("open", "check_in", "ongoing")
+REJECT_COOLDOWN = timedelta(hours=24)
 _INVITE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 
 
@@ -111,8 +113,11 @@ class TeamService:
         offset: int = 0,
         viewer_id: int | None = None,
         viewer_role: str | None = None,
+        mine: bool | None = None,
     ) -> list[dict]:
-        teams = self.team_repo.list_teams(game_id=game_id, q=q, limit=limit, offset=offset)
+        teams = self.team_repo.list_teams(
+            game_id=game_id, q=q, limit=limit, offset=offset, viewer_id=viewer_id, mine=mine
+        )
         counts = self.team_repo.count_members_by_team_ids([t.id for t in teams])
         if viewer_id is not None and viewer_role is None:
             viewer = self.user_repo.get_by_id(viewer_id)
@@ -150,6 +155,16 @@ class TeamService:
         )
         summary["members"] = [self._member_to_dict(m) for m in member_rows]
         summary["guests"] = [self._guest_to_dict(g) for g in guest_rows]
+        summary["join_requests"] = []
+        summary["my_request_status"] = None
+        if viewer_id is not None:
+            own = self.team_repo.get_join_request(team.id, viewer_id)
+            summary["my_request_status"] = own.status if own else None
+            if viewer_id == team.leader_id:
+                summary["join_requests"] = [
+                    {"user_id": r.user_id, "username": r.user.username}
+                    for r in self.team_repo.list_pending_join_requests(team.id)
+                ]
         return summary
 
     @staticmethod
@@ -179,6 +194,64 @@ class TeamService:
             raise BusinessRuleError(
                 "Tidak dapat mengurangi anggota di bawah ukuran minimum saat tim sedang terdaftar di turnamen aktif"
             )
+
+    def _clear_join_request(self, team_id: int, user_id: int) -> None:
+        request = self.team_repo.get_join_request(team_id, user_id)
+        if request is not None:
+            self.team_repo.delete(request)
+
+    def request_join(self, team_id: int, actor_id: int) -> None:
+        team = self._get_team(team_id)
+        actor = self.user_repo.get_by_id(actor_id)
+        if actor is None:
+            raise NotFoundError("Pengguna tidak ditemukan")
+        if self.team_repo.get_member(team.id, actor_id) is not None:
+            raise BusinessRuleError("Kamu sudah menjadi anggota tim ini")
+        now = datetime.now(timezone.utc)
+        request = self.team_repo.get_join_request(team.id, actor_id)
+        if request is None:
+            self.team_repo.add(
+                TeamJoinRequest(team_id=team.id, user_id=actor_id, status="pending", updated_at=now)
+            )
+        elif request.status == "pending":
+            raise BusinessRuleError("Permintaan gabung kamu masih menunggu persetujuan")
+        else:
+            rejected_at = request.updated_at
+            if rejected_at.tzinfo is None:
+                rejected_at = rejected_at.replace(tzinfo=timezone.utc)
+            if now - rejected_at < REJECT_COOLDOWN:
+                raise BusinessRuleError(
+                    "Permintaanmu ditolak. Coba lagi 24 jam setelah penolakan"
+                )
+            request.status = "pending"
+            request.updated_at = now
+        self.team_repo.commit()
+        self.notifier.notify(team.leader_id, f"{actor.username} minta gabung ke tim '{team.name}'")
+
+    def _get_pending_request(self, team: Team, actor_id: int, user_id: int) -> TeamJoinRequest:
+        if team.leader_id != actor_id:
+            raise PermissionDeniedError("Hanya kapten tim yang boleh memproses permintaan gabung")
+        request = self.team_repo.get_join_request(team.id, user_id)
+        if request is None or request.status != "pending":
+            raise NotFoundError("Permintaan gabung tidak ditemukan")
+        return request
+
+    def approve_join_request(self, team_id: int, actor_id: int, user_id: int) -> None:
+        team = self._get_team(team_id)
+        request = self._get_pending_request(team, actor_id, user_id)
+        self._check_active_roster_limit(team)
+        self.team_repo.delete(request)
+        self.team_repo.add(TeamMember(team_id=team.id, user_id=user_id, role="member"))
+        self.team_repo.commit()
+        self.notifier.notify(user_id, f"Permintaan gabung ke tim '{team.name}' diterima")
+
+    def reject_join_request(self, team_id: int, actor_id: int, user_id: int) -> None:
+        team = self._get_team(team_id)
+        request = self._get_pending_request(team, actor_id, user_id)
+        request.status = "rejected"
+        request.updated_at = datetime.now(timezone.utc)
+        self.team_repo.commit()
+        self.notifier.notify(user_id, f"Permintaan gabung ke tim '{team.name}' ditolak")
 
     def add_guest(
         self, team_id: int, actor_id: int, name: str, in_game_id: str | None = None
@@ -228,6 +301,7 @@ class TeamService:
         member = self.team_repo.add(
             TeamMember(team_id=team.id, user_id=target.id, role="member")
         )
+        self._clear_join_request(team.id, target.id)
         self.team_repo.commit()
         self.notifier.notify(target.id, f"Kamu telah ditambahkan ke tim '{team.name}'")
         return self._member_to_dict(member)
@@ -311,6 +385,7 @@ class TeamService:
         self._check_active_roster_limit(team)
 
         self.team_repo.add(TeamMember(team_id=team.id, user_id=actor_id, role="member"))
+        self._clear_join_request(team.id, actor_id)
         # Kode sekali pakai: langsung diganti setelah dipakai.
         team.invite_code = self._generate_unique_invite_code()
         self.team_repo.commit()
