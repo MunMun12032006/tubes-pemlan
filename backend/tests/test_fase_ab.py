@@ -437,9 +437,18 @@ def test_b2_team_invite_transfer_delete_and_open_roster_guard(env):
         headers=mem["headers"],
     )
     assert j.status_code == 201 and j.json()["member_count"] == 2
+    # Kode sekali pakai: kode lama langsung tidak berlaku, kode baru ada di tangan kapten
     assert (
         client.post(
-            "/api/teams/join", json={"invite_code": team["invite_code"]}, headers=mem["headers"]
+            "/api/teams/join", json={"invite_code": team["invite_code"]}, headers=sub["headers"]
+        ).status_code
+        == 404
+    )
+    new_code = client.get(f"/api/teams/{team['id']}", headers=cap["headers"]).json()["invite_code"]
+    assert new_code != team["invite_code"]
+    assert (
+        client.post(
+            "/api/teams/join", json={"invite_code": new_code}, headers=mem["headers"]
         ).status_code
         == 409
     )
@@ -460,9 +469,9 @@ def test_b2_team_invite_transfer_delete_and_open_roster_guard(env):
     assert client.delete(f"/api/teams/{team['id']}", headers=cap["headers"]).status_code == 409
 
     # Add sub, transfer leader
-    client.post(
-        "/api/teams/join", json={"invite_code": team["invite_code"]}, headers=sub["headers"]
-    )
+    assert client.post(
+        "/api/teams/join", json={"invite_code": new_code}, headers=sub["headers"]
+    ).status_code == 201
     assert (
         client.post(
             f"/api/teams/{team['id']}/transfer-leader",

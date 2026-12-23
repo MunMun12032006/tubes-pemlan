@@ -107,7 +107,7 @@ class TournamentService:
         for uid in recipients:
             self.notifier.notify(uid, message)
 
-    def _build_roster_snapshot(self, game_id: int, members: list) -> list[dict]:
+    def _build_roster_snapshot(self, game_id: int, members: list, guests: list) -> list[dict]:
         user_ids = [m.user_id for m in members]
         user_map = self.repo.get_users_by_ids(user_ids)
         acc_map = self.repo.get_user_game_accounts_map(user_ids, game_id)
@@ -122,6 +122,16 @@ class TournamentService:
                     "role": m.role,
                     "in_game_id": acc.in_game_id if acc is not None else None,
                     "server_id": acc.server_id if acc is not None else None,
+                }
+            )
+        for g in guests:
+            snapshot.append(
+                {
+                    "user_id": None,
+                    "username": g.name,
+                    "role": "member",
+                    "in_game_id": g.in_game_id,
+                    "server_id": None,
                 }
             )
         return snapshot
@@ -224,7 +234,8 @@ class TournamentService:
 
     def _validate_team_roster_size(self, game, team_id: int) -> list:
         members = self.repo.list_team_members(team_id)
-        if len(members) < game.team_size or len(members) > game.team_size + 2:
+        total = len(members) + len(self.repo.list_team_guests(team_id))
+        if total < game.team_size or total > game.team_size + 2:
             raise BusinessRuleError(
                 f"Jumlah anggota tim harus antara {game.team_size} dan {game.team_size + 2}"
             )
@@ -477,7 +488,9 @@ class TournamentService:
                 raise BusinessRuleError(
                     "Salah satu anggota tim sudah terdaftar di tim lain pada turnamen ini"
                 )
-            roster_snapshot = self._build_roster_snapshot(t.game_id, members)
+            roster_snapshot = self._build_roster_snapshot(
+                t.game_id, members, self.repo.list_team_guests(team.id)
+            )
             if in_game_id is None:
                 leader_acc = self.repo.get_user_game_account(user_id, t.game_id)
                 if leader_acc is not None:
@@ -1169,7 +1182,9 @@ class TournamentService:
                     can_see_private = True
                 if roster_snapshot is None:
                     members = self.repo.list_team_members(r.team_id)
-                    roster_snapshot = self._build_roster_snapshot(t.game_id, members)
+                    roster_snapshot = self._build_roster_snapshot(
+                        t.game_id, members, self.repo.list_team_guests(r.team_id)
+                    )
             items.append(
                 {
                     "id": r.id,

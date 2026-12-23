@@ -219,7 +219,7 @@ class TournamentDetailOut(TournamentOut):
 
 
 class RosterSnapshotItem(BaseModel):
-    user_id: int
+    user_id: int | None = None  # None = anggota manual tanpa akun
     username: str
     role: str
     in_game_id: str | None = None
@@ -301,6 +301,18 @@ class TeamMemberOut(BaseModel):
     joined_at: datetime | None = None
 
 
+class TeamGuestAdd(BaseModel):
+    name: str = Field(min_length=2, max_length=50)
+    in_game_id: str | None = Field(default=None, max_length=50)
+
+
+class TeamGuestOut(BaseModel):
+    id: int
+    name: str
+    in_game_id: str | None = None
+    joined_at: datetime | None = None
+
+
 class TeamOut(BaseModel):
     id: int
     name: str
@@ -323,6 +335,7 @@ class TeamJoinByCodeRequest(BaseModel):
 
 class TeamDetailOut(TeamOut):
     members: list[TeamMemberOut]
+    guests: list[TeamGuestOut] = []
 
 
 class TeamHistoryTournament(BaseModel):

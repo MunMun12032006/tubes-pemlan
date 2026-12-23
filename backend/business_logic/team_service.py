@@ -7,7 +7,7 @@ from business_logic.exceptions import (
     PermissionDeniedError,
 )
 from business_logic.notifier import INotifier
-from models import Team, TeamMember
+from models import Team, TeamGuestMember, TeamMember
 
 ACTIVE_TOURNAMENT_STATUSES = ("open", "check_in", "ongoing")
 _INVITE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
@@ -118,20 +118,11 @@ class TeamService:
             viewer = self.user_repo.get_by_id(viewer_id)
             viewer_role = viewer.role if viewer else None
         is_admin = viewer_role == "admin"
-        member_team_ids = (
-            self.team_repo.list_team_ids_for_user(viewer_id, [t.id for t in teams])
-            if viewer_id is not None and not is_admin
-            else set()
-        )
         return [
             self._team_to_summary(
                 t,
                 member_count=counts.get(t.id, 0),
-                include_invite_code=is_admin
-                or (
-                    viewer_id is not None
-                    and (t.leader_id == viewer_id or t.id in member_team_ids)
-                ),
+                include_invite_code=is_admin or (viewer_id is not None and t.leader_id == viewer_id),
             )
             for t in teams
         ]
@@ -147,17 +138,77 @@ class TeamService:
             viewer = self.user_repo.get_by_id(viewer_id)
             viewer_role = viewer.role if viewer else None
         member_rows = self.team_repo.list_members(team.id)
+        # Kode sekali pakai hanya untuk kapten (dan admin) agar tidak tersebar sembarangan.
         can_see_invite_code = viewer_role == "admin" or (
-            viewer_id is not None
-            and (team.leader_id == viewer_id or any(m.user_id == viewer_id for m in member_rows))
+            viewer_id is not None and team.leader_id == viewer_id
         )
+        guest_rows = self.team_repo.list_guests(team.id)
         summary = self._team_to_summary(
             team,
-            member_count=len(member_rows),
+            member_count=len(member_rows) + len(guest_rows),
             include_invite_code=can_see_invite_code,
         )
         summary["members"] = [self._member_to_dict(m) for m in member_rows]
+        summary["guests"] = [self._guest_to_dict(g) for g in guest_rows]
         return summary
+
+    @staticmethod
+    def _guest_to_dict(guest: TeamGuestMember) -> dict:
+        return {
+            "id": guest.id,
+            "name": guest.name,
+            "in_game_id": guest.in_game_id,
+            "joined_at": guest.joined_at,
+        }
+
+    def _check_active_roster_limit(self, team: Team) -> None:
+        """Saat tim ada di turnamen aktif, roster dibatasi team_size + 2."""
+        if not self.team_repo.list_active_tournaments_for_team(team.id, ACTIVE_TOURNAMENT_STATUSES):
+            return
+        game = self.tournament_repo.get_game(team.game_id)
+        if game is not None and self.team_repo.count_members(team.id) + 1 > game.team_size + 2:
+            raise BusinessRuleError(
+                "Jumlah anggota tim sudah mencapai batas maksimum untuk turnamen aktif"
+            )
+
+    def _check_active_roster_minimum(self, team: Team) -> None:
+        if not self.team_repo.list_active_tournaments_for_team(team.id, ACTIVE_TOURNAMENT_STATUSES):
+            return
+        game = self.tournament_repo.get_game(team.game_id)
+        if game is not None and self.team_repo.count_members(team.id) - 1 < game.team_size:
+            raise BusinessRuleError(
+                "Tidak dapat mengurangi anggota di bawah ukuran minimum saat tim sedang terdaftar di turnamen aktif"
+            )
+
+    def add_guest(
+        self, team_id: int, actor_id: int, name: str, in_game_id: str | None = None
+    ) -> dict:
+        team = self._get_team(team_id)
+        if team.leader_id != actor_id:
+            raise PermissionDeniedError("Hanya kapten tim yang boleh menambahkan anggota")
+        name = (name or "").strip()
+        in_game_id = (in_game_id or "").strip() or None
+        if len(name) < 2 or len(name) > 50:
+            raise InvalidInputError("Nama anggota harus 2-50 karakter")
+        if any(g.name.lower() == name.lower() for g in self.team_repo.list_guests(team.id)):
+            raise BusinessRuleError("Nama anggota manual sudah ada di tim ini")
+        self._check_active_roster_limit(team)
+        guest = self.team_repo.add(
+            TeamGuestMember(team_id=team.id, name=name, in_game_id=in_game_id)
+        )
+        self.team_repo.commit()
+        return self._guest_to_dict(guest)
+
+    def remove_guest(self, team_id: int, actor_id: int, guest_id: int) -> None:
+        team = self._get_team(team_id)
+        if team.leader_id != actor_id:
+            raise PermissionDeniedError("Hanya kapten tim yang boleh mengeluarkan anggota")
+        guest = self.team_repo.get_guest(team.id, guest_id)
+        if guest is None:
+            raise NotFoundError("Anggota tidak ditemukan di tim ini")
+        self._check_active_roster_minimum(team)
+        self.team_repo.delete(guest)
+        self.team_repo.commit()
 
     def add_member_by_username(self, team_id: int, actor_id: int, username: str) -> dict:
         team = self._get_team(team_id)
@@ -168,7 +219,8 @@ class TeamService:
         if not username:
             raise InvalidInputError("Username wajib diisi")
         target = self.user_repo.get_by_username(username)
-        if target is None:
+        # Harus sama persis, termasuk huruf besar/kecil.
+        if target is None or target.username != username:
             raise NotFoundError(f"Pengguna '{username}' tidak ditemukan")
         if self.team_repo.get_member(team.id, target.id) is not None:
             raise BusinessRuleError("Pengguna sudah menjadi anggota tim ini")
@@ -193,16 +245,7 @@ class TeamService:
         if member is None:
             raise NotFoundError("Anggota tidak ditemukan di tim ini")
 
-        active = self.team_repo.list_active_tournaments_for_team(
-            team.id, ACTIVE_TOURNAMENT_STATUSES
-        )
-        if active:
-            game = self.tournament_repo.get_game(team.game_id)
-            remaining = self.team_repo.count_members(team.id) - 1
-            if game is not None and remaining < game.team_size:
-                raise BusinessRuleError(
-                    "Tidak dapat mengurangi anggota di bawah ukuran minimum saat tim sedang terdaftar di turnamen aktif"
-                )
+        self._check_active_roster_minimum(team)
 
         self.team_repo.delete(member)
         self.team_repo.commit()
@@ -259,23 +302,17 @@ class TeamService:
             raise InvalidInputError("Kode undangan wajib diisi")
         if self.user_repo.get_by_id(actor_id) is None:
             raise NotFoundError("Pengguna tidak ditemukan")
-        team = self.team_repo.find_by_invite_code(code)
+        team = self.team_repo.find_by_invite_code_for_update(code)
         if team is None:
             raise NotFoundError("Kode undangan tim tidak ditemukan")
         if self.team_repo.get_member(team.id, actor_id) is not None:
             raise BusinessRuleError("Kamu sudah menjadi anggota tim ini")
 
-        active = self.team_repo.list_active_tournaments_for_team(
-            team.id, ACTIVE_TOURNAMENT_STATUSES
-        )
-        if active:
-            game = self.tournament_repo.get_game(team.game_id)
-            if game is not None and self.team_repo.count_members(team.id) + 1 > game.team_size + 2:
-                raise BusinessRuleError(
-                    "Jumlah anggota tim sudah mencapai batas maksimum untuk turnamen aktif"
-                )
+        self._check_active_roster_limit(team)
 
         self.team_repo.add(TeamMember(team_id=team.id, user_id=actor_id, role="member"))
+        # Kode sekali pakai: langsung diganti setelah dipakai.
+        team.invite_code = self._generate_unique_invite_code()
         self.team_repo.commit()
         actor = self.user_repo.get_by_id(actor_id)
         if actor is not None:

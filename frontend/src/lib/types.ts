@@ -56,7 +56,7 @@ export interface TournamentDetailOut extends TournamentOut {
 }
 
 export interface RosterSnapshotItem {
-  user_id: number;
+  user_id: number | null;
   username: string;
   role: string;
   in_game_id?: string | null;
@@ -177,8 +177,16 @@ export interface TeamOut {
   created_at?: string | null;
 }
 
+export interface TeamGuestOut {
+  id: number;
+  name: string;
+  in_game_id?: string | null;
+  joined_at?: string | null;
+}
+
 export interface TeamDetailOut extends TeamOut {
   members: TeamMemberOut[];
+  guests: TeamGuestOut[];
 }
 
 export interface TeamHistoryTournament {

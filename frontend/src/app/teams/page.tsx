@@ -36,6 +36,8 @@ export default function TeamsPage() {
   const [description, setDescription] = useState("");
   const [memberUsername, setMemberUsername] = useState("");
   const [inviteCodeInput, setInviteCodeInput] = useState("");
+  const [guestName, setGuestName] = useState("");
+  const [guestIgn, setGuestIgn] = useState("");
 
   useEffect(() => {
     apiFetch<GameOut[]>("/api/games", { token: null })
@@ -145,6 +147,39 @@ export default function TeamsPage() {
     }
   }
 
+  async function handleAddGuest(e: FormEvent) {
+    e.preventDefault();
+    if (!selectedTeam) return;
+    setError(null);
+    setMessage(null);
+    try {
+      await apiFetch(`/api/teams/${selectedTeam.id}/guests`, {
+        method: "POST",
+        body: JSON.stringify({ name: guestName, in_game_id: guestIgn || null }),
+      });
+      setGuestName("");
+      setGuestIgn("");
+      setMessage("Anggota manual berhasil ditambahkan.");
+      await selectTeam(selectedTeam.id);
+      await loadTeams();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Gagal menambahkan anggota.");
+    }
+  }
+
+  async function handleRemoveGuest(guestId: number) {
+    if (!selectedTeam) return;
+    setError(null);
+    setMessage(null);
+    try {
+      await apiFetch(`/api/teams/${selectedTeam.id}/guests/${guestId}`, { method: "DELETE" });
+      await selectTeam(selectedTeam.id);
+      await loadTeams();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Gagal menghapus anggota.");
+    }
+  }
+
   async function handleTransferLeader(newLeaderId: number, username: string) {
     if (!selectedTeam) return;
     setError(null);
@@ -187,6 +222,22 @@ export default function TeamsPage() {
   }
 
   const gameMap = new Map(allGames.map((g) => [g.id, g.name]));
+  const canLeaveSelected = Boolean(
+    user &&
+      selectedTeam &&
+      user.id !== selectedTeam.leader_id &&
+      selectedTeam.members.some((m) => m.user_id === user.id)
+  );
+  const filterGame = allGames.find((g) => String(g.id) === gameFilter);
+  let emptyText = "Belum ada tim yang terbentuk.";
+  if (searchQuery.trim()) {
+    emptyText = "Tidak ada tim yang cocok dengan pencarian.";
+  } else if (filterGame) {
+    emptyText =
+      filterGame.participant_type === "team"
+        ? `Belum ada tim yang terbentuk untuk ${filterGame.name}.`
+        : `Tidak ada tim: ${filterGame.name} dimainkan perorangan.`;
+  }
   const canDeleteSelected = Boolean(
     user && selectedTeam && (user.id === selectedTeam.leader_id || user.role === "admin")
   );
@@ -309,8 +360,8 @@ export default function TeamsPage() {
                 onChange={(e) => setGameFilter(e.target.value)}
                 className="input-field py-1.5 text-xs"
               >
-                <option value="all">Semua Game Tim</option>
-                {teamGames.map((g) => (
+                <option value="all">Semua Game</option>
+                {allGames.map((g) => (
                   <option key={g.id} value={String(g.id)}>
                     {g.name}
                   </option>
@@ -320,7 +371,7 @@ export default function TeamsPage() {
             <div className="divide-y divide-white/[0.05]">
               {teams.length === 0 ? (
                 <div className="p-6 text-center text-xs text-[#636A75]">
-                  Tidak ada tim yang cocok dengan filter.
+                  {emptyText}
                 </div>
               ) : (
                 teams.map((t) => (
@@ -381,14 +432,14 @@ export default function TeamsPage() {
                   </div>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
-                  {user && user.id !== selectedTeam.leader_id ? (
+                  {canLeaveSelected ? (
                     <button
                       type="button"
                       onClick={() =>
                         apiFetch(`/api/teams/${selectedTeam.id}/leave`, { method: "POST" })
                           .then(() => {
                             setMessage("Berhasil keluar dari tim.");
-                            return selectTeam(selectedTeam.id);
+                            return Promise.all([selectTeam(selectedTeam.id), loadTeams()]);
                           })
                           .catch((err) => setError(err.message))
                       }
@@ -430,7 +481,7 @@ export default function TeamsPage() {
 
               <div className="space-y-2">
                 <h3 className="font-mono text-[11px] uppercase tracking-wider text-[#636A75]">
-                  Roster ({selectedTeam.members.length})
+                  Roster ({selectedTeam.members.length + selectedTeam.guests.length})
                 </h3>
                 <div className="divide-y divide-white/[0.05] overflow-hidden rounded-md border border-white/[0.07] bg-[#07080A]">
                   {selectedTeam.members.map((m) => (
@@ -474,23 +525,73 @@ export default function TeamsPage() {
                       ) : null}
                     </div>
                   ))}
+                  {selectedTeam.guests.map((g) => (
+                    <div
+                      key={`guest-${g.id}`}
+                      className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-sm"
+                    >
+                      <div className="flex items-center gap-2">
+                        <span className="font-medium text-[#F4F6F8]">{g.name}</span>
+                        <span className="badge">tanpa akun</span>
+                        {g.in_game_id ? (
+                          <span className="font-mono text-[11px] text-[#636A75]">
+                            ID: {g.in_game_id}
+                          </span>
+                        ) : null}
+                      </div>
+                      {user?.id === selectedTeam.leader_id ? (
+                        <button
+                          type="button"
+                          onClick={() => void handleRemoveGuest(g.id)}
+                          className="text-xs text-[#FF858F] hover:underline"
+                        >
+                          Hapus
+                        </button>
+                      ) : null}
+                    </div>
+                  ))}
                 </div>
               </div>
 
               {user?.id === selectedTeam.leader_id ? (
-                <form onSubmit={handleAddMember} className="flex gap-2">
-                  <input
-                    type="text"
-                    required
-                    value={memberUsername}
-                    onChange={(e) => setMemberUsername(e.target.value)}
-                    placeholder="Tambah anggota via username..."
-                    className="input-field"
-                  />
-                  <button type="submit" className="btn-primary shrink-0 text-xs">
-                    Tambah
-                  </button>
-                </form>
+                <div className="space-y-3">
+                  <form onSubmit={handleAddMember} className="flex gap-2">
+                    <input
+                      type="text"
+                      required
+                      value={memberUsername}
+                      onChange={(e) => setMemberUsername(e.target.value)}
+                      placeholder="Tambah anggota via username..."
+                      className="input-field"
+                    />
+                    <button type="submit" className="btn-primary shrink-0 text-xs">
+                      Tambah
+                    </button>
+                  </form>
+                  <form onSubmit={handleAddGuest} className="flex flex-wrap gap-2">
+                    <input
+                      type="text"
+                      required
+                      minLength={2}
+                      maxLength={50}
+                      value={guestName}
+                      onChange={(e) => setGuestName(e.target.value)}
+                      placeholder="Nama anggota tanpa akun..."
+                      className="input-field min-w-0 flex-1"
+                    />
+                    <input
+                      type="text"
+                      maxLength={50}
+                      value={guestIgn}
+                      onChange={(e) => setGuestIgn(e.target.value)}
+                      placeholder="ID in-game (opsional)"
+                      className="input-field min-w-0 flex-1"
+                    />
+                    <button type="submit" className="btn-secondary shrink-0 text-xs">
+                      Tambah Manual
+                    </button>
+                  </form>
+                </div>
               ) : null}
 
               {/* Structured Team History */}
