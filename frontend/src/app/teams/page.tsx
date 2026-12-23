@@ -41,6 +41,8 @@ export default function TeamsPage() {
   const [guestIgn, setGuestIgn] = useState("");
   const [tab, setTab] = useState<"mine" | "others">("mine");
   const [showCreate, setShowCreate] = useState(false);
+  const [showLeave, setShowLeave] = useState(false);
+  const [leaveText, setLeaveText] = useState("");
   const latestRequest = useRef(0);
   const view = user ? tab : "others";
 
@@ -216,6 +218,27 @@ export default function TeamsPage() {
     }
   }
 
+  function closeLeave() {
+    setShowLeave(false);
+    setLeaveText("");
+  }
+
+  async function handleLeaveTeam(e: FormEvent) {
+    e.preventDefault();
+    if (!selectedTeam || leaveText !== "Quit") return;
+    setError(null);
+    setMessage(null);
+    try {
+      await apiFetch(`/api/teams/${selectedTeam.id}/leave`, { method: "POST" });
+      closeLeave();
+      setMessage("Berhasil keluar dari tim.");
+      await Promise.all([selectTeam(selectedTeam.id), loadTeams()]);
+    } catch (err) {
+      closeLeave();
+      setError(err instanceof ApiError ? err.message : "Gagal keluar dari tim.");
+    }
+  }
+
   async function handleTransferLeader(newLeaderId: number, username: string) {
     if (!selectedTeam) return;
     setError(null);
@@ -276,6 +299,15 @@ export default function TeamsPage() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [showCreate]);
+
+  useEffect(() => {
+    if (!showLeave) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") closeLeave();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [showLeave]);
 
   const filterGame = allGames.find((g) => String(g.id) === gameFilter);
   let emptyText =
@@ -414,6 +446,52 @@ export default function TeamsPage() {
                   Buat Tim
                 </button>
               </form>
+        </div>
+      ) : null}
+
+      {showLeave && selectedTeam ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="keluar-tim-judul"
+          className="fixed inset-0 z-[90] flex items-center justify-center overflow-y-auto bg-black/70 p-4 backdrop-blur-sm"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) closeLeave();
+          }}
+        >
+          <form onSubmit={handleLeaveTeam} className="card w-full max-w-sm space-y-3">
+            <h2 id="keluar-tim-judul" className="text-sm font-semibold text-[#F4F6F8]">
+              Keluar dari {selectedTeam.name}?
+            </h2>
+            <p className="text-xs text-[#9A9FA8]">
+              Ketik <span className="font-mono font-semibold text-[#FF858F]">Quit</span> untuk
+              keluar dari tim.
+            </p>
+            <input
+              autoFocus
+              type="text"
+              value={leaveText}
+              onChange={(e) => setLeaveText(e.target.value)}
+              placeholder="Quit"
+              aria-label="Ketik Quit untuk konfirmasi"
+              autoComplete="off"
+              autoCapitalize="off"
+              spellCheck={false}
+              className="input-field font-mono"
+            />
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={closeLeave} className="btn-secondary text-xs">
+                Batal
+              </button>
+              <button
+                type="submit"
+                disabled={leaveText !== "Quit"}
+                className="btn-crimson px-3 py-1.5 text-xs disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                Keluar Tim
+              </button>
+            </div>
+          </form>
         </div>
       ) : null}
 
@@ -600,14 +678,7 @@ export default function TeamsPage() {
                   {canLeaveSelected ? (
                     <button
                       type="button"
-                      onClick={() =>
-                        apiFetch(`/api/teams/${selectedTeam.id}/leave`, { method: "POST" })
-                          .then(() => {
-                            setMessage("Berhasil keluar dari tim.");
-                            return Promise.all([selectTeam(selectedTeam.id), loadTeams()]);
-                          })
-                          .catch((err) => setError(err.message))
-                      }
+                      onClick={() => setShowLeave(true)}
                       className="btn-secondary text-xs text-[#FF858F]"
                     >
                       Keluar Tim
