@@ -180,7 +180,8 @@ class TeamService:
     def _max_roster_size(game) -> int:
         """Batas skuad mengikuti format game, bukan hanya ukuran pemain inti."""
         name = (game.name or "").lower()
-        if "mobile legends" in name:
+        if "mobile legends" in name or "mlbb" in name:
+            return 10
             return 10  # 5 starter + 5 cadangan
         if "valorant" in name:
             return 7   # 5 starter + 2 cadangan
