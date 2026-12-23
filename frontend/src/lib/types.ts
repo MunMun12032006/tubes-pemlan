@@ -57,8 +57,10 @@ export interface TournamentDetailOut extends TournamentOut {
 
 export interface RosterSnapshotItem {
   user_id: number | null;
+  guest_id?: number | null;
   username: string;
   role: string;
+  team_role?: string | null;
   in_game_id?: string | null;
   server_id?: string | null;
 }

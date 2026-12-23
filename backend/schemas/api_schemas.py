@@ -220,8 +220,10 @@ class TournamentDetailOut(TournamentOut):
 
 class RosterSnapshotItem(BaseModel):
     user_id: int | None = None  # None = anggota manual tanpa akun
+    guest_id: int | None = None
     username: str
     role: str
+    team_role: str | None = None
     in_game_id: str | None = None
     server_id: str | None = None
 
@@ -231,6 +233,10 @@ class RegistrationCreate(BaseModel):
     team_id: int | None = Field(default=None, gt=0)
     join_code: str | None = Field(default=None, max_length=32)
     custom_answers: dict[str, str] | None = None
+    starter_user_ids: list[int] | None = None
+    substitute_user_ids: list[int] | None = None
+    starter_guest_ids: list[int] | None = None
+    substitute_guest_ids: list[int] | None = None
 
 
 class RegistrationRejectRequest(BaseModel):
@@ -456,6 +462,10 @@ class ResultCreate(BaseModel):
 
 class CheckInRequest(BaseModel):
     team_id: int | None = Field(default=None, gt=0)
+    starter_user_ids: list[int] | None = None
+    substitute_user_ids: list[int] | None = None
+    starter_guest_ids: list[int] | None = None
+    substitute_guest_ids: list[int] | None = None
 
 
 class ScoreCorrectionRequest(BaseModel):

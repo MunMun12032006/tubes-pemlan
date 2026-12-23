@@ -564,7 +564,12 @@ export default function TeamsPage() {
               ) : (
                 teams.map((t) => {
                   const game = allGames.find((g) => g.id === t.game_id);
-                  const slots = game ? game.team_size + 2 : t.member_count;
+                  const gameName = game?.name.toLowerCase() || "";
+                  const slots = game
+                    ? gameName.includes("mobile legends") ? 10
+                      : gameName.includes("valorant") ? 7
+                      : game.team_size + 2
+                    : t.member_count;
                   const percent = Math.min(100, (t.member_count / Math.max(slots, 1)) * 100);
                   return (
                     <button

@@ -176,18 +176,38 @@ class TeamService:
             "joined_at": guest.joined_at,
         }
 
+    @staticmethod
+    def _max_roster_size(game) -> int:
+        """Batas skuad mengikuti format game, bukan hanya ukuran pemain inti."""
+        name = (game.name or "").lower()
+        if "mobile legends" in name or "mlbb" in name:
+            return 10
+            return 10  # 5 starter + 5 cadangan
+        if "valorant" in name:
+            return 7   # 5 starter + 2 cadangan
+        return game.team_size + 2
+
     def _check_active_roster_limit(self, team: Team) -> None:
-        """Saat tim ada di turnamen aktif, roster dibatasi team_size + 2."""
-        if not self.team_repo.list_active_tournaments_for_team(team.id, ACTIVE_TOURNAMENT_STATUSES):
-            return
+        # Nama method dipertahankan agar seluruh jalur tambah anggota tetap kompatibel.
+        active = self.team_repo.list_active_tournaments_for_team(
+            team.id, ACTIVE_TOURNAMENT_STATUSES
+        )
+        if any(getattr(tournament, "status", None) == "ongoing" for tournament in active):
+            raise BusinessRuleError("Roster tim terkunci karena turnamen sudah dimulai")
         game = self.tournament_repo.get_game(team.game_id)
-        if game is not None and self.team_repo.count_members(team.id) + 1 > game.team_size + 2:
+        maximum = self._max_roster_size(game) if game is not None else None
+        if game is not None and self.team_repo.count_members(team.id) + 1 > maximum:
             raise BusinessRuleError(
-                "Jumlah anggota tim sudah mencapai batas maksimum untuk turnamen aktif"
+                f"Jumlah anggota tim sudah mencapai batas maksimum {maximum} orang untuk {game.name}"
             )
 
     def _check_active_roster_minimum(self, team: Team) -> None:
-        if not self.team_repo.list_active_tournaments_for_team(team.id, ACTIVE_TOURNAMENT_STATUSES):
+        active = self.team_repo.list_active_tournaments_for_team(
+            team.id, ACTIVE_TOURNAMENT_STATUSES
+        )
+        if any(getattr(tournament, "status", None) == "ongoing" for tournament in active):
+            raise BusinessRuleError("Roster tim terkunci karena turnamen sudah dimulai")
+        if not active:
             return
         game = self.tournament_repo.get_game(team.game_id)
         if game is not None and self.team_repo.count_members(team.id) - 1 < game.team_size:
@@ -298,6 +318,7 @@ class TeamService:
         if self.team_repo.get_member(team.id, target.id) is not None:
             raise BusinessRuleError("Pengguna sudah menjadi anggota tim ini")
 
+        self._check_active_roster_limit(team)
         member = self.team_repo.add(
             TeamMember(team_id=team.id, user_id=target.id, role="member")
         )
