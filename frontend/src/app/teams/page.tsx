@@ -8,6 +8,7 @@ import { useAuth } from "@/lib/auth";
 import { formatShortDate, formatTournamentFormat } from "@/lib/format";
 import type { GameOut, TeamDetailOut, TeamHistoryOut, TeamOut } from "@/lib/types";
 import { StatusBadge } from "@/components/StatusBadge";
+import { Toast } from "@/components/Toast";
 
 const OUTCOME_STYLE: Record<string, string> = {
   win: "border-[#34D399]/30 bg-[#34D399]/10 text-[#A7F3D0]",
@@ -257,19 +258,10 @@ export default function TeamsPage() {
         </p>
       </div>
 
-      {message ? (
-        <div className="rounded-md border border-[#34D399]/30 bg-[#34D399]/[0.08] px-4 py-3 text-sm text-[#A7F3D0]">
-          {message}
-        </div>
-      ) : null}
-      {error ? (
-        <div
-          role="alert"
-          className="rounded-md border border-[#FF4655]/40 bg-[#FF4655]/10 px-4 py-3 text-sm text-[#FF858F]"
-        >
-          {error}
-        </div>
-      ) : null}
+      <div className="pointer-events-none fixed right-4 top-20 z-[100] flex w-[min(22rem,calc(100vw-2rem))] flex-col gap-2">
+        <Toast type="success" message={message} onClose={setMessage} />
+        <Toast type="error" message={error} onClose={setError} />
+      </div>
 
       <div className="grid gap-6 lg:grid-cols-12">
         <div className="space-y-5 lg:col-span-4">
