@@ -1,18 +1,20 @@
+export const TOURNAMENT_FORMATS = [
+  { value: "single_elimination", label: "Knockout Bracket", hint: "Lose once, you're out" },
+  { value: "double_elimination", label: "Double-Elimination Bracket", hint: "Lose twice before you're eliminated" },
+  { value: "round_robin", label: "Round-robin League", hint: "Everyone plays everyone" },
+  { value: "swiss_system", label: "Swiss System", hint: "Dynamic pairings based on standings" },
+  { value: "multistage", label: "Multistage", hint: "Round-Robin Groups → Knockout Bracket" },
+];
+
 export function formatTournamentFormat(format: string): string {
-  switch (format) {
-    case "single_elimination":
-      return "Single Elimination";
-    case "round_robin":
-      return "Round Robin";
-    case "battle_royale_points":
-      return "Battle Royale";
-    default:
-      return format
-        .split("_")
-        .filter(Boolean)
-        .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
-        .join(" ");
-  }
+  const known = TOURNAMENT_FORMATS.find((f) => f.value === format);
+  if (known) return known.label;
+  if (format === "battle_royale_points") return "Battle Royale";
+  return format
+    .split("_")
+    .filter(Boolean)
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+    .join(" ");
 }
 
 export function formatStatusLabel(status: string): string {

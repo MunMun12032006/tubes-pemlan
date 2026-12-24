@@ -52,8 +52,8 @@ describe("Komponen & Formatter Obsidian Precision", () => {
   });
 
   it("memformat nama format turnamen dan monogram game tanpa snake_case", () => {
-    expect(formatTournamentFormat("single_elimination")).toBe("Single Elimination");
-    expect(formatTournamentFormat("round_robin")).toBe("Round Robin");
+    expect(formatTournamentFormat("single_elimination")).toBe("Knockout Bracket");
+    expect(formatTournamentFormat("round_robin")).toBe("Round-robin League");
     expect(formatTournamentFormat("battle_royale_points")).toBe("Battle Royale");
     expect(getGameMonogram("Mobile Legends: Bang Bang")).toBe("MLBB");
     expect(getGameMonogram("EA FC 26")).toBe("FC26");
@@ -290,7 +290,7 @@ describe("Komponen & Formatter Obsidian Precision", () => {
 
     expect(screen.getByText("Materi 10 — SSR")).toBeInTheDocument();
     expect(screen.getByText("BattleHub MLBB Cup")).toBeInTheDocument();
-    expect(screen.getByText("Single Elimination")).toBeInTheDocument();
+    expect(screen.getByText("Knockout Bracket")).toBeInTheDocument();
     expect(screen.getByText("Nova Squad")).toBeInTheDocument();
     expect(screen.getByText("#1")).toBeInTheDocument();
   });

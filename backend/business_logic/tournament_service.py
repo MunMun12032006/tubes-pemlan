@@ -6,6 +6,7 @@ from business_logic.exceptions import (
     InvalidStatusTransitionError, NotFoundError, PermissionDeniedError,
     RegistrationClosedError, ResultAlreadyVerifiedError, TournamentFullError,
 )
+from business_logic import progression
 from business_logic.formats import get_format
 from business_logic.notifier import INotifier
 from business_logic.scoring import get_scoring
@@ -213,7 +214,7 @@ class TournamentService:
 
     def _points_for(self, tournament: Tournament, match: Match, s1: int, s2: int) -> dict:
         game = self.repo.get_game(tournament.game_id)
-        allow_draw = tournament.format == "round_robin"
+        allow_draw = tournament.format == "round_robin" or match.bracket == "group"
         try:
             strategy = self.scoring_resolver(game.scoring_type, game, allow_draw=allow_draw)
         except TypeError:
@@ -356,19 +357,7 @@ class TournamentService:
         return reg
 
     def _advance_winner(self, match: Match, winner_id: int, is_team: bool = False) -> None:
-        if match.next_match_id is None:
-            return
-        nxt = self.repo.get_match(match.next_match_id)
-        if is_team:
-            if match.match_number % 2 == 1:
-                nxt.team1_id = winner_id
-            else:
-                nxt.team2_id = winner_id
-        else:
-            if match.match_number % 2 == 1:
-                nxt.player1_id = winner_id
-            else:
-                nxt.player2_id = winner_id
+        progression.push(self.repo, match, winner_id, is_team)
 
     # ---------- use case ----------
     def create_tournament(self, organizer_id: int, game_id: int, name: str, format_name: str,
@@ -405,7 +394,8 @@ class TournamentService:
             raise InvalidInputError(
                 "Format battle_royale_points hanya untuk game dengan scoring_type battle_royale_points"
             )
-        if format_name in ("single_elimination", "round_robin") and game.scoring_type not in (
+        if format_name in ("single_elimination", "round_robin", "double_elimination",
+                           "swiss_system", "multistage") and game.scoring_type not in (
             "win_loss",
             "round_score",
         ):
@@ -832,28 +822,12 @@ class TournamentService:
             fmt = self.format_resolver(t.format)
         plans = fmt.generate_matches(participant_ids)
 
-        created = {}
-        for plan in plans:
-            is_third = bool(getattr(plan, "is_third_place", False))
-            if is_team:
-                match = Match(tournament_id=t.id, round_number=plan.round_number,
-                              match_number=plan.match_number,
-                              team1_id=plan.player1_id, team2_id=plan.player2_id,
-                              is_third_place=is_third)
-            else:
-                match = Match(tournament_id=t.id, round_number=plan.round_number,
-                              match_number=plan.match_number,
-                              player1_id=plan.player1_id, player2_id=plan.player2_id,
-                              is_third_place=is_third)
-            self.repo.add(match)
-            created[(plan.round_number, plan.match_number)] = match
-        for plan in plans:                                   # sambungkan ke ronde berikutnya
-            if plan.next_match_number is not None:
-                created[(plan.round_number, plan.match_number)].next_match_id = \
-                    created[(plan.round_number + 1, plan.next_match_number)].id
+        created = progression.add_plans(self.repo, t.id, plans, is_team)
 
-        for match in created.values():                       # bye hanya di ronde 1: lolos otomatis
-            if match.round_number != 1:
+        if t.format == "double_elimination":
+            progression.settle_byes(self.repo, t.id, is_team)
+        for match in created:                                # bye ronde 1: lolos otomatis
+            if t.format == "double_elimination" or match.round_number != 1:
                 continue
             if is_team:
                 if (match.team1_id is None) != (match.team2_id is None):
@@ -990,7 +964,7 @@ class TournamentService:
         is_team = self._is_team_tournament(t)
         points = self._points_for(t, match, result.score_p1, result.score_p2)
         if result.score_p1 == result.score_p2:
-            if t.format != "round_robin":
+            if t.format != "round_robin" and match.bracket != "group":
                 raise InvalidInputError("Hasil seri hanya diperbolehkan pada format round_robin")
             winner = None
         else:
@@ -1010,6 +984,7 @@ class TournamentService:
             else:
                 loser = match.player2_id if winner == match.player1_id else match.player1_id
             self._advance_third_place_loser(t, match, loser, is_team=is_team)
+        progression.after_verified(self.repo, t, match, is_team)
         self.repo.commit()
         participants = (match.team1_id, match.team2_id) if is_team else (match.player1_id, match.player2_id)
         for pid in participants:
@@ -1099,13 +1074,14 @@ class TournamentService:
         else:
             match.winner_id = chosen_winner
         match.status = "verified"
-        if t.format == "single_elimination":
+        if t.format != "round_robin":
             self._advance_winner(match, chosen_winner, is_team=is_team)
             if is_team:
                 loser = match.team2_id if chosen_winner == match.team1_id else match.team1_id
             else:
                 loser = match.player2_id if chosen_winner == match.player1_id else match.player1_id
             self._advance_third_place_loser(t, match, loser, is_team=is_team)
+        progression.after_verified(self.repo, t, match, is_team)
         self.repo.commit()
 
         participants = (match.team1_id, match.team2_id) if is_team else (match.player1_id, match.player2_id)
@@ -1180,6 +1156,9 @@ class TournamentService:
                         "Tidak dapat mengubah pemenang semifinal karena match perebutan juara 3 sudah berjalan atau selesai"
                     )
 
+        if old_winner is not None and new_winner != old_winner:
+            progression.ensure_correctable(self.repo, t, match)
+
         prev = self.repo.latest_result(match.id)
         old_value = {
             "score_p1": prev.score_p1 if prev else None,
@@ -1204,13 +1183,14 @@ class TournamentService:
         else:
             match.winner_id = new_winner
         match.status = "verified"
-        if t.format == "single_elimination" and new_winner is not None:
+        if t.format != "round_robin" and new_winner is not None:
             self._advance_winner(match, new_winner, is_team=is_team)
             if is_team:
                 loser = match.team2_id if new_winner == match.team1_id else match.team1_id
             else:
                 loser = match.player2_id if new_winner == match.player1_id else match.player1_id
             self._advance_third_place_loser(t, match, loser, is_team=is_team)
+        progression.after_verified(self.repo, t, match, is_team)
         self.repo.commit()
 
         participants = (match.team1_id, match.team2_id) if is_team else (match.player1_id, match.player2_id)
@@ -1409,6 +1389,8 @@ class TournamentService:
                     "p2_ready": bool(getattr(m, "p2_ready", False)),
                     "is_third_place": bool(getattr(m, "is_third_place", False)),
                     "br_standings": br_standings,
+                    "bracket": m.bracket,
+                    "group_no": m.group_no,
                 }
             )
         return enriched
@@ -1583,7 +1565,7 @@ class TournamentService:
         is_team = self._is_team_tournament(t)
         stats: dict[int, dict] = {}
         tie_meta: dict[int, dict] = {}
-        win_pts = 3 if t.format == "round_robin" else 1
+        win_pts = 3 if t.format in ("round_robin", "multistage") else 1
 
         def row(pid: int) -> dict:
             tie_meta.setdefault(pid, {"score_diff": 0, "total_kills": 0, "best_placement": 9999})
@@ -1598,6 +1580,11 @@ class TournamentService:
 
         for m in matches:
             if m.status != "verified":
+                continue
+            if m.bracket == "swiss" and sum(p is not None for p in progression.sides(m, is_team)) == 1:
+                r = row(progression.winner_of(m, is_team))  # bye Swiss = 1 poin
+                r["wins"] += 1
+                r["points"] += 1
                 continue
             if t.format == "battle_royale_points":
                 result = latest_map.get(m.id)
@@ -1694,10 +1681,33 @@ class TournamentService:
                 ),
             )
         else:
+            # juara ditentukan bracket akhir; Swiss memakai Buchholz sebagai tie-break
+            podium: dict[int, int] = {}
+            finals = [m for m in matches if m.bracket in ("grand_final", "playoff")
+                      and m.next_match_id is None and m.status == "verified"
+                      and progression.winner_of(m, is_team) is not None]
+            all_done = all(m.status == "verified" for m in matches)
+            if finals and all_done:
+                last = max(finals, key=lambda m: m.round_number)
+                champion = progression.winner_of(last, is_team)
+                for pid in progression.sides(last, is_team):
+                    podium[pid] = 1 if pid == champion else 2
+                lower = [m for m in matches if m.bracket == "losers"]
+                if lower:
+                    lb_final = max(lower, key=lambda m: m.round_number)
+                    for pid in progression.sides(lb_final, is_team):
+                        if pid is not None:
+                            podium.setdefault(pid, 3)
+            buchholz: dict[int, int] = {}
+            if t.format == "swiss_system":
+                points, opponents, _ = progression.swiss_table(matches, is_team)
+                buchholz = {p: sum(points[o] for o in opponents[p]) for p in points}
             rows = sorted(
                 stats.values(),
                 key=lambda r: (
+                    podium.get(r["participant_id"], 99),
                     -r["points"],
+                    -buchholz.get(r["participant_id"], 0),
                     -r["wins"],
                     -tie_meta[r["participant_id"]]["score_diff"],
                     -r["draws"],
@@ -1731,7 +1741,7 @@ class TournamentService:
                 r["name"] = name
         return rows
 
-    def get_user_history(self, user_id: int) -> dict:
+    def get_user_history(self, user_id: int, viewer=None) -> dict:
         user = self.repo.get_user(user_id)
         if user is None:
             raise NotFoundError(f"Pengguna {user_id} tidak ditemukan")
@@ -1871,9 +1881,25 @@ class TournamentService:
                 }
             )
 
+        # draft dan turnamen privat hanya terlihat oleh pemiliknya atau admin
+        sees_all = viewer is not None and (viewer.id == user_id or viewer.role == "admin")
+        hosted = [
+            {
+                "tournament_id": t.id,
+                "tournament_name": t.name,
+                "format": t.format,
+                "status": t.status,
+                "participants": self.repo.count_approved_registrations(t.id),
+                "start_at": t.start_at,
+            }
+            for t in self.repo.list_tournaments_by_organizer(user_id)
+            if sees_all or (t.status != "draft" and not t.is_private)
+        ]
+
         return {
             "user_id": user.id,
             "username": user.username,
+            "hosted_tournaments": hosted,
             "tournaments": tournaments,
             "matches": matches,
         }

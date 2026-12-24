@@ -5,7 +5,7 @@ import Link from "next/link";
 import { ArrowRight, Lock, Plus, Search, Trash2 } from "lucide-react";
 import { apiFetch, ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
-import { formatShortDate, formatTournamentFormat } from "@/lib/format";
+import { formatShortDate, formatTournamentFormat, TOURNAMENT_FORMATS } from "@/lib/format";
 import type { GameOut, RegistrationFieldDef, TournamentOut } from "@/lib/types";
 import { GameBadge } from "@/components/GameBadge";
 import { SpotlightCard } from "@/components/SpotlightCard";
@@ -352,20 +352,33 @@ export default function TournamentsPage() {
             </div>
             <div>
               <label className="mb-1 block text-xs text-[#9A9FA8]">Format</label>
-              <select
-                value={format}
-                onChange={(e) => setFormat(e.target.value)}
-                className="input-field"
-              >
-                {isBrGame ? (
-                  <option value="battle_royale_points">Battle Royale Points</option>
-                ) : (
-                  <>
-                    <option value="single_elimination">Single Elimination</option>
-                    <option value="round_robin">Round Robin</option>
-                  </>
-                )}
-              </select>
+              {isBrGame ? (
+                <p className="input-field">Battle Royale Points</p>
+              ) : (
+                <div role="radiogroup" aria-label="Format turnamen" className="space-y-1.5">
+                  {TOURNAMENT_FORMATS.map((f) => (
+                    <label
+                      key={f.value}
+                      className={`flex cursor-pointer items-start gap-2 rounded-md border px-3 py-2 ${
+                        format === f.value ? "border-[#FF4655]/60 bg-[#FF4655]/10" : "border-white/[0.1]"
+                      }`}
+                    >
+                      <input
+                        type="radio"
+                        name="format"
+                        value={f.value}
+                        checked={format === f.value}
+                        onChange={() => setFormat(f.value)}
+                        className="mt-0.5 accent-[#FF4655]"
+                      />
+                      <span>
+                        <span className="block text-xs font-semibold text-[#F4F6F8]">{f.label}</span>
+                        <span className="block text-[11px] text-[#9A9FA8]">{f.hint}</span>
+                      </span>
+                    </label>
+                  ))}
+                </div>
+              )}
             </div>
             <div>
               <label className="mb-1 block text-xs text-[#9A9FA8]">Maks Peserta</label>

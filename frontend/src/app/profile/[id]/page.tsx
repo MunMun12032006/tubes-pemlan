@@ -497,6 +497,40 @@ export default function UserProfilePage() {
         </div>
       ) : null}
 
+      {history?.hosted_tournaments?.length || profile.is_organizer ? (
+        <div className="card space-y-3">
+          <h2 className="text-sm font-semibold text-[#F4F6F8]">
+            Turnamen yang diselenggarakan ({history?.hosted_tournaments?.length ?? 0})
+          </h2>
+          {!history?.hosted_tournaments?.length ? (
+            <p className="text-xs text-[#636A75]">Belum ada turnamen yang bisa ditampilkan.</p>
+          ) : (
+            <div className="divide-y divide-white/[0.05] rounded-md border border-white/[0.07] bg-[#07080A]">
+              {history.hosted_tournaments.map((t) => (
+                <div
+                  key={t.tournament_id}
+                  className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-xs"
+                >
+                  <div className="min-w-0">
+                    <Link
+                      href={`/tournaments/${t.tournament_id}`}
+                      className="font-medium text-[#F4F6F8] hover:underline"
+                    >
+                      {t.tournament_name}
+                    </Link>
+                    <div className="mt-0.5 text-[11px] text-[#636A75]">
+                      {formatTournamentFormat(t.format)}, {t.participants} peserta
+                      {t.start_at ? `, mulai ${formatShortDate(t.start_at)}` : ""}
+                    </div>
+                  </div>
+                  <StatusBadge status={t.status} />
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      ) : null}
+
       {/* Structured History */}
       <div className="grid gap-6 lg:grid-cols-2">
         <div className="card space-y-3">

@@ -300,7 +300,50 @@ function MatchActions({
   );
 }
 
-export function BracketTree({
+const STAGE_TITLES: Record<string, string> = {
+  winners: "Winners bracket",
+  losers: "Losers bracket",
+  grand_final: "Grand final",
+  playoff: "Knockout bracket",
+};
+
+export function BracketTree(props: BracketTreeProps) {
+  const { matches, format } = props;
+  if (format !== "double_elimination" && format !== "multistage") {
+    return <StageTree {...props} />;
+  }
+  // match kosong (akibat bye) tidak perlu ditampilkan
+  const stages = new Map<string, MatchOut[]>();
+  for (const m of matches) {
+    const hasSide = m.player1_id || m.player2_id || m.team1_id || m.team2_id;
+    if (m.status === "verified" && !hasSide) continue;
+    const key = m.bracket === "group" ? `group-${m.group_no}` : (m.bracket ?? "playoff");
+    stages.set(key, [...(stages.get(key) ?? []), m]);
+  }
+  if (stages.size === 0) return <StageTree {...props} />;
+  const order = ["winners", "losers", "grand_final", "playoff"];
+  const keys = Array.from(stages.keys()).sort(
+    (a, b) => order.indexOf(a) - order.indexOf(b) || a.localeCompare(b, "en", { numeric: true })
+  );
+  return (
+    <div className="space-y-8">
+      {keys.map((key) => (
+        <section key={key} className="space-y-3">
+          <h3 className="text-sm font-semibold text-[#F4F6F8]">
+            {STAGE_TITLES[key] ?? `Grup ${String.fromCharCode(64 + Number(key.split("-")[1]))}`}
+          </h3>
+          <StageTree
+            {...props}
+            matches={stages.get(key)!}
+            format={key === "winners" || key === "playoff" ? "single_elimination" : "round_robin"}
+          />
+        </section>
+      ))}
+    </div>
+  );
+}
+
+function StageTree({
   matches,
   format,
   canInteract,

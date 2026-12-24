@@ -119,6 +119,8 @@ export interface EvaluationResult {
 }
 
 export interface MatchOut {
+  bracket?: string | null;
+  group_no?: number | null;
   id: number;
   tournament_id: number;
   round_number: number;
@@ -262,7 +264,17 @@ export interface UserHistoryMatch {
   points?: number | null;
 }
 
+export interface HostedTournament {
+  tournament_id: number;
+  tournament_name: string;
+  format: string;
+  status: string;
+  participants: number;
+  start_at?: string | null;
+}
+
 export interface UserHistoryOut {
+  hosted_tournaments?: HostedTournament[];
   user_id: number;
   username: string;
   tournaments: UserHistoryTournament[];

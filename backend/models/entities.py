@@ -222,6 +222,11 @@ class Match(Base):
     p1_ready: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     p2_ready: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     is_third_place: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    bracket: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    group_no: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    next_slot: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    loser_next_match_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    loser_slot: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
     tournament = relationship("Tournament", back_populates="matches")
     results = relationship("MatchResult", back_populates="match", cascade="all, delete-orphan")
