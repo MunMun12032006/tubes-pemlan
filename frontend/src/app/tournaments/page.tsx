@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
-import { ArrowRight, Lock, Plus, Search, Trash2 } from "lucide-react";
+import { ArrowRight, Lock, Plus, Search, Trash2, X } from "lucide-react";
 import { apiFetch, ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { formatShortDate, formatTournamentFormat, TOURNAMENT_FORMATS } from "@/lib/format";
@@ -227,11 +227,11 @@ export default function TournamentsPage() {
         {canCreate ? (
           <button
             type="button"
-            onClick={() => setShowCreate((v) => !v)}
+            onClick={() => setShowCreate(true)}
             className="btn-primary text-xs"
           >
             <Plus className="h-3.5 w-3.5" />
-            {showCreate ? "Tutup Form" : "Buat Turnamen"}
+            Buat Turnamen
           </button>
         ) : null}
       </div>
@@ -294,17 +294,36 @@ export default function TournamentsPage() {
       ) : null}
 
       {showCreate && canCreate ? (
-        <form
-          onSubmit={(e) => {
-            if (step < 3) {
-              e.preventDefault();
-              setStep(step + 1);
-              return;
-            }
-            setStep(1);
-            void handleCreate(e);
-          }} className="card-elevated space-y-4">
-          <h2 className="text-sm font-semibold text-[#F4F6F8]">Buat Turnamen Baru</h2>
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Buat Turnamen Baru"
+          className="fixed inset-0 z-[80] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setShowCreate(false);
+          }}
+        >
+          <form
+            onSubmit={(e) => {
+              if (step < 3) {
+                e.preventDefault();
+                setStep(step + 1);
+                return;
+              }
+              setStep(1);
+              void handleCreate(e);
+            }}
+            className="card-elevated relative max-h-[85vh] w-full max-w-2xl space-y-4 overflow-y-auto"
+          >
+            <button
+              type="button"
+              onClick={() => setShowCreate(false)}
+              aria-label="Tutup popup buat turnamen"
+              className="absolute right-3 top-3 rounded-md p-1.5 text-[#9A9FA8] transition-colors hover:bg-white/10 hover:text-white"
+            >
+              <X className="h-5 w-5" />
+            </button>
+            <h2 className="pr-8 text-base font-semibold text-[#F4F6F8]">Buat Turnamen Baru</h2>
           <p className="text-xs text-[#9A9FA8]">
             Langkah {step} dari 3: {["Game dan format", "Jadwal dan slot", "Aturan dan pratinjau"][step - 1]}
           </p>
@@ -615,7 +634,8 @@ export default function TournamentsPage() {
           </button>
             )}
           </div>
-        </form>
+          </form>
+        </div>
       ) : null}
 
       {loading ? (

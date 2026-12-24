@@ -330,6 +330,7 @@ export default function TournamentDetailPage() {
         }),
       });
       setJoinCodeInput("");
+      setShowRegisterModal(false);
     }, "Berhasil mendaftar ke turnamen.");
   }
 
@@ -732,16 +733,19 @@ export default function TournamentDetailPage() {
       )
     : undefined;
   const approval = myRegistration?.approval_status ?? "approved";
+  const visibleRegistrations = isMatchOfficial
+    ? registrations
+    : registrations.filter((r) => (r.approval_status ?? "approved") === "approved");
   const tabs: Array<{ id: TabId; label: string; count?: number }> = [
     { id: "info", label: "Ringkasan" },
-    { id: "peserta", label: "Peserta", count: registrations.length },
+    { id: "peserta", label: "Peserta", count: visibleRegistrations.length },
     { id: "bracket", label: "Bracket", count: matches.length },
     { id: "klasemen", label: "Klasemen" },
     ...(isCoOrganizerOrHigher ? [{ id: "kelola" as const, label: "Kelola" }] : []),
   ];
 
   // satu tombol utama sesuai status peserta
-  let primary: { label: string; tab?: TabId; openRegister?: boolean } | null = null;
+  let primary: { label: string; tab?: TabId; openRegister?: boolean; cancelRegister?: boolean } | null = null;
   if (isOfficial) {
     primary = isCoOrganizerOrHigher ? { label: "Kelola turnamen", tab: "kelola" } : null;
   } else if (myRegistration?.team_id != null && !myTeams.some((t) => t.id === myRegistration.team_id)) {
@@ -754,7 +758,7 @@ export default function TournamentDetailPage() {
     else if (approval === "rejected")
       primary = detail.status === "open" ? { label: "Daftar ulang", openRegister: true } : { label: "Pendaftaran ditolak" };
     else if (detail.status === "ongoing") primary = { label: "Lihat match saya", tab: "bracket" };
-    else if (detail.status === "open") primary = { label: "Terdaftar, atur pendaftaran", openRegister: true };
+    else if (detail.status === "open") primary = { label: "Batal Daftar", cancelRegister: true };
   } else if (detail.status === "open") {
     primary = { label: "Daftar", openRegister: true };
   }
@@ -901,12 +905,29 @@ export default function TournamentDetailPage() {
             {primary ? (
               <button
                 type="button"
-                disabled={!primary.tab && !primary.openRegister}
+                disabled={!primary.tab && !primary.openRegister && !primary.cancelRegister}
                 onClick={() => {
-                  if (primary?.openRegister) setShowRegisterModal(true);
+                  if (primary?.cancelRegister) {
+                    setConfirm({
+                      title: "Batalkan pendaftaran?",
+                      body: "Slot dilepas dan bisa diambil peserta lain.",
+                      action: "Batalkan pendaftaran",
+                      run: () =>
+                        void runAction(() => {
+                          const qs = myRegistration?.team_id ? `?team_id=${myRegistration.team_id}` : "";
+                          return apiFetch(`/api/tournaments/${tournamentId}/register${qs}`, {
+                            method: "DELETE",
+                          });
+                        }, "Pendaftaran dibatalkan."),
+                    });
+                  } else if (primary?.openRegister) setShowRegisterModal(true);
                   else if (primary?.tab) setActiveTab(primary.tab);
                 }}
-                className="btn-primary h-8 px-4 text-xs disabled:opacity-60"
+                className={
+                  primary.cancelRegister
+                    ? "btn-secondary h-8 px-4 text-xs text-[#FF858F] hover:border-[#FF4655]/40"
+                    : "btn-primary h-8 px-4 text-xs disabled:opacity-60"
+                }
               >
                 {primary.label}
               </button>
@@ -1755,18 +1776,6 @@ export default function TournamentDetailPage() {
                         })}
                       </div>
                     ) : <p className="text-[11px] text-[#9A9FA8]">Memuat anggota tim...</p>}
-                    <ul className="space-y-0.5 text-[11px]">
-                      {[
-                        [selectedStarterCount === teamSize, `${selectedStarterCount}/${teamSize} pemain inti`],
-                        [accountStarters >= minAccounts, `${accountStarters}/${minAccounts} pemain inti berakun (minimal)`],
-                        [selectedRosterCount <= maxRosterSize, `${selectedRosterCount}/${maxRosterSize} total roster`],
-                        [missingIds === 0, missingIds ? `${missingIds} anggota belum isi ID game (disarankan)` : "ID game anggota lengkap"],
-                      ].map(([ok, text]) => (
-                        <li key={String(text)} className={ok ? "text-[#34D399]" : "text-[#FF858F]"}>
-                          {ok ? "✓" : "✗"} {text}
-                        </li>
-                      ))}
-                    </ul>
                   </div>
                 ) : null}
                 <div>
@@ -1991,15 +2000,48 @@ export default function TournamentDetailPage() {
       ) : null}
 
       {activeTab === "peserta" ? (
-        <div className="space-y-6">
+        <div className="space-y-4">
+          {!isMatchOfficial && myRegistration && approval !== "approved" ? (
+            <div className="surface-panel flex flex-wrap items-center justify-between gap-3 border-l-2 border-l-[#FBBF24] px-4 py-3 text-xs text-[#E2E8F0]">
+              <span>
+                {approval === "pending"
+                  ? `Pendaftaran Anda${myRegistration.participant_name ? ` (${myRegistration.participant_name})` : ""} sedang menunggu persetujuan penyelenggara.`
+                  : approval === "waitlisted"
+                    ? `Pendaftaran Anda${myRegistration.participant_name ? ` (${myRegistration.participant_name})` : ""} masuk daftar tunggu (waitlist).`
+                    : `Pendaftaran Anda${myRegistration.participant_name ? ` (${myRegistration.participant_name})` : ""} ditolak oleh penyelenggara.`}
+              </span>
+              {detail.status === "open" && (approval === "pending" || approval === "waitlisted") ? (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setConfirm({
+                      title: "Batalkan pendaftaran?",
+                      body: "Slot dilepas dan bisa diambil peserta lain.",
+                      action: "Batalkan pendaftaran",
+                      run: () =>
+                        void runAction(() => {
+                          const qs = myRegistration.team_id ? `?team_id=${myRegistration.team_id}` : "";
+                          return apiFetch(`/api/tournaments/${tournamentId}/register${qs}`, {
+                            method: "DELETE",
+                          });
+                        }, "Pendaftaran dibatalkan."),
+                    })
+                  }
+                  className="btn-secondary shrink-0 px-3 py-1 text-xs text-[#FF858F] hover:border-[#FF4655]/40"
+                >
+                  Batal Daftar
+                </button>
+              ) : null}
+            </div>
+          ) : null}
           {/* Registered Participants Table */}
           <div className="surface-panel overflow-hidden">
             <div className="flex items-center justify-between border-b border-white/[0.08] px-5 py-3">
               <h3 className="text-sm font-semibold text-[#F4F6F8]">
-                Daftar Peserta Terdaftar ({registrations.length})
+                Daftar Peserta Terdaftar ({visibleRegistrations.length})
               </h3>
             </div>
-            {registrations.length === 0 ? (
+            {visibleRegistrations.length === 0 ? (
               <div className="p-8 text-center text-sm text-[#636A75]">
                 Belum ada peserta terdaftar.
               </div>
@@ -2015,7 +2057,7 @@ export default function TournamentDetailPage() {
                       {!isTeamTournament ? (
                         <th className="px-4 py-2.5">IGN</th>
                       ) : null}
-                      {detail.require_approval || isMatchOfficial ? (
+                      {isMatchOfficial ? (
                         <th className="px-4 py-2.5">Status</th>
                       ) : null}
                       {isMatchOfficial ? (
@@ -2024,7 +2066,7 @@ export default function TournamentDetailPage() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-white/[0.05]">
-                    {registrations.map((r, idx) => (
+                    {visibleRegistrations.map((r, idx) => (
                       <tr key={r.id} className="align-top hover:bg-white/[0.02]">
                         <td className="px-4 py-3 font-mono text-[#636A75]">{idx + 1}</td>
                         <td className="px-4 py-3">
@@ -2099,7 +2141,7 @@ export default function TournamentDetailPage() {
                             {r.in_game_id || "-"}
                           </td>
                         ) : null}
-                        {detail.require_approval || isMatchOfficial ? (
+                        {isMatchOfficial ? (
                           <td className="px-4 py-2.5">
                             <StatusBadge status={r.approval_status || "approved"} />
                           </td>
