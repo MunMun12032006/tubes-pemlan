@@ -124,11 +124,13 @@ def create_team(client, game_id, name, tag, leader, extra=()):
     team = r.json()
     for m in extra:
         rm = client.post(
-            f"/api/teams/{team['id']}/members",
+            f"/api/teams/{team['id']}/invitations",
             json={"username": m["username"]},
             headers=leader["headers"],
         )
         assert rm.status_code == 201, rm.text
+        acc = client.post(f"/api/teams/{team['id']}/invitation/accept", headers=m["headers"])
+        assert acc.status_code == 200, acc.text
     return team
 
 

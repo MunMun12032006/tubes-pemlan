@@ -8,7 +8,7 @@ from business_logic.exceptions import (
     PermissionDeniedError,
 )
 from business_logic.notifier import INotifier
-from models import Team, TeamGuestMember, TeamJoinRequest, TeamMember
+from models import Team, TeamGuestMember, TeamInvitation, TeamJoinRequest, TeamMember
 
 ACTIVE_TOURNAMENT_STATUSES = ("open", "check_in", "ongoing")
 REJECT_COOLDOWN = timedelta(hours=24)
@@ -52,7 +52,11 @@ class TeamService:
         member_count: int | None = None,
         include_invite_code: bool = False,
     ) -> dict:
+        game = self.tournament_repo.get_game(team.game_id)
         return {
+            "max_roster": game.roster_limit,
+            "team_size": game.team_size,
+            "min_accounts": game.min_accounts,
             "id": team.id,
             "name": team.name,
             "tag": team.tag,
@@ -123,14 +127,16 @@ class TeamService:
             viewer = self.user_repo.get_by_id(viewer_id)
             viewer_role = viewer.role if viewer else None
         is_admin = viewer_role == "admin"
-        return [
-            self._team_to_summary(
-                t,
-                member_count=counts.get(t.id, 0),
-                include_invite_code=is_admin or (viewer_id is not None and t.leader_id == viewer_id),
+        result = []
+        for t in teams:
+            is_leader = viewer_id is not None and t.leader_id == viewer_id
+            summary = self._team_to_summary(
+                t, member_count=counts.get(t.id, 0), include_invite_code=is_admin or is_leader
             )
-            for t in teams
-        ]
+            if is_leader:
+                summary["pending_count"] = len(self.team_repo.list_pending_join_requests(t.id))
+            result.append(summary)
+        return result
 
     def get_team_detail(
         self,
@@ -153,17 +159,34 @@ class TeamService:
             member_count=len(member_rows) + len(guest_rows),
             include_invite_code=can_see_invite_code,
         )
-        summary["members"] = [self._member_to_dict(m) for m in member_rows]
+        in_game = self.team_repo.in_game_ids([m.user_id for m in member_rows], team.game_id)
+        summary["members"] = [
+            {**self._member_to_dict(m), "in_game_id": in_game.get(m.user_id)} for m in member_rows
+        ]
+        summary["invitations"] = []
+        summary["my_invitation"] = False
         summary["guests"] = [self._guest_to_dict(g) for g in guest_rows]
         summary["join_requests"] = []
         summary["my_request_status"] = None
         if viewer_id is not None:
             own = self.team_repo.get_join_request(team.id, viewer_id)
             summary["my_request_status"] = own.status if own else None
+            if own is not None and own.status == "rejected":
+                since = own.updated_at
+                if since.tzinfo is None:
+                    since = since.replace(tzinfo=timezone.utc)
+                if datetime.now(timezone.utc) - since >= REJECT_COOLDOWN:
+                    summary["my_request_status"] = None
+            invite = self.team_repo.get_invitation(team.id, viewer_id)
+            summary["my_invitation"] = invite is not None and invite.status == "pending"
             if viewer_id == team.leader_id:
                 summary["join_requests"] = [
                     {"user_id": r.user_id, "username": r.user.username}
                     for r in self.team_repo.list_pending_join_requests(team.id)
+                ]
+                summary["invitations"] = [
+                    {"user_id": i.user_id, "username": i.user.username}
+                    for i in self.team_repo.list_invitations(team_id=team.id)
                 ]
         return summary
 
@@ -176,17 +199,6 @@ class TeamService:
             "joined_at": guest.joined_at,
         }
 
-    @staticmethod
-    def _max_roster_size(game) -> int:
-        """Batas skuad mengikuti format game, bukan hanya ukuran pemain inti."""
-        name = (game.name or "").lower()
-        if "mobile legends" in name or "mlbb" in name:
-            return 10
-            return 10  # 5 starter + 5 cadangan
-        if "valorant" in name:
-            return 7   # 5 starter + 2 cadangan
-        return game.team_size + 2
-
     def _check_active_roster_limit(self, team: Team) -> None:
         # Nama method dipertahankan agar seluruh jalur tambah anggota tetap kompatibel.
         active = self.team_repo.list_active_tournaments_for_team(
@@ -195,13 +207,13 @@ class TeamService:
         if any(getattr(tournament, "status", None) == "ongoing" for tournament in active):
             raise BusinessRuleError("Roster tim terkunci karena turnamen sudah dimulai")
         game = self.tournament_repo.get_game(team.game_id)
-        maximum = self._max_roster_size(game) if game is not None else None
+        maximum = game.roster_limit if game is not None else None
         if game is not None and self.team_repo.count_members(team.id) + 1 > maximum:
             raise BusinessRuleError(
                 f"Jumlah anggota tim sudah mencapai batas maksimum {maximum} orang untuk {game.name}"
             )
 
-    def _check_active_roster_minimum(self, team: Team) -> None:
+    def _check_active_roster_minimum(self, team: Team, removing_account: bool = False) -> None:
         active = self.team_repo.list_active_tournaments_for_team(
             team.id, ACTIVE_TOURNAMENT_STATUSES
         )
@@ -214,6 +226,57 @@ class TeamService:
             raise BusinessRuleError(
                 "Tidak dapat mengurangi anggota di bawah ukuran minimum saat tim sedang terdaftar di turnamen aktif"
             )
+        if (
+            removing_account
+            and game is not None
+            and len(self.team_repo.list_members(team.id)) - 1 < game.min_accounts
+        ):
+            raise BusinessRuleError(
+                f"Tim yang terdaftar di turnamen butuh minimal {game.min_accounts} anggota berakun"
+            )
+
+    def _sync_lineups(self, team: Team, user_id: int | None = None, guest_id: int | None = None) -> None:
+        """Buang pemain yang keluar dari lineup tersimpan, lalu isi slot inti yang kosong."""
+        game = self.tournament_repo.get_game(team.game_id)
+        active = {
+            t.id for t in self.team_repo.list_active_tournaments_for_team(team.id, ("open", "check_in"))
+        }
+        for reg in self.team_repo.list_team_registrations(team.id):
+            if reg.tournament_id not in active or not reg.roster_snapshot:
+                continue
+
+            def gone(item):
+                if user_id is not None:
+                    return item.get("user_id") == user_id
+                return item.get("guest_id") == guest_id
+
+            snapshot = [dict(i) for i in reg.roster_snapshot if not gone(i)]
+            if len(snapshot) == len(reg.roster_snapshot):
+                continue
+            starters = sum(i.get("role") == "starter" for i in snapshot)
+            listed_users = {i.get("user_id") for i in snapshot}
+            listed_guests = {i.get("guest_id") for i in snapshot}
+            members = self.team_repo.list_members(team.id)
+            in_game = self.team_repo.in_game_ids([m.user_id for m in members], team.game_id)
+            spare = [
+                {"user_id": m.user_id, "username": m.user.username, "team_role": m.role,
+                 "in_game_id": in_game.get(m.user_id), "server_id": None}
+                for m in members if m.user_id not in listed_users
+            ] + [
+                {"user_id": None, "guest_id": g.id, "username": g.name, "team_role": "guest",
+                 "in_game_id": g.in_game_id, "server_id": None}
+                for g in self.team_repo.list_guests(team.id) if g.id not in listed_guests
+            ]
+            # Cadangan berakun naik lebih dulu, baru tamu, baru anggota di luar lineup.
+            bench = sorted(
+                (i for i in snapshot if i.get("role") == "substitute"),
+                key=lambda i: i.get("user_id") is None,
+            )
+            for item in (bench + spare)[: max(game.team_size - starters, 0)]:
+                item["role"] = "starter"
+                if item not in snapshot:
+                    snapshot.append(item)
+            reg.roster_snapshot = snapshot
 
     def _clear_join_request(self, team_id: int, user_id: int) -> None:
         request = self.team_repo.get_join_request(team_id, user_id)
@@ -261,6 +324,9 @@ class TeamService:
         request = self._get_pending_request(team, actor_id, user_id)
         self._check_active_roster_limit(team)
         self.team_repo.delete(request)
+        invite = self.team_repo.get_invitation(team.id, user_id)
+        if invite is not None:
+            self.team_repo.delete(invite)
         self.team_repo.add(TeamMember(team_id=team.id, user_id=user_id, role="member"))
         self.team_repo.commit()
         self.notifier.notify(user_id, f"Permintaan gabung ke tim '{team.name}' diterima")
@@ -286,6 +352,10 @@ class TeamService:
         if any(g.name.lower() == name.lower() for g in self.team_repo.list_guests(team.id)):
             raise BusinessRuleError("Nama anggota manual sudah ada di tim ini")
         self._check_active_roster_limit(team)
+        game = self.tournament_repo.get_game(team.game_id)
+        max_guests = game.roster_limit - game.min_accounts
+        if len(self.team_repo.list_guests(team.id)) >= max_guests:
+            raise BusinessRuleError(f"Maksimal {max_guests} anggota tanpa akun untuk {game.name}")
         guest = self.team_repo.add(
             TeamGuestMember(team_id=team.id, name=name, in_game_id=in_game_id)
         )
@@ -301,13 +371,17 @@ class TeamService:
             raise NotFoundError("Anggota tidak ditemukan di tim ini")
         self._check_active_roster_minimum(team)
         self.team_repo.delete(guest)
+        self._sync_lineups(team, guest_id=guest_id)
         self.team_repo.commit()
 
-    def add_member_by_username(self, team_id: int, actor_id: int, username: str) -> dict:
+    def _require_leader(self, team_id: int, actor_id: int) -> Team:
         team = self._get_team(team_id)
         if team.leader_id != actor_id:
-            raise PermissionDeniedError("Hanya kapten tim yang boleh menambahkan anggota")
+            raise PermissionDeniedError("Hanya kapten tim yang boleh melakukan ini")
+        return team
 
+    def invite_member(self, team_id: int, actor_id: int, username: str) -> dict:
+        team = self._require_leader(team_id, actor_id)
         username = (username or "").strip()
         if not username:
             raise InvalidInputError("Username wajib diisi")
@@ -317,15 +391,87 @@ class TeamService:
             raise NotFoundError(f"Pengguna '{username}' tidak ditemukan")
         if self.team_repo.get_member(team.id, target.id) is not None:
             raise BusinessRuleError("Pengguna sudah menjadi anggota tim ini")
-
         self._check_active_roster_limit(team)
-        member = self.team_repo.add(
-            TeamMember(team_id=team.id, user_id=target.id, role="member")
-        )
-        self._clear_join_request(team.id, target.id)
+
+        now = datetime.now(timezone.utc)
+        invite = self.team_repo.get_invitation(team.id, target.id)
+        if invite is None:
+            self.team_repo.add(
+                TeamInvitation(team_id=team.id, user_id=target.id, status="pending", updated_at=now)
+            )
+        elif invite.status == "pending":
+            raise BusinessRuleError("Undangan untuk pengguna ini masih menunggu jawaban")
+        else:
+            rejected_at = invite.updated_at
+            if rejected_at.tzinfo is None:
+                rejected_at = rejected_at.replace(tzinfo=timezone.utc)
+            if now - rejected_at < REJECT_COOLDOWN:
+                raise BusinessRuleError("Undangan ditolak. Undang lagi setelah 24 jam")
+            invite.status = "pending"
+            invite.updated_at = now
         self.team_repo.commit()
-        self.notifier.notify(target.id, f"Kamu telah ditambahkan ke tim '{team.name}'")
-        return self._member_to_dict(member)
+        self.notifier.notify(target.id, f"Kamu diundang ke tim '{team.name}'. Buka menu Tim untuk menjawab")
+        return {"user_id": target.id, "username": target.username}
+
+    def _pending_invitation(self, team_id: int, user_id: int) -> TeamInvitation:
+        invite = self.team_repo.get_invitation(team_id, user_id)
+        if invite is None or invite.status != "pending":
+            raise NotFoundError("Undangan tidak ditemukan")
+        return invite
+
+    def accept_invitation(self, team_id: int, actor_id: int) -> dict:
+        team = self._get_team(team_id)
+        invite = self._pending_invitation(team.id, actor_id)
+        self._check_active_roster_limit(team)
+        self.team_repo.delete(invite)
+        self._clear_join_request(team.id, actor_id)
+        self.team_repo.add(TeamMember(team_id=team.id, user_id=actor_id, role="member"))
+        self.team_repo.commit()
+        actor = self.user_repo.get_by_id(actor_id)
+        self.notifier.notify(team.leader_id, f"{actor.username} menerima undangan tim '{team.name}'")
+        return self.get_team_detail(team.id, viewer_id=actor_id)
+
+    def decline_invitation(self, team_id: int, actor_id: int) -> None:
+        team = self._get_team(team_id)
+        invite = self._pending_invitation(team.id, actor_id)
+        invite.status = "rejected"
+        invite.updated_at = datetime.now(timezone.utc)
+        self.team_repo.commit()
+
+    def cancel_invitation(self, team_id: int, actor_id: int, user_id: int) -> None:
+        self._require_leader(team_id, actor_id)
+        self.team_repo.delete(self._pending_invitation(team_id, user_id))
+        self.team_repo.commit()
+
+    def my_invitations(self, actor_id: int) -> list[dict]:
+        return [self._team_to_summary(i.team) for i in self.team_repo.list_invitations(user_id=actor_id)]
+
+    def suggest_users(self, team_id: int, actor_id: int, q: str) -> list[dict]:
+        self._require_leader(team_id, actor_id)
+        q = q.strip()
+        if not q:
+            return []
+        return [{"user_id": u.id, "username": u.username} for u in self.team_repo.suggest_usernames(team_id, q)]
+
+    def cancel_join_request(self, team_id: int, actor_id: int) -> None:
+        request = self.team_repo.get_join_request(team_id, actor_id)
+        if request is None or request.status != "pending":
+            raise NotFoundError("Permintaan gabung tidak ditemukan")
+        self.team_repo.delete(request)
+        self.team_repo.commit()
+
+    def update_team(self, team_id: int, actor_id: int, name: str, tag: str, description: str | None) -> dict:
+        team = self._require_leader(team_id, actor_id)
+        name, tag = name.strip(), tag.strip()
+        if len(name) < 3 or len(tag) < 2:
+            raise InvalidInputError("Nama minimal 3 karakter dan tag minimal 2 karakter")
+        same = self.team_repo.find_by_name_and_game(team.game_id, name)
+        if same is not None and same.id != team.id:
+            raise BusinessRuleError("Nama tim sudah digunakan pada game ini")
+        team.name, team.tag = name, tag
+        team.description = (description or "").strip() or None
+        self.team_repo.commit()
+        return self.get_team_detail(team.id, viewer_id=actor_id)
 
     def remove_member(self, team_id: int, actor_id: int, target_user_id: int) -> None:
         team = self._get_team(team_id)
@@ -340,9 +486,10 @@ class TeamService:
         if member is None:
             raise NotFoundError("Anggota tidak ditemukan di tim ini")
 
-        self._check_active_roster_minimum(team)
+        self._check_active_roster_minimum(team, removing_account=True)
 
         self.team_repo.delete(member)
+        self._sync_lineups(team, user_id=target_user_id)
         self.team_repo.commit()
         if actor_id != target_user_id:
             self.notifier.notify(target_user_id, f"Kamu telah dikeluarkan dari tim '{team.name}'")
@@ -387,6 +534,8 @@ class TeamService:
             )
         for reg in self.team_repo.list_team_registrations(team.id):
             self.team_repo.delete(reg)
+        for invite in self.team_repo.list_invitations(team_id=team.id, pending_only=False):
+            self.team_repo.delete(invite)
         self.team_repo.delete(team)
         self.team_repo.commit()
         return is_admin and team.leader_id != actor_id
@@ -407,6 +556,9 @@ class TeamService:
 
         self.team_repo.add(TeamMember(team_id=team.id, user_id=actor_id, role="member"))
         self._clear_join_request(team.id, actor_id)
+        invite = self.team_repo.get_invitation(team.id, actor_id)
+        if invite is not None:
+            self.team_repo.delete(invite)
         # Kode sekali pakai: langsung diganti setelah dipakai.
         team.invite_code = self._generate_unique_invite_code()
         self.team_repo.commit()

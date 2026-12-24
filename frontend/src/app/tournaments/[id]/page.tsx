@@ -294,12 +294,16 @@ export default function TournamentDetailPage() {
 
   const lineupPayload = getLineupPayload();
   const selectedStarterCount = lineupPayload.starter_user_ids.length + lineupPayload.starter_guest_ids.length;
-  const maxRosterSize = detail?.game.name.toLowerCase().includes("mobile legends")
-    ? 10
-    : detail?.game.name.toLowerCase().includes("valorant") ? 7 : (detail?.game.team_size ?? 1) + 2;
+  const teamSize = detail?.game.team_size ?? 1;
+  const maxRosterSize = detail?.game.max_roster ?? teamSize + 2;
+  const minAccounts = Math.floor(teamSize / 2) + 1;
+  const accountStarters = lineupPayload.starter_user_ids.length;
+  const missingIds = (selectedTeamDetail?.members ?? []).filter(
+    (m) => lineupRoles[`user:${m.user_id}`] && !m.in_game_id,
+  ).length;
   const selectedRosterCount = selectedStarterCount + lineupPayload.substitute_user_ids.length + lineupPayload.substitute_guest_ids.length;
   const lineupIsValid = !isTeamTournamentForLineup(detail) || (
-    selectedStarterCount === (detail?.game.team_size ?? 0) && selectedRosterCount <= maxRosterSize
+    selectedStarterCount === (detail?.game.team_size ?? 0) && selectedRosterCount <= maxRosterSize && accountStarters >= minAccounts
   );
 
   async function handleRegister(e: FormEvent) {
@@ -1600,9 +1604,18 @@ export default function TournamentDetailPage() {
                         })}
                       </div>
                     ) : <p className="text-[11px] text-[#9A9FA8]">Memuat anggota tim...</p>}
-                    <p className={`text-[10px] ${lineupIsValid ? "text-[#34D399]" : "text-[#FF858F]"}`}>
-                      {selectedStarterCount}/{detail.game.team_size} pemain inti dipilih · {selectedRosterCount} total roster (maks. {maxRosterSize})
-                    </p>
+                    <ul className="space-y-0.5 text-[11px]">
+                      {[
+                        [selectedStarterCount === teamSize, `${selectedStarterCount}/${teamSize} pemain inti`],
+                        [accountStarters >= minAccounts, `${accountStarters}/${minAccounts} pemain inti berakun (minimal)`],
+                        [selectedRosterCount <= maxRosterSize, `${selectedRosterCount}/${maxRosterSize} total roster`],
+                        [missingIds === 0, missingIds ? `${missingIds} anggota belum isi ID game (disarankan)` : "ID game anggota lengkap"],
+                      ].map(([ok, text]) => (
+                        <li key={String(text)} className={ok ? "text-[#34D399]" : "text-[#FF858F]"}>
+                          {ok ? "✓" : "✗"} {text}
+                        </li>
+                      ))}
+                    </ul>
                     {detail.status === "check_in" ? <p className="text-[10px] text-[#FDE68A]">Lineup masih bisa diubah sampai turnamen dimulai.</p> : null}
                   </div>
                 ) : null}

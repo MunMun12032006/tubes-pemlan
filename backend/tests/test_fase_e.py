@@ -138,10 +138,11 @@ def test_e1_game_accounts_autofill_and_team_roster_snapshot():
         headers=p1["headers"],
     ).json()
     client.post(
-        f"/api/teams/{team['id']}/members",
+        f"/api/teams/{team['id']}/invitations",
         json={"username": "p2_e1"},
         headers=p1["headers"],
     )
+    client.post(f"/api/teams/{team['id']}/invitation/accept", headers=p2["headers"])
     t_team = client.post(
         "/api/tournaments",
         json={
@@ -780,8 +781,8 @@ def test_reapply_after_rejected_individual_and_team():
     org = _reg_login(client, "org_re", "orgre@test.com", "organizer")
     p1 = _reg_login(client, "p1_re", "p1re@test.com", "player")
     cap = _reg_login(client, "cap_re", "capre@test.com", "player")
-    _reg_login(client, "mem_re", "memre@test.com", "player")
-    _reg_login(client, "sub_re", "subre@test.com", "player")
+    mem_h = _reg_login(client, "mem_re", "memre@test.com", "player")
+    sub_h = _reg_login(client, "sub_re", "subre@test.com", "player")
     game_ind = _create_game(client, org["headers"], "Tekken Reapply")
     game_team = _create_game(client, org["headers"], "MLBB Reapply", participant_type="team", team_size=2)
 
@@ -848,7 +849,8 @@ def test_reapply_after_rejected_individual_and_team():
         json={"name": "Reapply Squad", "tag": "RPL", "game_id": game_team["id"]},
         headers=cap["headers"],
     ).json()
-    client.post(f"/api/teams/{team['id']}/members", json={"username": "mem_re"}, headers=cap["headers"])
+    client.post(f"/api/teams/{team['id']}/invitations", json={"username": "mem_re"}, headers=cap["headers"])
+    client.post(f"/api/teams/{team['id']}/invitation/accept", headers=mem_h["headers"])
 
     t_team = client.post(
         "/api/tournaments",
@@ -880,7 +882,8 @@ def test_reapply_after_rejected_individual_and_team():
         headers=org["headers"],
     ).status_code == 200
 
-    client.post(f"/api/teams/{team['id']}/members", json={"username": "sub_re"}, headers=cap["headers"])
+    client.post(f"/api/teams/{team['id']}/invitations", json={"username": "sub_re"}, headers=cap["headers"])
+    client.post(f"/api/teams/{team['id']}/invitation/accept", headers=sub_h["headers"])
     t_reapply = client.post(
         f"/api/tournaments/{t_team['id']}/register",
         json={"team_id": team["id"], "in_game_id": "T-NEW"},

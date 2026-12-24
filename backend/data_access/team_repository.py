@@ -1,7 +1,7 @@
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
-from models import Match, MatchResult, Registration, Team, TeamGuestMember, TeamJoinRequest, TeamMember, Tournament
+from models import Match, MatchResult, Registration, Team, TeamGuestMember, TeamInvitation, TeamJoinRequest, TeamMember, Tournament, User, UserGameAccount
 
 
 class TeamRepository:
@@ -181,3 +181,38 @@ class TeamRepository:
             .limit(1)
         )
         return self.db.scalars(stmt).first()
+
+    def get_invitation(self, team_id: int, user_id: int) -> TeamInvitation | None:
+        return self.db.get(TeamInvitation, (team_id, user_id))
+
+    def list_invitations(
+        self, team_id: int | None = None, user_id: int | None = None, pending_only: bool = True
+    ) -> list[TeamInvitation]:
+        stmt = select(TeamInvitation).order_by(TeamInvitation.updated_at)
+        if team_id is not None:
+            stmt = stmt.where(TeamInvitation.team_id == team_id)
+        if user_id is not None:
+            stmt = stmt.where(TeamInvitation.user_id == user_id)
+        if pending_only:
+            stmt = stmt.where(TeamInvitation.status == "pending")
+        return list(self.db.scalars(stmt).all())
+
+    def in_game_ids(self, user_ids: list[int], game_id: int) -> dict[int, str]:
+        stmt = select(UserGameAccount.user_id, UserGameAccount.in_game_id).where(
+            UserGameAccount.user_id.in_(user_ids), UserGameAccount.game_id == game_id
+        )
+        return dict(self.db.execute(stmt).all())
+
+    def suggest_usernames(self, team_id: int, q: str, limit: int = 10) -> list[User]:
+        members = select(TeamMember.user_id).where(TeamMember.team_id == team_id)
+        stmt = (
+            select(User)
+            .where(
+                func.lower(User.username).startswith(q.lower(), autoescape=True),
+                User.is_active.is_(True),
+                User.id.not_in(members),
+            )
+            .order_by(User.username)
+            .limit(limit)
+        )
+        return list(self.db.scalars(stmt).all())

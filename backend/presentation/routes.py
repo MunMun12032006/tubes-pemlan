@@ -36,7 +36,7 @@ from schemas.api_schemas import (
     TournamentUpdate, TrophyOut, UserGameAccountOut, UserGameAccountUpsert, UserHistoryOut,
     UserOut, UserProfileOut, UserStatusUpdate,
     RegistrationCreate, ChatCreate, ChatMessageOut, TeamCreate, TeamDetailOut,
-    TeamGuestAdd, TeamGuestOut, TeamHistoryOut, TeamJoinByCodeRequest, TeamMemberAdd, TeamMemberOut, TeamOut, TeamTransferLeaderRequest,
+    TeamGuestAdd, TeamGuestOut, TeamHistoryOut, TeamJoinByCodeRequest, TeamMemberAdd, TeamOut, TeamTransferLeaderRequest, TeamUpdate, TeamJoinRequestOut,
 )
 from ai_evaluator.schemas import EvaluationResult
 from ai_evaluator.service import EvaluationService
@@ -775,6 +775,12 @@ def join_team_by_code(body: TeamJoinByCodeRequest, request: Request,
     return team
 
 
+@router.get("/teams/invitations/mine", response_model=list[TeamOut], tags=["Teams"])
+def my_team_invitations(user: User = Depends(get_current_user),
+                        svc: TeamService = Depends(get_team_service)):
+    return svc.my_invitations(user.id)
+
+
 @router.get("/teams/{team_id}", response_model=TeamDetailOut, tags=["Teams"])
 def get_team(
     team_id: int,
@@ -808,13 +814,65 @@ def transfer_team_leader(team_id: int, body: TeamTransferLeaderRequest, request:
     return team
 
 
-@router.post("/teams/{team_id}/members", response_model=TeamMemberOut, status_code=201, tags=["Teams"])
-def add_team_member(team_id: int, body: TeamMemberAdd, request: Request,
-                    user: User = Depends(get_current_user),
-                    svc: TeamService = Depends(get_team_service)):
-    member = svc.add_member_by_username(team_id, user.id, body.username)
-    _label(request, f"ADD_TEAM_MEMBER team={team_id} user={member['user_id']}")
-    return member
+@router.post("/teams/{team_id}/invitations", response_model=TeamJoinRequestOut, status_code=201, tags=["Teams"])
+def invite_team_member(team_id: int, body: TeamMemberAdd, request: Request,
+                       user: User = Depends(get_current_user),
+                       svc: TeamService = Depends(get_team_service)):
+    invited = svc.invite_member(team_id, user.id, body.username)
+    _label(request, f"INVITE_TEAM_MEMBER team={team_id} user={invited['user_id']}")
+    return invited
+
+
+@router.post("/teams/{team_id}/invitation/accept", response_model=TeamDetailOut, tags=["Teams"])
+def accept_team_invitation(team_id: int, request: Request,
+                           user: User = Depends(get_current_user),
+                           svc: TeamService = Depends(get_team_service)):
+    team = svc.accept_invitation(team_id, user.id)
+    _label(request, f"ACCEPT_TEAM_INVITE team={team_id}")
+    return team
+
+
+@router.delete("/teams/{team_id}/invitation", status_code=204, tags=["Teams"])
+def decline_team_invitation(team_id: int, request: Request,
+                            user: User = Depends(get_current_user),
+                            svc: TeamService = Depends(get_team_service)):
+    svc.decline_invitation(team_id, user.id)
+    _label(request, f"DECLINE_TEAM_INVITE team={team_id}")
+    return Response(status_code=204)
+
+
+@router.delete("/teams/{team_id}/invitations/{target_user_id}", status_code=204, tags=["Teams"])
+def cancel_team_invitation(team_id: int, target_user_id: int, request: Request,
+                           user: User = Depends(get_current_user),
+                           svc: TeamService = Depends(get_team_service)):
+    svc.cancel_invitation(team_id, user.id, target_user_id)
+    _label(request, f"CANCEL_TEAM_INVITE team={team_id} user={target_user_id}")
+    return Response(status_code=204)
+
+
+@router.get("/teams/{team_id}/user-suggestions", response_model=list[TeamJoinRequestOut], tags=["Teams"])
+def suggest_team_users(team_id: int, q: str = Query(max_length=50),
+                       user: User = Depends(get_current_user),
+                       svc: TeamService = Depends(get_team_service)):
+    return svc.suggest_users(team_id, user.id, q)
+
+
+@router.delete("/teams/{team_id}/join-requests", status_code=204, tags=["Teams"])
+def cancel_join_request(team_id: int, request: Request,
+                        user: User = Depends(get_current_user),
+                        svc: TeamService = Depends(get_team_service)):
+    svc.cancel_join_request(team_id, user.id)
+    _label(request, f"CANCEL_JOIN_TEAM team={team_id}")
+    return Response(status_code=204)
+
+
+@router.patch("/teams/{team_id}", response_model=TeamDetailOut, tags=["Teams"])
+def update_team(team_id: int, body: TeamUpdate, request: Request,
+                user: User = Depends(get_current_user),
+                svc: TeamService = Depends(get_team_service)):
+    team = svc.update_team(team_id, user.id, body.name, body.tag, body.description)
+    _label(request, f"UPDATE_TEAM team={team_id}")
+    return team
 
 
 @router.delete("/teams/{team_id}/members/{target_user_id}", status_code=204, tags=["Teams"])

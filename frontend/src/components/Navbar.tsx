@@ -283,7 +283,7 @@ export function Navbar() {
                   {searchResults.teams.map((tm) => (
                     <Link
                       key={tm.id}
-                      href="/teams"
+                      href={`/teams/${tm.id}`}
                       onClick={() => setSearchOpen(false)}
                       className="flex items-center justify-between rounded px-2 py-1.5 text-[#F4F6F8] hover:bg-white/[0.06]"
                     >

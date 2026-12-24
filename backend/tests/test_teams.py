@@ -123,11 +123,13 @@ def create_team_with_members(client, game_id, name, tag, leader, extra_members=(
     team = r.json()
     for m in extra_members:
         rm = client.post(
-            f"/api/teams/{team['id']}/members",
+            f"/api/teams/{team['id']}/invitations",
             json={"username": m["username"]},
             headers=leader["headers"],
         )
         assert rm.status_code == 201, rm.text
+        acc = client.post(f"/api/teams/{team['id']}/invitation/accept", headers=m["headers"])
+        assert acc.status_code == 200, acc.text
     return team
 
 
@@ -262,28 +264,31 @@ def test_team_crud_and_membership(env):
 
     # Add member by username -> non-leader 403, missing user 404, ok 201 + notification, dup 409
     assert client.post(
-        f"/api/teams/{team['id']}/members",
+        f"/api/teams/{team['id']}/invitations",
         json={"username": m1["username"]},
         headers=other["headers"],
     ).status_code == 403
     assert client.post(
-        f"/api/teams/{team['id']}/members",
+        f"/api/teams/{team['id']}/invitations",
         json={"username": "nobody_here"},
         headers=leader["headers"],
     ).status_code == 404
     rm = client.post(
-        f"/api/teams/{team['id']}/members",
+        f"/api/teams/{team['id']}/invitations",
         json={"username": m1["username"]},
         headers=leader["headers"],
     )
     assert rm.status_code == 201, rm.text
     assert rm.json()["user_id"] == m1["id"]
+    accept = f"/api/teams/{team['id']}/invitation/accept"
+    assert client.post(accept, headers=other["headers"]).status_code == 404
     assert any(
         ev["event"] == "notification" and f"user:{m1['id']}" in ev["rooms"]
         for ev in publisher.events
     )
+    assert client.post(accept, headers=m1["headers"]).status_code == 200
     assert client.post(
-        f"/api/teams/{team['id']}/members",
+        f"/api/teams/{team['id']}/invitations",
         json={"username": m1["username"]},
         headers=leader["headers"],
     ).status_code == 409
@@ -305,10 +310,11 @@ def test_team_crud_and_membership(env):
 
     # Re-add and kick by leader -> 204
     assert client.post(
-        f"/api/teams/{team['id']}/members",
+        f"/api/teams/{team['id']}/invitations",
         json={"username": m1["username"]},
         headers=leader["headers"],
     ).status_code == 201
+    assert client.post(accept, headers=m1["headers"]).status_code == 200
     assert client.delete(
         f"/api/teams/{team['id']}/members/{m1['id']}",
         headers=leader["headers"],
@@ -419,14 +425,6 @@ def test_team_registration_rules(env):
         headers=p[2]["headers"],
     ).status_code == 409
 
-    # Too many members (> team_size + 2 = 4)
-    big_team = create_team_with_members(client, team_game["id"], "Crowd", "CRD", p[2], p[3:7])
-    assert client.post(
-        f"/api/tournaments/{t_team['id']}/register",
-        json={"team_id": big_team["id"]},
-        headers=p[2]["headers"],
-    ).status_code == 409
-
     # Exactly team_size + 2 (4 members) succeeds
     sub_team = create_team_with_members(client, team_game["id"], "Full Roster", "FLR", p[2], p[3:6])
     r_ok = client.post(
@@ -437,6 +435,14 @@ def test_team_registration_rules(env):
     assert r_ok.status_code == 201, r_ok.text
     assert r_ok.json()["team_id"] == sub_team["id"]
     assert r_ok.json()["user_id"] is None
+
+    # Anggota ke-5 (> team_size + 2) ditolak sejak undangan
+    extra = client.post(
+        f"/api/teams/{sub_team['id']}/invitations",
+        json={"username": p[6]["username"]},
+        headers=p[2]["headers"],
+    )
+    assert extra.status_code == 409, extra.text
 
     # Duplicate team registration -> 409
     assert client.post(
@@ -603,10 +609,11 @@ def test_team_battle_royale_flow_and_history(env):
 def test_guest_members_count_toward_roster_and_snapshot(env):
     client, _, _ = env
     org = signup(client, "org_g", "organizer")
-    game = make_game(client, org, name="Guest Game", participant_type="team", team_size=2)
+    game = make_game(client, org, name="Guest Game", participant_type="team", team_size=3)
     cap = signup(client, "cap_g")
     other = signup(client, "other_g")
-    team = create_team_with_members(client, game["id"], "Guest Squad", "GST", cap)
+    mate = signup(client, "mate_g")
+    team = create_team_with_members(client, game["id"], "Guest Squad", "GST", cap, [mate])
     url = f"/api/teams/{team['id']}/guests"
 
     assert client.post(url, json={"name": "Budi"}, headers=other["headers"]).status_code == 403
@@ -616,9 +623,9 @@ def test_guest_members_count_toward_roster_and_snapshot(env):
     assert client.post(url, json={"name": " "}, headers=cap["headers"]).status_code == 422
 
     detail = client.get(f"/api/teams/{team['id']}").json()
-    assert detail["member_count"] == 2
+    assert detail["member_count"] == 3
     assert [g["name"] for g in detail["guests"]] == ["Budi"]
-    assert client.get("/api/teams").json()[0]["member_count"] == 2
+    assert client.get("/api/teams").json()[0]["member_count"] == 3
 
     t = make_tournament(client, org, game)
     client.post(f"/api/tournaments/{t['id']}/status", json={"status": "open"}, headers=org["headers"])
@@ -627,12 +634,12 @@ def test_guest_members_count_toward_roster_and_snapshot(env):
     )
     assert reg.status_code == 201, reg.text
     regs = client.get(f"/api/tournaments/{t['id']}/registrations").json()
-    assert {m["username"] for m in regs[0]["roster_snapshot"]} == {"cap_g", "Budi"}
+    assert {m["username"] for m in regs[0]["roster_snapshot"]} == {"cap_g", "mate_g", "Budi"}
 
     # Tidak boleh turun di bawah ukuran minimum saat turnamen aktif
     guest_url = f"{url}/{added.json()['id']}"
     assert client.delete(guest_url, headers=cap["headers"]).status_code == 409
-    # Batas atas team_size + 2 saat turnamen aktif
+    # Batas atas team_size + 2 (5 orang) saat turnamen aktif
     for name in ("Sari", "Tono"):
         assert client.post(url, json={"name": name}, headers=cap["headers"]).status_code == 201
     assert client.post(url, json={"name": "Wati"}, headers=cap["headers"]).status_code == 409
@@ -646,7 +653,7 @@ def test_add_member_username_is_case_sensitive(env):
     cap = signup(client, "cap_cs")
     signup(client, "Joy")
     team = create_team_with_members(client, game["id"], "Case Squad", "CSQ", cap)
-    url = f"/api/teams/{team['id']}/members"
+    url = f"/api/teams/{team['id']}/invitations"
 
     for wrong in ("joy", "JOY"):
         r = client.post(url, json={"username": wrong}, headers=cap["headers"])

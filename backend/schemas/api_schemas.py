@@ -79,6 +79,7 @@ class GameCreate(BaseModel):
     scoring_type: Literal["win_loss", "round_score", "battle_royale_points"]
     default_best_of: int = Field(default=1, ge=1, le=7)
     points_config: dict | None = None
+    max_roster: int | None = Field(default=None, ge=1, le=20)
 
     @field_validator("default_best_of")
     @classmethod
@@ -118,6 +119,7 @@ class GameOut(ORMModel):
     scoring_type: str
     default_best_of: int
     points_config: dict | None = None
+    max_roster: int | None = None
 
 
 # ---------- tournaments ----------
@@ -307,6 +309,13 @@ class TeamMemberOut(BaseModel):
     username: str
     role: str
     joined_at: datetime | None = None
+    in_game_id: str | None = None
+
+
+class TeamUpdate(BaseModel):
+    name: str = Field(min_length=3, max_length=80)
+    tag: str = Field(min_length=2, max_length=10)
+    description: str | None = Field(default=None, max_length=500)
 
 
 class TeamGuestAdd(BaseModel):
@@ -336,6 +345,10 @@ class TeamOut(BaseModel):
     invite_code: str | None = None
     member_count: int = 0
     created_at: datetime | None = None
+    max_roster: int = 0
+    team_size: int = 0
+    min_accounts: int = 0
+    pending_count: int = 0
 
 
 class TeamTransferLeaderRequest(BaseModel):
@@ -351,6 +364,8 @@ class TeamDetailOut(TeamOut):
     guests: list[TeamGuestOut] = []
     join_requests: list[TeamJoinRequestOut] = []  # hanya diisi untuk kapten
     my_request_status: str | None = None
+    invitations: list[TeamJoinRequestOut] = []  # hanya diisi untuk kapten
+    my_invitation: bool = False
 
 
 class TeamHistoryTournament(BaseModel):
