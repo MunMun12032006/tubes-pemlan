@@ -2008,20 +2008,17 @@ export default function TournamentDetailPage() {
                 <table className="w-full text-left text-xs tabular-nums">
                   <thead className="border-b border-white/[0.06] bg-white/[0.015] font-mono text-[10px] uppercase tracking-wider text-[#636A75]">
                     <tr>
-<<<<<<< HEAD
-                      <th className="px-4 py-2.5">#</th>
-                      <th className="px-4 py-2.5">Peserta / Tim</th>
-                      <th className="px-4 py-2.5">IGN</th>
-                      <th className="px-4 py-2.5">Status</th>
-                      <th className="px-4 py-2.5">Token</th>
-=======
                       <th className="w-12 px-4 py-2.5">#</th>
-                      <th className="px-4 py-2.5">{isTeamTournament ? "Tim & Roster" : "Peserta"}</th>
-                      {!isTeamTournament ? <th className="px-4 py-2.5">IGN</th> : null}
+                      <th className="px-4 py-2.5">
+                        {isTeamTournament ? "Tim & Roster" : "Peserta"}
+                      </th>
+                      {!isTeamTournament ? (
+                        <th className="px-4 py-2.5">IGN</th>
+                      ) : null}
                       {detail.require_approval || isMatchOfficial ? (
                         <th className="px-4 py-2.5">Status</th>
                       ) : null}
->>>>>>> 2e6dda1 (perbaikan tab peserta pada turnamen)
+                      <th className="px-4 py-2.5">Token</th>
                       {isMatchOfficial ? (
                         <th className="px-4 py-2.5 text-right">Aksi</th>
                       ) : null}
@@ -2098,28 +2095,19 @@ export default function TournamentDetailPage() {
                             </div>
                           ) : null}
                         </td>
-<<<<<<< HEAD
-                        <td className="px-4 py-2.5 font-mono text-[#9A9FA8]">
-                          {r.in_game_id || "-"}
-                        </td>
-                        <td className="px-4 py-2.5">
-                          <StatusBadge status={r.approval_status || "approved"} />
-                        </td>
-                        <td className="px-4 py-2.5 font-mono text-[11px] text-[#636A75]">
-                          {r.token ? r.token.slice(0, 8) + "…" : "-"}
-                        </td>
-=======
                         {!isTeamTournament ? (
-                          <td className="px-4 py-3 font-mono text-[#9A9FA8]">
+                          <td className="px-4 py-2.5 font-mono text-[#9A9FA8]">
                             {r.in_game_id || "-"}
                           </td>
                         ) : null}
                         {detail.require_approval || isMatchOfficial ? (
-                          <td className="px-4 py-3">
+                          <td className="px-4 py-2.5">
                             <StatusBadge status={r.approval_status || "approved"} />
                           </td>
                         ) : null}
->>>>>>> 2e6dda1 (perbaikan tab peserta pada turnamen)
+                        <td className="px-4 py-2.5 font-mono text-[11px] text-[#636A75]">
+                          {r.token ? r.token.slice(0, 8) + "…" : "-"}
+                        </td>
                         {isMatchOfficial ? (
                           <td className="px-4 py-2.5 text-right">
                             <div className="inline-flex flex-wrap justify-end gap-1.5">
