@@ -507,3 +507,15 @@ def test_tournament_shows_organizer_name(client):
                        headers=host["headers"]).status_code == 200
     assert client.get("/api/tournaments").json()[0]["organizer_name"] == "panitia_01"
     assert client.get(f"/api/tournaments/{t['id']}").json()["organizer_name"] == "panitia_01"
+
+
+def test_api_match_double_elimination_mengirim_alur_bracket(client):
+    org = signup(client, "host_de")
+    t = make_tournament(client, org, make_game(client, org), fmt="double_elimination")
+    open_with_players(client, org, t, 4)
+    assert client.post(f"/api/tournaments/{t['id']}/start", headers=org["headers"]).status_code == 200
+    matches = client.get(f"/api/tournaments/{t['id']}/matches").json()
+    feeds = [(m["next_match_id"], m["next_slot"]) for m in matches if m["next_match_id"]]
+    feeds += [(m["loser_next_match_id"], m["loser_slot"]) for m in matches if m["loser_next_match_id"]]
+    assert all(slot in (1, 2) for _, slot in feeds)
+    assert len(feeds) == len(set(feeds)) == 2 * len(matches) - 4

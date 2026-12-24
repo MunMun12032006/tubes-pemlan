@@ -133,7 +133,8 @@ def _next_swiss_round(repo, t, matches, is_team: bool) -> None:
         repo.add(m)
 
 
-def group_rankings(repo, matches: list[Match], is_team: bool) -> list[list[int]]:
+def group_tables(repo, matches: list[Match], is_team: bool) -> list[list[tuple[int, int, int]]]:
+    """Per grup, terurut: (peserta, nomor grup, poin grup). Dipakai klasemen dan kelolosan."""
     group_matches = [m for m in matches if m.bracket == "group"]
     results = repo.latest_results_by_match_ids([m.id for m in group_matches])
     table: dict[int, dict[int, list[int]]] = {}  # grup -> peserta -> [poin, selisih, skor]
@@ -143,6 +144,8 @@ def group_rankings(repo, matches: list[Match], is_team: bool) -> list[list[int]]
         for pid in (a, b):
             rows.setdefault(pid, [0, 0, 0])
         winner = winner_of(m, is_team)
+        if m.status != "verified":
+            continue
         if winner is None:
             rows[a][0] += 1
             rows[b][0] += 1
@@ -153,7 +156,14 @@ def group_rankings(repo, matches: list[Match], is_team: bool) -> list[list[int]]
             for pid, own, other in ((a, res.score_p1, res.score_p2), (b, res.score_p2, res.score_p1)):
                 rows[pid][1] += own - other
                 rows[pid][2] += own
-    return [sorted(table[g], key=lambda p: ([-v for v in table[g][p]], p)) for g in sorted(table)]
+    return [
+        [(p, g, table[g][p][0]) for p in sorted(table[g], key=lambda p: ([-v for v in table[g][p]], p))]
+        for g in sorted(table)
+    ]
+
+
+def group_rankings(repo, matches: list[Match], is_team: bool) -> list[list[int]]:
+    return [[p for p, _, _ in group] for group in group_tables(repo, matches, is_team)]
 
 
 def _start_playoff(repo, t, matches, is_team: bool) -> None:
@@ -173,17 +183,8 @@ def _start_playoff(repo, t, matches, is_team: bool) -> None:
 
 
 def after_verified(repo, t, match: Match, is_team: bool) -> None:
-    winner = winner_of(match, is_team)
     if t.format == "double_elimination":
         settle_byes(repo, t.id, is_team)
-        # juara winners bracket kalah sekali di grand final: main sekali lagi
-        a, b = sides(match, is_team)
-        if match.bracket == "grand_final" and match.round_number == 1 and winner == b:
-            reset = Match(tournament_id=t.id, round_number=2, match_number=1,
-                          bracket="grand_final")
-            place(reset, 1, a, is_team)
-            place(reset, 2, b, is_team)
-            repo.add(reset)
         return
     if t.format not in ("swiss_system", "multistage"):
         return
@@ -204,9 +205,6 @@ def ensure_correctable(repo, t, match: Match) -> None:
         locked = any(m.round_number > match.round_number for m in matches)
     elif match.bracket == "group":
         locked = any(m.bracket == "playoff" for m in matches)
-    elif match.bracket == "grand_final":
-        locked = any(m.bracket == "grand_final" and m.round_number > match.round_number
-                     for m in matches)
     elif t.format in ("double_elimination", "multistage"):
         locked = any(
             repo.get_match(i).status in ("reported", "disputed", "verified")

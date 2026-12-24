@@ -1,6 +1,9 @@
 "use client";
 
+import { useMemo, useRef } from "react";
 import Link from "next/link";
+import { BracketConnectors } from "@/components/BracketConnectors";
+import { buildDoubleElimination } from "@/lib/doubleElimination";
 import type { MatchOut } from "@/lib/types";
 import { StatusBadge } from "./StatusBadge";
 
@@ -378,22 +381,36 @@ function MatchActions({
 }
 
 const STAGE_TITLES: Record<string, string> = {
-  winners: "Winners bracket",
-  losers: "Losers bracket",
-  grand_final: "Grand final",
+  winners: "Upper Bracket",
+  losers: "Lower Bracket",
+  grand_final: "Grand Final",
   playoff: "Knockout bracket",
 };
 
+const STAGE_NOTES: Record<string, string> = {
+  winners: "Semua peserta mulai di sini. Kalah sekali turun ke Lower Bracket.",
+  losers: "Kesempatan kedua. Kalah lagi berarti gugur.",
+  grand_final:
+    "Juara Upper melawan juara Lower, satu kali main.",
+};
+
+const DOUBLE_ELIMINATION_TITLES: Record<string, (round: number, total: number) => string> = {
+  winners: (r, total) => (r === total ? "Final Upper" : `Upper Round ${r}`),
+  losers: (r, total) => (r === total ? "Final Lower" : `Lower Round ${r}`),
+  grand_final: (r) => (r === 1 ? "Grand Final" : "Grand Final Reset"),
+};
+
 export function BracketTree(props: BracketTreeProps) {
-  const { matches, format } = props;
+  const { matches: allMatches, format } = props;
+  const double = useMemo(
+    () => (format === "double_elimination" ? buildDoubleElimination(allMatches) : null),
+    [allMatches, format]
+  );
   if (format !== "double_elimination" && format !== "multistage") {
     return <StageTree {...props} />;
   }
-  // match kosong (akibat bye) tidak perlu ditampilkan
   const stages = new Map<string, MatchOut[]>();
-  for (const m of matches) {
-    const hasSide = m.player1_id || m.player2_id || m.team1_id || m.team2_id;
-    if (m.status === "verified" && !hasSide) continue;
+  for (const m of double ? double.matches : allMatches) {
     const key = m.bracket === "group" ? `group-${m.group_no}` : (m.bracket ?? "playoff");
     stages.set(key, [...(stages.get(key) ?? []), m]);
   }
@@ -402,22 +419,50 @@ export function BracketTree(props: BracketTreeProps) {
   const keys = Array.from(stages.keys()).sort(
     (a, b) => order.indexOf(a) - order.indexOf(b) || a.localeCompare(b, "en", { numeric: true })
   );
+  const renderStage = (key: string) => (
+    <section key={key} className="space-y-3">
+      <div>
+        <h3 className="text-sm font-semibold text-[#F4F6F8]">
+          {STAGE_TITLES[key] ?? `Grup ${String.fromCharCode(64 + Number(key.split("-")[1]))}`}
+        </h3>
+        {double && STAGE_NOTES[key] ? (
+          <p className="text-xs text-[#636A75]">{STAGE_NOTES[key]}</p>
+        ) : null}
+      </div>
+      <StageTree
+        {...props}
+        matches={stages.get(key)!}
+        format={double || key === "playoff" ? "single_elimination" : "round_robin"}
+        roundTitle={double ? DOUBLE_ELIMINATION_TITLES[key] : undefined}
+        matchCodes={double?.codes}
+        slotHints={double?.hints}
+      />
+    </section>
+  );
   return (
     <div className="space-y-8">
-      {keys.map((key) => (
-        <section key={key} className="space-y-3">
-          <h3 className="text-sm font-semibold text-[#F4F6F8]">
-            {STAGE_TITLES[key] ?? `Grup ${String.fromCharCode(64 + Number(key.split("-")[1]))}`}
-          </h3>
-          <StageTree
-            {...props}
-            matches={stages.get(key)!}
-            format={key === "winners" || key === "playoff" ? "single_elimination" : "round_robin"}
-          />
-        </section>
-      ))}
+      {double?.champion ? (
+        <div className="surface-panel border-l-2 border-l-[#FBBF24] px-4 py-3 text-sm text-[#F4F6F8]">
+          Juara turnamen: <span className="font-semibold text-[#FBBF24]">{double.champion}</span>
+        </div>
+      ) : null}
+      {double && stages.has("grand_final") ? (
+        // Upper dan lower di kiri, grand final di kanan tengah.
+        <div className="flex flex-col gap-8 lg:flex-row lg:items-center">
+          <div className="min-w-0 flex-1 space-y-8">{keys.filter((k) => k !== "grand_final").map(renderStage)}</div>
+          <div className="shrink-0 lg:w-72">{renderStage("grand_final")}</div>
+        </div>
+      ) : (
+        keys.map(renderStage)
+      )}
     </div>
   );
+}
+
+interface StageExtras {
+  roundTitle?: (round: number, total: number, matches: MatchOut[]) => string;
+  matchCodes?: Map<number, string>;
+  slotHints?: Map<string, string>;
 }
 
 function StageTree({
@@ -444,7 +489,20 @@ function StageTree({
   onFlagMatch,
   onSelectTeam,
   onViewEvidence,
-}: BracketTreeProps) {
+  roundTitle = getRoundTitle,
+  matchCodes,
+  slotHints,
+}: BracketTreeProps & StageExtras) {
+  const treeRef = useRef<HTMLDivElement>(null);
+  const links = useMemo(
+    () =>
+      matches.flatMap((m) =>
+        m.next_match_id
+          ? [{ from: m.id, to: m.next_match_id, done: (m.winner_id ?? m.winner_team_id) != null }]
+          : []
+      ),
+    [matches]
+  );
   const effectiveOfficial = isMatchOfficial ?? isOrganizerOrAdmin;
   const effectiveCanCorrect = canCorrectScore ?? isOrganizerOrAdmin;
   if (matches.length === 0) {
@@ -611,10 +669,10 @@ function StageTree({
   if (format === "single_elimination") {
     return (
       <div className="overflow-x-auto pb-4">
-        <div className="inline-flex min-w-full items-stretch gap-8">
-          {sortedRounds.map((round, roundIdx) => {
-            const isLast = roundIdx === totalRounds - 1;
-            const title = getRoundTitle(round.roundNumber, totalRounds, round.matches);
+        <div ref={treeRef} className="relative inline-flex min-w-full items-stretch gap-8">
+          <BracketConnectors container={treeRef} links={links} />
+          {sortedRounds.map((round) => {
+            const title = roundTitle(round.roundNumber, totalRounds, round.matches);
             return (
               <div key={round.roundNumber} className="flex w-72 shrink-0 flex-col">
                 <div className="mb-3 flex items-center justify-between border-b border-white/[0.1] pb-2">
@@ -633,6 +691,7 @@ function StageTree({
                       <div key={m.id} className="relative">
                         <MatchScheduleBar m={m} />
                         <div
+                          data-match-id={m.id}
                           className="overflow-hidden rounded-lg border border-white/[0.13] bg-white/[0.045] backdrop-blur-xl transition-colors duration-150 hover:border-white/[0.24]"
                           style={{
                             boxShadow:
@@ -643,7 +702,7 @@ function StageTree({
                           <div className="flex items-center justify-between gap-2 border-b border-white/[0.08] bg-white/[0.03] px-3 py-1.5">
                             <div className="flex items-center gap-1.5">
                               <span className="font-mono text-[11px] font-medium tabular-nums text-[#9CA3AF]">
-                                M#{m.match_number}
+                                {matchCodes?.get(m.id) ?? `M#${m.match_number}`}
                               </span>
                               {m.is_third_place ? (
                                 <span className="rounded border border-[#D97706]/40 bg-[#D97706]/15 px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase text-[#FCD34D]">
@@ -670,7 +729,7 @@ function StageTree({
                             }`}
                           >
                             <ParticipantName
-                              label={info.p1}
+                              label={slotHints?.get(`${m.id}:1`) ?? info.p1}
                               isTeam={info.isTeam}
                               teamId={m.team1_id}
                               userId={m.player1_id}
@@ -704,7 +763,7 @@ function StageTree({
                             }`}
                           >
                             <ParticipantName
-                              label={info.p2}
+                              label={slotHints?.get(`${m.id}:2`) ?? info.p2}
                               isTeam={info.isTeam}
                               teamId={m.team2_id}
                               userId={m.player2_id}
@@ -753,31 +812,6 @@ function StageTree({
                           />
                         </div>
 
-                        {/* Orthogonal SVG connector path to next round */}
-                        {!isLast ? (
-                          <svg
-                            aria-hidden="true"
-                            viewBox="0 0 32 24"
-                            className="pointer-events-none absolute -right-8 top-1/2 h-6 w-8 -translate-y-1/2 overflow-visible"
-                            fill="none"
-                          >
-                            <path
-                              d="M0 12 H16 M16 12 H32"
-                              stroke={
-                                info.hasWinner
-                                  ? "rgba(52, 211, 153, 0.55)"
-                                  : "rgba(255, 255, 255, 0.14)"
-                              }
-                              strokeWidth="1.5"
-                            />
-                            <circle
-                              cx="16"
-                              cy="12"
-                              r="2"
-                              fill={info.hasWinner ? "#34D399" : "rgba(255,255,255,0.22)"}
-                            />
-                          </svg>
-                        ) : null}
                       </div>
                     );
                   })}
