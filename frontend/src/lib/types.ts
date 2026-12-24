@@ -147,6 +147,8 @@ export interface MatchOut {
   p2_ready?: boolean;
   is_third_place?: boolean;
   br_standings?: BattleRoyaleStanding[] | null;
+  evidence_url?: string | null;
+  evidence_urls?: string[] | null;
 }
 
 export interface LeaderboardRow {

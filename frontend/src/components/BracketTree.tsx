@@ -27,6 +27,7 @@ interface BracketTreeProps {
   onEditMeta?: (match: MatchOut) => void;
   onFlagMatch?: (match: MatchOut) => void;
   onSelectTeam?: (teamId: number) => void;
+  onViewEvidence?: (match: MatchOut) => void;
 }
 
 function ParticipantName({
@@ -129,11 +130,10 @@ function getRoundTitle(
   return `Round ${roundNumber}`;
 }
 
-function MatchMetaStrip({ m }: { m: MatchOut }) {
-  const lobbyEntries = m.lobby_info ? Object.entries(m.lobby_info).filter(([, v]) => v) : [];
-  if (!m.scheduled_at && lobbyEntries.length === 0) return null;
+function MatchScheduleBar({ m }: { m: MatchOut }) {
   const formattedTime = m.scheduled_at
     ? new Date(m.scheduled_at).toLocaleString("id-ID", {
+        weekday: "short",
         day: "2-digit",
         month: "short",
         hour: "2-digit",
@@ -141,20 +141,41 @@ function MatchMetaStrip({ m }: { m: MatchOut }) {
       })
     : null;
   return (
-    <div className="space-y-0.5 border-t border-white/[0.06] bg-white/[0.02] px-3 py-1.5 font-mono text-[10px] text-[#9A9FA8]">
-      {formattedTime ? <div>Jadwal: {formattedTime}</div> : null}
-      {lobbyEntries.length > 0 ? (
-        <div className="flex flex-wrap gap-x-2.5 gap-y-0.5">
-          {lobbyEntries.map(([k, v]) => (
-            <span key={k}>
-              <span className="text-[#636A75]">{k}:</span>{" "}
-              <span className="text-[#E2E8F0]">{v}</span>
-            </span>
-          ))}
-        </div>
-      ) : null}
+    <div className="mb-1.5 flex items-center justify-between px-1 font-mono text-[10px] text-[#9A9FA8]">
+      <span className="inline-flex items-center gap-1.5">
+        <span
+          className={`h-1.5 w-1.5 rounded-full ${
+            formattedTime ? "bg-[#FBBF24]/80" : "bg-white/25"
+          }`}
+        />
+        Jadwal:{" "}
+        <span className={formattedTime ? "text-[#E2E8F0]" : "text-[#636A75]"}>
+          {formattedTime || "Belum dijadwalkan"}
+        </span>
+      </span>
     </div>
   );
+}
+
+function MatchMetaStrip({ m }: { m: MatchOut }) {
+  const lobbyEntries = m.lobby_info ? Object.entries(m.lobby_info).filter(([, v]) => v) : [];
+  if (lobbyEntries.length === 0) return null;
+  return (
+    <div className="space-y-0.5 border-t border-white/[0.06] bg-white/[0.02] px-3 py-1.5 font-mono text-[10px] text-[#9A9FA8]">
+      <div className="flex flex-wrap gap-x-2.5 gap-y-0.5">
+        {lobbyEntries.map(([k, v]) => (
+          <span key={k}>
+            <span className="text-[#636A75]">{k}:</span>{" "}
+            <span className="text-[#E2E8F0]">{v}</span>
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function hasMatchEvidence(m: MatchOut): boolean {
+  return Boolean((m.evidence_urls && m.evidence_urls.length > 0) || m.evidence_url);
 }
 
 function MatchActions({
@@ -176,6 +197,7 @@ function MatchActions({
   onReady,
   onEditMeta,
   onFlagMatch,
+  onViewEvidence,
 }: {
   m: MatchOut;
   hasBothSlots: boolean;
@@ -195,6 +217,7 @@ function MatchActions({
   onReady?: (matchId: number) => void;
   onEditMeta?: (match: MatchOut) => void;
   onFlagMatch?: (match: MatchOut) => void;
+  onViewEvidence?: (match: MatchOut) => void;
 }) {
   if (!canInteract || !hasBothSlots) return null;
 
@@ -230,6 +253,7 @@ function MatchActions({
     Boolean(onSelectCorrect);
   const canAi = isOngoing && isOfficial && m.status !== "pending";
   const canLobby = isOngoing && isOfficial && Boolean(onEditMeta);
+  const canEvidence = isOfficial && hasMatchEvidence(m) && Boolean(onViewEvidence);
   const canFlag = Boolean(onFlagMatch);
 
   if (
@@ -242,6 +266,7 @@ function MatchActions({
     !canCorrectBtn &&
     !canAi &&
     !canLobby &&
+    !canEvidence &&
     !canFlag
   ) {
     return null;
@@ -330,6 +355,15 @@ function MatchActions({
           AI
         </button>
       ) : null}
+      {canEvidence ? (
+        <button
+          type="button"
+          onClick={() => onViewEvidence?.(m)}
+          className="rounded border border-[#FBBF24]/35 bg-[#FBBF24]/10 px-2 py-1 text-[11px] font-medium text-[#FDE68A] transition-colors hover:bg-[#FBBF24]/20"
+        >
+          Bukti
+        </button>
+      ) : null}
       {canFlag ? (
         <button
           type="button"
@@ -409,6 +443,7 @@ function StageTree({
   onEditMeta,
   onFlagMatch,
   onSelectTeam,
+  onViewEvidence,
 }: BracketTreeProps) {
   const effectiveOfficial = isMatchOfficial ?? isOrganizerOrAdmin;
   const effectiveCanCorrect = canCorrectScore ?? isOrganizerOrAdmin;
@@ -451,14 +486,15 @@ function StageTree({
               .sort((a, b) => a.placement - b.placement)
               .slice(0, 5);
             return (
-              <div
-                key={m.id}
-                className="flex flex-col overflow-hidden rounded-lg border border-white/[0.13] bg-white/[0.045] backdrop-blur-xl transition-colors duration-150 hover:border-white/[0.24]"
-                style={{
-                  boxShadow:
-                    "inset 0 1px 0 rgba(255,255,255,0.18), 0 12px 28px -12px rgba(0,0,0,0.65)",
-                }}
-              >
+              <div key={m.id} className="flex flex-col">
+                <MatchScheduleBar m={m} />
+                <div
+                  className="flex flex-1 flex-col overflow-hidden rounded-lg border border-white/[0.13] bg-white/[0.045] backdrop-blur-xl transition-colors duration-150 hover:border-white/[0.24]"
+                  style={{
+                    boxShadow:
+                      "inset 0 1px 0 rgba(255,255,255,0.18), 0 12px 28px -12px rgba(0,0,0,0.65)",
+                  }}
+                >
                 <div className="flex items-center justify-between border-b border-white/[0.08] bg-white/[0.03] px-4 py-2.5">
                   <span className="font-mono text-xs font-semibold uppercase tracking-wider text-[#F4F6F8]">
                     Lobby Ronde {m.round_number}
@@ -562,6 +598,7 @@ function StageTree({
                     ) : null}
                   </div>
                 ) : null}
+                </div>
               </div>
             );
           })
@@ -594,6 +631,7 @@ function StageTree({
                     const info = getParticipantLabels(m, isTeamTournament);
                     return (
                       <div key={m.id} className="relative">
+                        <MatchScheduleBar m={m} />
                         <div
                           className="overflow-hidden rounded-lg border border-white/[0.13] bg-white/[0.045] backdrop-blur-xl transition-colors duration-150 hover:border-white/[0.24]"
                           style={{
@@ -711,6 +749,7 @@ function StageTree({
                             onReady={onReady}
                             onEditMeta={onEditMeta}
                             onFlagMatch={onFlagMatch}
+                            onViewEvidence={onViewEvidence}
                           />
                         </div>
 
@@ -768,14 +807,15 @@ function StageTree({
             {round.matches.map((m) => {
               const info = getParticipantLabels(m, isTeamTournament);
               return (
-                <div
-                  key={m.id}
-                  className="overflow-hidden rounded-lg border border-white/[0.13] bg-white/[0.045] backdrop-blur-xl transition-colors duration-150 hover:border-white/[0.24]"
-                  style={{
-                    boxShadow:
-                      "inset 0 1px 0 rgba(255,255,255,0.18), 0 12px 28px -12px rgba(0,0,0,0.65)",
-                  }}
-                >
+                <div key={m.id}>
+                  <MatchScheduleBar m={m} />
+                  <div
+                    className="overflow-hidden rounded-lg border border-white/[0.13] bg-white/[0.045] backdrop-blur-xl transition-colors duration-150 hover:border-white/[0.24]"
+                    style={{
+                      boxShadow:
+                        "inset 0 1px 0 rgba(255,255,255,0.18), 0 12px 28px -12px rgba(0,0,0,0.65)",
+                    }}
+                  >
                   <div className="flex items-center justify-between gap-2 border-b border-white/[0.06] bg-white/[0.015] px-3 py-1.5">
                     <div className="flex items-center gap-1.5">
                       <span className="font-mono text-[11px] tabular-nums text-[#636A75]">
@@ -867,7 +907,9 @@ function StageTree({
                     onReady={onReady}
                     onEditMeta={onEditMeta}
                     onFlagMatch={onFlagMatch}
+                    onViewEvidence={onViewEvidence}
                   />
+                  </div>
                 </div>
               );
             })}

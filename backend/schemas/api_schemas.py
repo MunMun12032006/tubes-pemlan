@@ -4,7 +4,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 
-from schemas.validators import validate_safe_url
+from schemas.validators import validate_evidence_url, validate_safe_url
 
 
 class ORMModel(BaseModel):
@@ -442,6 +442,8 @@ class MatchOut(ORMModel):
     br_standings: list[BattleRoyaleStanding] | None = None
     bracket: str | None = None
     group_no: int | None = None
+    evidence_url: str | None = None
+    evidence_urls: list[str] | None = None
 
 
 class MatchMetaUpdate(BaseModel):
@@ -468,15 +470,38 @@ class MatchMetaUpdate(BaseModel):
         return cleaned or None
 
 
+class MatchEvidenceImage(BaseModel):
+    filename: str = Field(min_length=1, max_length=120)
+    content_type: str = Field(min_length=1, max_length=50)
+    data_base64: str = Field(min_length=1)
+
+
+class MatchEvidenceUploadRequest(BaseModel):
+    images: list[MatchEvidenceImage] = Field(min_length=1, max_length=10)
+
+
+class MatchEvidenceUploadOut(BaseModel):
+    evidence_urls: list[str]
+
+
 class ResultCreate(BaseModel):
     score_p1: int = Field(ge=0, le=999)
     score_p2: int = Field(ge=0, le=999)
     evidence_url: str | None = Field(default=None, max_length=255)
+    evidence_urls: list[str] | None = Field(default=None, max_length=10)
 
     @field_validator("evidence_url")
     @classmethod
     def check_evidence_url(cls, v: str | None) -> str | None:
-        return validate_safe_url(v)
+        return validate_evidence_url(v)
+
+    @field_validator("evidence_urls")
+    @classmethod
+    def check_evidence_urls(cls, v: list[str] | None) -> list[str] | None:
+        if v is None:
+            return None
+        cleaned = [validate_evidence_url(item) for item in v]
+        return [item for item in cleaned if item is not None] or None
 
 
 class CheckInRequest(BaseModel):
@@ -492,11 +517,20 @@ class ScoreCorrectionRequest(BaseModel):
     score_p2: int = Field(ge=0, le=999)
     reason: str = Field(min_length=5, max_length=300)
     evidence_url: str | None = Field(default=None, max_length=255)
+    evidence_urls: list[str] | None = Field(default=None, max_length=10)
 
     @field_validator("evidence_url")
     @classmethod
     def check_evidence_url(cls, v: str | None) -> str | None:
-        return validate_safe_url(v)
+        return validate_evidence_url(v)
+
+    @field_validator("evidence_urls")
+    @classmethod
+    def check_evidence_urls(cls, v: list[str] | None) -> list[str] | None:
+        if v is None:
+            return None
+        cleaned = [validate_evidence_url(item) for item in v]
+        return [item for item in cleaned if item is not None] or None
 
 
 class ResultOut(ORMModel):

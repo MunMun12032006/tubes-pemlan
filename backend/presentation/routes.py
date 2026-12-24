@@ -1,4 +1,8 @@
+import base64
+import binascii
+from pathlib import Path
 from typing import Literal
+import uuid
 
 from fastapi import APIRouter, Depends, Query, Request, Response
 
@@ -21,13 +25,14 @@ from presentation.dependencies import (
     get_tournament_service, require_roles,
     get_evaluation_service, get_chat_service, get_publisher, get_team_service,
 )
-from business_logic.exceptions import NotFoundError
+from business_logic.exceptions import InvalidInputError, NotFoundError
 from schemas.api_schemas import (
     AuditLogOut, AuditSummaryOut, BattleRoyaleCorrectionRequest, BattleRoyaleRoundOut,
     BattleRoyaleRoundRequest, ChangePasswordRequest, ChatRoomCreate, ChatRoomOut, CheckInRequest, CommentCreate,
     CommentOut, ContentReportCreate, ContentReportOut, ContentReportUpdate,
     DashboardOut, FollowOut, FollowUserOut,
-    GameCreate, GameOut, GlobalSearchOut, LeaderboardRow, LikeOut, LoginRequest, MatchMetaUpdate,
+    GameCreate, GameOut, GlobalSearchOut, LeaderboardRow, LikeOut, LoginRequest,
+    MatchEvidenceUploadOut, MatchEvidenceUploadRequest, MatchMetaUpdate,
     MatchOut, MatchRejectRequest, MatchWalkoverRequest, MessageOut, NotificationOut,
     NotificationReadAllOut, PostCreate, PostDetailOut, PostOut, ProfileUpdate, RegisterRequest,
     RegistrationOut, RegistrationRejectRequest, ReportOut, ResultCreate, ResultOut,
@@ -473,12 +478,58 @@ def tournament_report(tournament_id: int,
 
 
 # ================= MATCHES =================
+_ALLOWED_IMAGE_EXT = {
+    "image/png": ".png",
+    "image/jpeg": ".jpg",
+    "image/jpg": ".jpg",
+    "image/webp": ".webp",
+    "image/gif": ".gif",
+}
+_MAX_EVIDENCE_BYTES = 5 * 1024 * 1024
+_EVIDENCE_DIR = Path(__file__).resolve().parent.parent / "uploads" / "evidence"
+
+
+@router.post("/matches/{match_id}/evidence", response_model=MatchEvidenceUploadOut, status_code=201, tags=["Matches"])
+def upload_match_evidence(
+    match_id: int,
+    body: MatchEvidenceUploadRequest,
+    request: Request,
+    user: User = Depends(get_current_user),
+    svc: TournamentService = Depends(get_tournament_service),
+):
+    svc.require_match_evidence_uploader(match_id, user.id)
+    _EVIDENCE_DIR.mkdir(parents=True, exist_ok=True)
+    saved_urls: list[str] = []
+    for img in body.images:
+        ext = _ALLOWED_IMAGE_EXT.get(img.content_type.strip().lower())
+        if not ext:
+            raise InvalidInputError("Format file bukti harus berupa gambar (PNG, JPG, WEBP, atau GIF)")
+        raw_b64 = img.data_base64.strip()
+        if "," in raw_b64 and raw_b64.startswith("data:"):
+            raw_b64 = raw_b64.split(",", 1)[1]
+        try:
+            content = base64.b64decode(raw_b64, validate=True)
+        except (binascii.Error, ValueError) as exc:
+            raise InvalidInputError("Data gambar bukti tidak valid") from exc
+        if not content:
+            raise InvalidInputError("File gambar bukti kosong")
+        if len(content) > _MAX_EVIDENCE_BYTES:
+            raise InvalidInputError("Ukuran setiap gambar bukti maksimal 5 MB")
+        filename = f"m{match_id}_{uuid.uuid4().hex}{ext}"
+        (_EVIDENCE_DIR / filename).write_bytes(content)
+        saved_urls.append(f"/uploads/evidence/{filename}")
+    _label(request, f"UPLOAD_EVIDENCE match={match_id} count={len(saved_urls)}")
+    return MatchEvidenceUploadOut(evidence_urls=saved_urls)
+
+
 @router.post("/matches/{match_id}/result", response_model=ResultOut, status_code=201, tags=["Matches"])
 def report_result(match_id: int, body: ResultCreate, request: Request,
                   user: User = Depends(get_current_user),
                   svc: TournamentService = Depends(get_tournament_service),
                   publisher: IEventPublisher = Depends(get_publisher)):
-    result = svc.report_result(match_id, user.id, body.score_p1, body.score_p2, body.evidence_url)
+    result = svc.report_result(
+        match_id, user.id, body.score_p1, body.score_p2, body.evidence_url, body.evidence_urls
+    )
     _label(request, f"REPORT_RESULT match={match_id}")
     _emit(publisher, result.match.tournament_id, "result_reported", match_id)
     return result
@@ -550,7 +601,13 @@ def correct_match_score(match_id: int, body: ScoreCorrectionRequest, request: Re
                         svc: TournamentService = Depends(get_tournament_service),
                         publisher: IEventPublisher = Depends(get_publisher)):
     match, details = svc.correct_match_score(
-        match_id, user.id, body.score_p1, body.score_p2, body.reason, body.evidence_url
+        match_id,
+        user.id,
+        body.score_p1,
+        body.score_p2,
+        body.reason,
+        body.evidence_url,
+        body.evidence_urls,
     )
     t = svc.get_tournament(match.tournament_id)
     _label(request, f"CORRECT_SCORE match={match_id}")

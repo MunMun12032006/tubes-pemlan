@@ -1,10 +1,12 @@
 import hmac
 import logging
 import os
+from pathlib import Path
 
 from fastapi import FastAPI, Header, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 from starlette.concurrency import run_in_threadpool
 
@@ -93,6 +95,9 @@ def create_app(session_factory=SessionLocal, evaluator=None, fallback_evaluator=
 
     register_exception_handlers(app)
     app.include_router(router)
+    uploads_dir = Path(__file__).resolve().parent / "uploads"
+    (uploads_dir / "evidence").mkdir(parents=True, exist_ok=True)
+    app.mount("/uploads", StaticFiles(directory=str(uploads_dir)), name="uploads")
 
     @app.get("/health")
     def health():

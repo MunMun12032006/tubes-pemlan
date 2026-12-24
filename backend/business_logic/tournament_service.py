@@ -843,8 +843,29 @@ class TournamentService:
             self._notify_registration(r, f"Turnamen '{t.name}' dimulai")
         return t
 
+    def _merge_evidence(
+        self, evidence_url: str | None = None, evidence_urls: list[str] | None = None
+    ) -> tuple[str | None, list[str]]:
+        urls: list[str] = []
+        for item in [evidence_url, *(evidence_urls or [])]:
+            if item and item not in urls:
+                urls.append(item)
+        return (urls[0] if urls else None), urls
+
+    def require_match_evidence_uploader(self, match_id: int, actor_id: int) -> None:
+        match = self._get_match(match_id)
+        t = self._get_tournament(match.tournament_id)
+        if t.status != "ongoing":
+            raise BusinessRuleError("Upload bukti hanya diizinkan saat turnamen sedang berlangsung")
+        is_team = self._is_team_tournament(t)
+        if self._match_side(is_team, match, actor_id) is not None:
+            return
+        self._require_match_official(t, actor_id)
+
     def report_result(self, match_id: int, reporter_id: int, score_p1: int, score_p2: int,
-                      evidence_url: str | None = None) -> MatchResult:
+                      evidence_url: str | None = None,
+                      evidence_urls: list[str] | None = None) -> MatchResult:
+        primary_evidence, merged_urls = self._merge_evidence(evidence_url, evidence_urls)
         match = self._get_match(match_id)
         if match.status == "verified":                       # aturan bisnis 4
             raise ResultAlreadyVerifiedError("Hasil sudah diverifikasi dan tidak bisa diubah")
@@ -889,14 +910,17 @@ class TournamentService:
                         f"Kedua pihak sepakat pada hasil match #{match.id}, siap diverifikasi",
                     )
                     return prev
+                dispute_details = {"dispute": True}
+                if merged_urls:
+                    dispute_details["evidence_urls"] = merged_urls
                 dispute_result = self.repo.add(
                     MatchResult(
                         match_id=match.id,
                         reported_by=reporter_id,
                         score_p1=score_p1,
                         score_p2=score_p2,
-                        evidence_url=evidence_url,
-                        details={"dispute": True},
+                        evidence_url=primary_evidence,
+                        details=dispute_details,
                     )
                 )
                 match.status = "disputed"
@@ -907,9 +931,11 @@ class TournamentService:
                 )
                 return dispute_result
 
+        result_details = {"evidence_urls": merged_urls} if merged_urls else None
         result = self.repo.add(MatchResult(match_id=match.id, reported_by=reporter_id,
                                            score_p1=score_p1, score_p2=score_p2,
-                                           evidence_url=evidence_url))
+                                           evidence_url=primary_evidence,
+                                           details=result_details))
         match.status = "reported"
         self.repo.commit()
         self._notify_officials(t, f"Hasil match #{match.id} menunggu verifikasi")
@@ -1107,10 +1133,12 @@ class TournamentService:
         score_p2: int,
         reason: str,
         evidence_url: str | None = None,
+        evidence_urls: list[str] | None = None,
     ) -> tuple[Match, dict]:
         match = self._get_match(match_id)
         t = self._get_tournament(match.tournament_id)
-        self._require_organizer_or_co(t, actor_id)
+        self._require_match_official(t, actor_id)
+        primary_evidence, merged_urls = self._merge_evidence(evidence_url, evidence_urls)
         if t.format == "battle_royale_points":
             raise BusinessRuleError("Gunakan PATCH /placements untuk koreksi Battle Royale")
         if t.status != "ongoing":
@@ -1169,7 +1197,12 @@ class TournamentService:
                 reported_by=actor_id,
                 score_p1=score_p1,
                 score_p2=score_p2,
-                evidence_url=evidence_url if evidence_url is not None else (prev.evidence_url if prev else None),
+                evidence_url=primary_evidence if primary_evidence is not None else (prev.evidence_url if prev else None),
+                details=(
+                    {"evidence_urls": merged_urls}
+                    if merged_urls
+                    else ((prev.details or None) if prev else None)
+                ),
                 verified=True,
                 verified_by=actor_id,
             )
@@ -1366,6 +1399,10 @@ class TournamentService:
             p2 = user_map.get(m.player2_id) if m.player2_id is not None else None
             t1 = team_map.get(m.team1_id) if m.team1_id is not None else None
             t2 = team_map.get(m.team2_id) if m.team2_id is not None else None
+            primary_ev, ev_urls = self._merge_evidence(
+                res.evidence_url if res is not None else None,
+                details.get("evidence_urls") if isinstance(details.get("evidence_urls"), list) else None,
+            )
 
             enriched.append(
                 {
@@ -1396,6 +1433,8 @@ class TournamentService:
                     "br_standings": br_standings,
                     "bracket": m.bracket,
                     "group_no": m.group_no,
+                    "evidence_url": primary_ev,
+                    "evidence_urls": ev_urls or None,
                 }
             )
         return enriched

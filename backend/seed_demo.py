@@ -4,6 +4,7 @@ Turnamen dijalankan lewat TournamentService (daftar -> check-in -> mulai -> lapo
 verifikasi -> selesai), jadi bracket, klasemen, riwayat, dan trofi konsisten.
 Jalankan: python seed_demo.py  (aman diulang; turnamen yang sudah ada dilewati)
 """
+from datetime import datetime, timedelta, timezone
 import random
 
 from sqlalchemy import func, select
@@ -140,6 +141,13 @@ def _play(service: TournamentService, t: Tournament, organizer: User, rng, limit
         if not ready:
             return
         match = min(ready, key=lambda m: (m.round_number, m.id))
+        if match.scheduled_at is None:
+            base = t.start_at or t.created_at or datetime.now(timezone.utc)
+            if base.tzinfo is None:
+                base = base.replace(tzinfo=timezone.utc)
+            match.scheduled_at = base + timedelta(
+                hours=(match.round_number - 1) * 3 + (match.match_number - 1)
+            )
         reporter = repo.get_team(match.team1_id).leader_id if is_team else match.player1_id
         score = [wins, rng.randrange(wins)]
         rng.shuffle(score)

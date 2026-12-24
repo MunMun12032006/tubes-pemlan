@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { ArrowLeft, Calendar, Copy, Download, Link2, Lock, Megaphone, Trash2, Users } from "lucide-react";
+import { ArrowLeft, Calendar, Copy, Download, Link2, Lock, Megaphone, Trash2, Upload, Users, X } from "lucide-react";
 import { apiFetch, ApiError, getPublicApiUrl, getStoredToken } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { formatShortDate, formatTournamentFormat } from "@/lib/format";
@@ -27,6 +27,7 @@ import { ConfirmDialog, type Confirmation } from "@/components/ConfirmDialog";
 import { ManagePanel } from "@/components/tournament/ManagePanel";
 import { MyMatches } from "@/components/tournament/MyMatches";
 import { TeamModal } from "@/components/TeamModal";
+import { Toast } from "@/components/Toast";
 
 type TabId = "info" | "peserta" | "bracket" | "klasemen" | "kelola";
 
@@ -99,7 +100,9 @@ export default function TournamentDetailPage() {
   const [scoreMode, setScoreMode] = useState<"report" | "correct">("report");
   const [scoreP1, setScoreP1] = useState(0);
   const [scoreP2, setScoreP2] = useState(0);
-  const [evidenceUrl, setEvidenceUrl] = useState("");
+  const [evidenceImages, setEvidenceImages] = useState<
+    { filename: string; content_type: string; data_base64: string }[]
+  >([]);
   const [correctionReason, setCorrectionReason] = useState("");
 
   // Reject match report form
@@ -119,6 +122,8 @@ export default function TournamentDetailPage() {
   // AI Evaluator structured result
   const [aiResult, setAiResult] = useState<EvaluationResult | null>(null);
   const [selectedTeamModalId, setSelectedTeamModalId] = useState<number | null>(null);
+  const [showRegisterModal, setShowRegisterModal] = useState(false);
+  const [evidenceModalMatch, setEvidenceModalMatch] = useState<MatchOut | null>(null);
 
   const isPrimaryOrganizerOrAdmin = Boolean(
     user && (user.role === "admin" || (detail && user.id === detail.organizer_id))
@@ -454,7 +459,7 @@ export default function TournamentDetailPage() {
     setScoreMode("report");
     setScoreP1(0);
     setScoreP2(0);
-    setEvidenceUrl("");
+    setEvidenceImages([]);
     setCorrectionReason("");
     setReportMatchId(matchId);
   }
@@ -464,9 +469,45 @@ export default function TournamentDetailPage() {
     setScoreMode("correct");
     setScoreP1(m.score_p1 ?? 0);
     setScoreP2(m.score_p2 ?? 0);
-    setEvidenceUrl("");
+    setEvidenceImages([]);
     setCorrectionReason("");
     setReportMatchId(m.id);
+  }
+
+  function handleEvidenceFilesChange(files: FileList | null) {
+    if (!files || files.length === 0) return;
+    const validFiles = Array.from(files).filter((f) => f.type.startsWith("image/"));
+    if (validFiles.length === 0) {
+      setError("Pilih file gambar (PNG, JPG, WEBP, atau GIF).");
+      return;
+    }
+    const oversized = validFiles.find((f) => f.size > 5 * 1024 * 1024);
+    if (oversized) {
+      setError(`Ukuran gambar "${oversized.name}" melebihi batas 5 MB.`);
+      return;
+    }
+    void Promise.all(
+      validFiles.map(
+        (file) =>
+          new Promise<{ filename: string; content_type: string; data_base64: string }>(
+            (resolve, reject) => {
+              const reader = new FileReader();
+              reader.onload = () =>
+                resolve({
+                  filename: file.name,
+                  content_type: file.type || "image/png",
+                  data_base64: String(reader.result || ""),
+                });
+              reader.onerror = () => reject(new Error(`Gagal membaca ${file.name}`));
+              reader.readAsDataURL(file);
+            }
+          )
+      )
+    )
+      .then((loaded) => {
+        setEvidenceImages((prev) => [...prev, ...loaded].slice(0, 10));
+      })
+      .catch(() => setError("Gagal membaca file gambar bukti."));
   }
 
   function openRejectForm(matchId: number) {
@@ -508,8 +549,23 @@ export default function TournamentDetailPage() {
     e.preventDefault();
     if (!reportMatchId) return;
     const isCorrection = scoreMode === "correct";
+    if (!isCorrection && evidenceImages.length === 0) {
+      setError("Wajib unggah minimal 1 gambar bukti sebelum mengirim laporan skor.");
+      return;
+    }
     await runAction(
       async () => {
+        let uploadedUrls: string[] = [];
+        if (evidenceImages.length > 0) {
+          const uploadRes = await apiFetch<{ evidence_urls: string[] }>(
+            `/api/matches/${reportMatchId}/evidence`,
+            {
+              method: "POST",
+              body: JSON.stringify({ images: evidenceImages }),
+            }
+          );
+          uploadedUrls = uploadRes.evidence_urls;
+        }
         if (isCorrection) {
           await apiFetch(`/api/matches/${reportMatchId}/score`, {
             method: "PATCH",
@@ -517,7 +573,8 @@ export default function TournamentDetailPage() {
               score_p1: Number(scoreP1),
               score_p2: Number(scoreP2),
               reason: correctionReason.trim(),
-              evidence_url: evidenceUrl || null,
+              evidence_url: uploadedUrls[0] ?? null,
+              evidence_urls: uploadedUrls.length > 0 ? uploadedUrls : null,
             }),
           });
         } else {
@@ -526,11 +583,13 @@ export default function TournamentDetailPage() {
             body: JSON.stringify({
               score_p1: Number(scoreP1),
               score_p2: Number(scoreP2),
-              evidence_url: evidenceUrl || null,
+              evidence_url: uploadedUrls[0] ?? null,
+              evidence_urls: uploadedUrls.length > 0 ? uploadedUrls : null,
             }),
           });
         }
         setReportMatchId(null);
+        setEvidenceImages([]);
         setCorrectionReason("");
       },
       isCorrection
@@ -683,7 +742,7 @@ export default function TournamentDetailPage() {
   ];
 
   // satu tombol utama sesuai status peserta
-  let primary: { label: string; tab?: TabId } | null = null;
+  let primary: { label: string; tab?: TabId; openRegister?: boolean } | null = null;
   if (isOfficial) {
     primary = isCoOrganizerOrHigher ? { label: "Kelola turnamen", tab: "kelola" } : null;
   } else if (myRegistration?.team_id != null && !myTeams.some((t) => t.id === myRegistration.team_id)) {
@@ -694,13 +753,13 @@ export default function TournamentDetailPage() {
     if (approval === "pending") primary = { label: "Menunggu persetujuan" };
     else if (approval === "waitlisted") primary = { label: "Masuk daftar tunggu" };
     else if (approval === "rejected")
-      primary = detail.status === "open" ? { label: "Daftar ulang", tab: "info" } : { label: "Pendaftaran ditolak" };
+      primary = detail.status === "open" ? { label: "Daftar ulang", openRegister: true } : { label: "Pendaftaran ditolak" };
     else if (detail.status === "check_in")
-      primary = myRegistration.checked_in ? { label: "Sudah check-in" } : { label: "Check-in sekarang", tab: "info" };
+      primary = myRegistration.checked_in ? { label: "Sudah check-in" } : { label: "Check-in sekarang", openRegister: true };
     else if (detail.status === "ongoing") primary = { label: "Lihat match saya", tab: "bracket" };
-    else if (detail.status === "open") primary = { label: "Terdaftar, atur pendaftaran", tab: "info" };
+    else if (detail.status === "open") primary = { label: "Terdaftar, atur pendaftaran", openRegister: true };
   } else if (detail.status === "open") {
-    primary = { label: "Daftar", tab: "info" };
+    primary = { label: "Daftar", openRegister: true };
   }
 
   const woOptions = walkoverMatch
@@ -845,8 +904,11 @@ export default function TournamentDetailPage() {
             {primary ? (
               <button
                 type="button"
-                disabled={!primary.tab}
-                onClick={() => primary?.tab && setActiveTab(primary.tab)}
+                disabled={!primary.tab && !primary.openRegister}
+                onClick={() => {
+                  if (primary?.openRegister) setShowRegisterModal(true);
+                  else if (primary?.tab) setActiveTab(primary.tab);
+                }}
                 className="btn-primary h-8 px-4 text-xs disabled:opacity-60"
               >
                 {primary.label}
@@ -874,20 +936,11 @@ export default function TournamentDetailPage() {
         </div>
       </div>
 
-      {/* Feedback banners */}
-      {message ? (
-        <div className="rounded-md border border-[#34D399]/30 bg-[#34D399]/[0.08] px-4 py-3 text-sm text-[#A7F3D0]">
-          {message}
-        </div>
-      ) : null}
-      {error ? (
-        <div
-          role="alert"
-          className="rounded-md border border-[#FF4655]/40 bg-[#FF4655]/10 px-4 py-3 text-sm text-[#FF858F]"
-        >
-          {error}
-        </div>
-      ) : null}
+      {/* Toast notifications (pojok kanan, hilang otomatis 3 detik) */}
+      <div className="pointer-events-none fixed right-4 top-20 z-[100] flex w-[min(22rem,calc(100vw-2rem))] flex-col gap-2">
+        <Toast type="success" message={message} onClose={setMessage} />
+        <Toast type="error" message={error} onClose={setError} />
+      </div>
 
       {/* Pinned Announcements (E3) */}
       {(announcements.length > 0 || isCoOrganizerOrHigher) ? (
@@ -1037,7 +1090,7 @@ export default function TournamentDetailPage() {
             canInteract={Boolean(user)}
             isOrganizerOrAdmin={isCoOrganizerOrHigher}
             isMatchOfficial={isMatchOfficial}
-            canCorrectScore={isCoOrganizerOrHigher}
+            canCorrectScore={isMatchOfficial}
             currentUserId={user?.id ?? null}
             myTeamIds={myTeamIds}
             onSelectReport={openReportForm}
@@ -1067,6 +1120,7 @@ export default function TournamentDetailPage() {
             onEvaluate={(id) => void handleEvaluateMatch(id)}
             onSelectBattleRoyale={openBattleRoyaleForm}
             onSelectTeam={(teamId) => setSelectedTeamModalId(teamId)}
+            onViewEvidence={(m) => setEvidenceModalMatch(m)}
           />
 
           {/* Report Match Violation Form */}
@@ -1185,7 +1239,7 @@ export default function TournamentDetailPage() {
                   Tutup
                 </button>
               </div>
-              <div className="grid gap-3 sm:grid-cols-3">
+              <div className="grid gap-3 sm:grid-cols-2">
                 <div>
                   <label className="mb-1 block text-xs text-[#9A9FA8]">Skor P1 / T1</label>
                   <input
@@ -1208,19 +1262,63 @@ export default function TournamentDetailPage() {
                     className="input-field font-mono tabular-nums"
                   />
                 </div>
-                <div>
-                  <label className="mb-1 block text-xs text-[#9A9FA8]">
-                    Evidence URL (https://)
-                  </label>
-                  <input
-                    type="url"
-                    value={evidenceUrl}
-                    onChange={(e) => setEvidenceUrl(e.target.value)}
-                    className="input-field"
-                    placeholder="https://..."
-                  />
-                </div>
               </div>
+              {scoreMode === "report" ? (
+                <div className="space-y-2">
+                  <label className="block text-xs text-[#9A9FA8]">
+                    Bukti (wajib minimal 1 gambar, bisa lebih dari 1)
+                  </label>
+                  <label className="flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-dashed border-white/[0.18] bg-white/[0.025] px-4 py-3 text-xs text-[#CBD2DC] transition-colors hover:border-white/[0.35] hover:bg-white/[0.05]">
+                    <Upload className="h-4 w-4 text-[#9A9FA8]" />
+                    <span>
+                      {evidenceImages.length > 0
+                        ? `Tambah gambar bukti (${evidenceImages.length}/10 dipilih)`
+                        : "Pilih gambar bukti (PNG, JPG, WEBP, GIF — maks. 5 MB/file)"}
+                    </span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      multiple
+                      className="sr-only"
+                      onChange={(e) => {
+                        handleEvidenceFilesChange(e.target.files);
+                        e.target.value = "";
+                      }}
+                    />
+                  </label>
+                  {evidenceImages.length > 0 ? (
+                    <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
+                      {evidenceImages.map((img, idx) => (
+                        <div
+                          key={`${img.filename}-${idx}`}
+                          className="group relative overflow-hidden rounded-md border border-white/[0.12] bg-black/40"
+                        >
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={img.data_base64}
+                            alt={`Bukti ${idx + 1}: ${img.filename}`}
+                            className="h-20 w-full object-cover"
+                          />
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setEvidenceImages((prev) => prev.filter((_, i) => i !== idx))
+                            }
+                            aria-label={`Hapus bukti ${img.filename}`}
+                            className="absolute right-1 top-1 rounded-full bg-black/75 p-1 text-white opacity-80 transition-opacity hover:opacity-100"
+                          >
+                            <X className="h-3 w-3" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-[11px] text-[#FF858F]">
+                      Wajib unggah minimal 1 gambar bukti untuk mengirim laporan skor.
+                    </p>
+                  )}
+                </div>
+              ) : null}
               {scoreMode === "correct" ? (
                 <div>
                   <label className="mb-1 block text-xs text-[#9A9FA8]">
@@ -1238,7 +1336,11 @@ export default function TournamentDetailPage() {
                   />
                 </div>
               ) : null}
-              <button type="submit" className="btn-primary text-xs">
+              <button
+                type="submit"
+                disabled={scoreMode === "report" && evidenceImages.length === 0}
+                className="btn-primary text-xs disabled:cursor-not-allowed disabled:opacity-50"
+              >
                 {scoreMode === "correct" ? "Simpan Koreksi Skor" : "Kirim Laporan Skor"}
               </button>
             </form>
@@ -1568,11 +1670,26 @@ export default function TournamentDetailPage() {
       {/* Tab 3: Registration & Organizer Controls */}
       <ConfirmDialog value={confirm} onClose={() => setConfirm(null)} />
 
-      {activeTab === "info" && !isOfficial && (detail.status === "open" || detail.status === "check_in") ? (
-        <div className="max-w-2xl">
-          {user ? (
-              <form onSubmit={handleRegister} className="card space-y-4">
-                <h2 className="text-base font-semibold text-[#F4F6F8]">
+      {showRegisterModal && !isOfficial && (detail.status === "open" || detail.status === "check_in") ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Pendaftaran & Check-In"
+          className="fixed inset-0 z-[80] flex items-center justify-center bg-black/75 p-3 backdrop-blur-sm"
+          onMouseDown={(e) => e.target === e.currentTarget && setShowRegisterModal(false)}
+        >
+          <div className="card relative max-h-[85vh] w-full max-w-2xl overflow-y-auto">
+            <button
+              type="button"
+              onClick={() => setShowRegisterModal(false)}
+              aria-label="Tutup popup pendaftaran"
+              className="absolute right-3 top-3 rounded-md p-1.5 text-[#9A9FA8] hover:bg-white/10 hover:text-white"
+            >
+              <X className="h-5 w-5" />
+            </button>
+            {user ? (
+              <form onSubmit={handleRegister} className="space-y-4">
+                <h2 className="pr-8 text-base font-semibold text-[#F4F6F8]">
                   Pendaftaran &amp; Check-In
                 </h2>
                 {isTeamTournament ? (
@@ -1762,13 +1879,130 @@ export default function TournamentDetailPage() {
                 </div>
               </form>
             ) : (
-              <div className="card space-y-3 text-sm text-[#9A9FA8]">
+              <div className="space-y-3 pr-8 text-sm text-[#9A9FA8]">
+                <h2 className="text-base font-semibold text-[#F4F6F8]">
+                  Pendaftaran &amp; Check-In
+                </h2>
                 <p>Masuk ke akun Anda untuk mendaftar atau melakukan check-in turnamen.</p>
                 <Link href="/auth/login" className="btn-primary text-xs">
                   Masuk Sekarang
                 </Link>
               </div>
             )}
+          </div>
+        </div>
+      ) : null}
+
+      {evidenceModalMatch ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Bukti laporan Match #${evidenceModalMatch.id}`}
+          className="fixed inset-0 z-[85] flex items-center justify-center bg-black/80 p-3 backdrop-blur-sm"
+          onMouseDown={(e) => e.target === e.currentTarget && setEvidenceModalMatch(null)}
+        >
+          <div className="card relative flex max-h-[88vh] w-full max-w-3xl flex-col gap-4 overflow-y-auto">
+            <button
+              type="button"
+              onClick={() => setEvidenceModalMatch(null)}
+              aria-label="Tutup bukti laporan"
+              className="absolute right-3 top-3 rounded-md p-1.5 text-[#9A9FA8] hover:bg-white/10 hover:text-white"
+            >
+              <X className="h-5 w-5" />
+            </button>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pr-10">
+              <div>
+                <h2 className="text-base font-semibold text-[#F4F6F8]">
+                  Bukti Laporan Match #{evidenceModalMatch.match_number}
+                </h2>
+                <p className="mt-0.5 text-xs text-[#9A9FA8]">
+                  {(evidenceModalMatch.team1_name || evidenceModalMatch.player1_name || "TBD")}{" "}
+                  <span className="font-mono font-semibold text-[#F4F6F8]">
+                    {evidenceModalMatch.score_p1 ?? "-"} : {evidenceModalMatch.score_p2 ?? "-"}
+                  </span>{" "}
+                  {(evidenceModalMatch.team2_name || evidenceModalMatch.player2_name || "TBD")}
+                </p>
+              </div>
+              <StatusBadge status={evidenceModalMatch.status} />
+            </div>
+
+            {(() => {
+              const urls = evidenceModalMatch.evidence_urls?.length
+                ? evidenceModalMatch.evidence_urls
+                : evidenceModalMatch.evidence_url
+                  ? [evidenceModalMatch.evidence_url]
+                  : [];
+              if (urls.length === 0) {
+                return (
+                  <p className="text-xs text-[#9A9FA8]">
+                    Belum ada gambar bukti yang diunggah untuk match ini.
+                  </p>
+                );
+              }
+              return (
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {urls.map((url, idx) => {
+                    const fullUrl = url.startsWith("/")
+                      ? `${getPublicApiUrl().replace(/\/$/, "")}${url}`
+                      : url;
+                    return (
+                      <a
+                        key={`${url}-${idx}`}
+                        href={fullUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="group overflow-hidden rounded-lg border border-white/[0.12] bg-black/40 transition-colors hover:border-[#FBBF24]/60"
+                      >
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={fullUrl}
+                          alt={`Bukti ${idx + 1}`}
+                          className="h-56 w-full object-contain bg-black/60"
+                        />
+                        <div className="flex items-center justify-between border-t border-white/[0.08] px-3 py-2 font-mono text-[11px] text-[#9A9FA8] group-hover:text-white">
+                          <span>Bukti #{idx + 1}</span>
+                          <span>Buka ukuran penuh ↗</span>
+                        </div>
+                      </a>
+                    );
+                  })}
+                </div>
+              );
+            })()}
+
+            {isMatchOfficial &&
+            detail.status === "ongoing" &&
+            (evidenceModalMatch.status === "reported" || evidenceModalMatch.status === "disputed") ? (
+              <div className="flex flex-wrap justify-end gap-2 border-t border-white/[0.08] pt-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const id = evidenceModalMatch.id;
+                    setEvidenceModalMatch(null);
+                    openRejectForm(id);
+                  }}
+                  className="rounded border border-[#FF4655]/35 bg-[#FF4655]/10 px-3 py-1.5 text-xs font-medium text-[#FF858F] hover:bg-[#FF4655]/20"
+                >
+                  Reject
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const id = evidenceModalMatch.id;
+                    setEvidenceModalMatch(null);
+                    void runAction(
+                      () => apiFetch(`/api/matches/${id}/verify`, { method: "POST" }),
+                      `Match #${id} diverifikasi.`
+                    );
+                  }}
+                  className="btn-primary px-3 py-1.5 text-xs"
+                >
+                  Verify Skor
+                </button>
+              </div>
+            ) : null}
+          </div>
         </div>
       ) : null}
 
