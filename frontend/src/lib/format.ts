@@ -23,8 +23,6 @@ export function formatStatusLabel(status: string): string {
       return "Draft";
     case "open":
       return "Open";
-    case "check_in":
-      return "Check-In";
     case "ongoing":
       return "Live";
     case "finished":

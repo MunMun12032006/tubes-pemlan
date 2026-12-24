@@ -16,11 +16,10 @@ from models import (
 )
 from models.entities import _generate_invite_code
 
-# start_tournament menangani open/check_in -> ongoing
+# start_tournament menangani open -> ongoing
 ALLOWED_TRANSITIONS = {
     "draft": {"open", "cancelled"},
-    "open": {"check_in", "cancelled"},
-    "check_in": {"cancelled"},
+    "open": {"cancelled"},
     "ongoing": {"finished", "cancelled"},
     "finished": set(),
     "cancelled": set(),
@@ -578,7 +577,6 @@ class TournamentService:
                 existing.in_game_id = in_game_id
                 existing.approval_status = approval_status
                 existing.is_active = True
-                existing.checked_in = False
                 existing.custom_answers = cleaned_answers
                 existing.roster_snapshot = roster_snapshot
                 reg = existing
@@ -628,7 +626,6 @@ class TournamentService:
             existing.in_game_id = in_game_id
             existing.approval_status = approval_status
             existing.is_active = True
-            existing.checked_in = False
             existing.custom_answers = cleaned_answers
             existing.roster_snapshot = None
             reg = existing
@@ -698,8 +695,8 @@ class TournamentService:
         if t is None:
             raise NotFoundError(f"Turnamen {reg.tournament_id} tidak ditemukan")
         self._require_organizer_or_co(t, actor_id)
-        if t.status not in ("open", "check_in"):
-            raise BusinessRuleError("Persetujuan pendaftaran hanya saat status open atau check_in")
+        if t.status != "open":
+            raise BusinessRuleError("Persetujuan pendaftaran hanya saat status open")
         if reg.approval_status not in ("pending", "waitlisted"):
             raise BusinessRuleError(
                 f"Pendaftaran berstatus '{reg.approval_status}' tidak dapat disetujui"
@@ -746,46 +743,14 @@ class TournamentService:
             "reason": reason_clean,
         }
 
-    def check_in(
-        self, tournament_id: int, actor_id: int, team_id: int | None = None,
-        starter_user_ids=None, substitute_user_ids=None, starter_guest_ids=None, substitute_guest_ids=None,
-    ) -> Registration:
-        t = self._get_tournament(tournament_id)
-        if t.status != "check_in":
-            raise BusinessRuleError("Check-in hanya dapat dilakukan saat status check_in")
-        reg = self._resolve_participant_registration(t, actor_id, team_id=team_id)
-        if getattr(reg, "approval_status", "approved") != "approved":
-            raise BusinessRuleError("Hanya peserta berstatus approved yang boleh check-in")
-        lineup_supplied = any(value is not None for value in (
-            starter_user_ids, substitute_user_ids, starter_guest_ids, substitute_guest_ids
-        ))
-        if reg.checked_in and not (reg.team_id is not None and lineup_supplied):
-            raise BusinessRuleError("Peserta sudah melakukan check-in")
-        if reg.team_id is not None:
-            game = self.repo.get_game(t.game_id)
-            self._validate_team_roster_size(game, reg.team_id)
-            if lineup_supplied:
-                if self.repo.get_team(reg.team_id).leader_id != actor_id:
-                    raise PermissionDeniedError("Hanya kapten tim yang boleh mengubah lineup saat check-in")
-                reg.roster_snapshot = self._selected_roster_snapshot(
-                    game, reg.team_id, starter_user_ids, substitute_user_ids,
-                    starter_guest_ids, substitute_guest_ids,
-                )
-        reg.checked_in = True
-        self.repo.commit()
-        return reg
-
     def start_tournament(self, tournament_id: int, actor_id: int) -> Tournament:
         t = self._get_tournament(tournament_id)
         self._require_organizer_or_co(t, actor_id)
-        if t.status not in ("open", "check_in"):
-            raise InvalidStatusTransitionError("Turnamen hanya bisa dimulai dari status open atau check_in")
+        if t.status != "open":
+            raise InvalidStatusTransitionError("Turnamen hanya bisa dimulai dari status open")
         all_regs = self.repo.list_registrations(t.id)
         approved_regs = [r for r in all_regs if getattr(r, "approval_status", "approved") == "approved"]
-        if t.status == "check_in":
-            registrations = [r for r in approved_regs if r.checked_in and getattr(r, "is_active", True)]
-        else:
-            registrations = [r for r in approved_regs if getattr(r, "is_active", True)]
+        registrations = [r for r in approved_regs if getattr(r, "is_active", True)]
         if len(registrations) < 2:
             raise BusinessRuleError("Minimal 2 peserta untuk memulai turnamen")
 
@@ -1314,7 +1279,6 @@ class TournamentService:
                     "user_id": r.user_id,
                     "team_id": r.team_id,
                     "token": r.token if can_see_private else None,
-                    "checked_in": r.checked_in,
                     "is_active": getattr(r, "is_active", True),
                     "in_game_id": r.in_game_id,
                     "participant_name": participant_name,
@@ -1884,7 +1848,6 @@ class TournamentService:
                     "participation_type": "individual",
                     "team_id": None,
                     "team_name": None,
-                    "checked_in": reg.checked_in,
                     "registered_at": reg.created_at,
                 }
             )
@@ -1903,7 +1866,6 @@ class TournamentService:
                     "participation_type": "team",
                     "team_id": reg.team_id,
                     "team_name": team.name if team else None,
-                    "checked_in": reg.checked_in,
                     "registered_at": reg.created_at,
                 }
             )

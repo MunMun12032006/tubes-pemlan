@@ -46,4 +46,30 @@ describe("buildDoubleElimination", () => {
     expect(view.hints.get("6:2")).toBe("Pemenang LB R1 M1");
     expect(view.champion).toBeNull();
   });
+
+  it("mengabaikan match grand final reset lama (round > 1) dan mengambil juara dari GF", () => {
+    const withLegacyReset: MatchOut[] = [
+      ...threePlayers.slice(0, 5),
+      match(6, "grand_final", 1, {
+        team1_id: 1,
+        team2_id: 2,
+        team1_name: "Cyber Kings",
+        team2_name: "Phoenix Kings",
+        winner_team_id: 2,
+        status: "verified",
+      }),
+      match(7, "grand_final", 2, {
+        team1_id: 1,
+        team2_id: 2,
+        team1_name: "Cyber Kings",
+        team2_name: "Phoenix Kings",
+        winner_team_id: 1,
+        status: "verified",
+      }),
+    ];
+    const view = buildDoubleElimination(withLegacyReset);
+    expect(view.matches.some((m) => m.id === 7)).toBe(false);
+    expect(view.codes.get(6)).toBe("GF");
+    expect(view.champion).toBe("Phoenix Kings");
+  });
 });

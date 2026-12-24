@@ -201,7 +201,7 @@ describe("Komponen & Formatter Obsidian Precision", () => {
         ]}
       />
     );
-    expect(screen.getByText("3rd Place")).toBeInTheDocument();
+    expect(screen.queryByText("3rd Place")).not.toBeInTheDocument();
     expect(screen.getByText("RDY")).toBeInTheDocument();
     expect(screen.getByText("990011")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Ready" })).toBeInTheDocument();
@@ -364,8 +364,7 @@ describe("Komponen & Formatter Obsidian Precision", () => {
     expect(screen.getAllByText("PUBG Mobile Solo Showdown").length).toBeGreaterThanOrEqual(1);
   });
 
-  it("membatasi tombol Ready, Lapor, dan Confirm di BracketTree hanya untuk peserta match dan memicu onFlagMatch", () => {
-    const onFlag = vi.fn();
+  it("membatasi tombol Ready, Lapor, dan Confirm di BracketTree hanya untuk peserta match", () => {
     const { rerender } = render(
       <BracketTree
         format="single_elimination"
@@ -379,7 +378,6 @@ describe("Komponen & Formatter Obsidian Precision", () => {
         onEvaluate={() => {}}
         onReady={() => {}}
         onConfirm={() => {}}
-        onFlagMatch={onFlag}
         matches={[
           {
             id: 50,
@@ -399,8 +397,7 @@ describe("Komponen & Formatter Obsidian Precision", () => {
     expect(screen.queryByRole("button", { name: "Ready" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Lapor" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Confirm" })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Laporkan Match" }));
-    expect(onFlag).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("button", { name: "Laporkan Match" })).not.toBeInTheDocument();
 
     rerender(
       <BracketTree

@@ -124,8 +124,8 @@ function getRoundTitle(
   roundMatches: MatchOut[]
 ): string {
   const hasThird = roundMatches.some((m) => m.is_third_place);
-  if (roundNumber === totalRounds && hasThird) return "Final & 3rd Place";
-  if (roundNumber === totalRounds && roundMatches.length === 1) return "Grand Final";
+  if (roundNumber === totalRounds && (hasThird || roundMatches.length === 1))
+    return "Grand Final";
   if (roundNumber === totalRounds - 1 && totalRounds >= 2 && roundMatches.length === 2)
     return "Semifinal";
   if (roundNumber === totalRounds - 2 && totalRounds >= 3 && roundMatches.length === 4)
@@ -136,20 +136,19 @@ function getRoundTitle(
 function MatchScheduleBar({ m }: { m: MatchOut }) {
   const formattedTime = m.scheduled_at
     ? new Date(m.scheduled_at).toLocaleString("id-ID", {
-        weekday: "short",
-        day: "2-digit",
-        month: "short",
-        hour: "2-digit",
-        minute: "2-digit",
-      })
+      weekday: "short",
+      day: "2-digit",
+      month: "short",
+      hour: "2-digit",
+      minute: "2-digit",
+    })
     : null;
   return (
     <div className="mb-1.5 flex items-center justify-between px-1 font-mono text-[10px] text-[#9A9FA8]">
       <span className="inline-flex items-center gap-1.5">
         <span
-          className={`h-1.5 w-1.5 rounded-full ${
-            formattedTime ? "bg-[#FBBF24]/80" : "bg-white/25"
-          }`}
+          className={`h-1.5 w-1.5 rounded-full ${formattedTime ? "bg-[#FBBF24]/80" : "bg-white/25"
+            }`}
         />
         Jadwal:{" "}
         <span className={formattedTime ? "text-[#E2E8F0]" : "text-[#636A75]"}>
@@ -232,9 +231,9 @@ function MatchActions({
     ? true
     : isTeamMatch
       ? (m.team1_id != null && myTeamIdSet.has(m.team1_id)) ||
-        (m.team2_id != null && myTeamIdSet.has(m.team2_id))
+      (m.team2_id != null && myTeamIdSet.has(m.team2_id))
       : currentUserId != null &&
-        (m.player1_id === currentUserId || m.player2_id === currentUserId);
+      (m.player1_id === currentUserId || m.player2_id === currentUserId);
 
   const canReady = isOngoing && isMatchParticipant && m.status === "pending" && Boolean(onReady);
   const canReport =
@@ -257,7 +256,6 @@ function MatchActions({
   const canAi = isOngoing && isOfficial && m.status !== "pending";
   const canLobby = isOngoing && isOfficial && Boolean(onEditMeta);
   const canEvidence = isOfficial && hasMatchEvidence(m) && Boolean(onViewEvidence);
-  const canFlag = Boolean(onFlagMatch);
 
   if (
     !canReady &&
@@ -269,8 +267,7 @@ function MatchActions({
     !canCorrectBtn &&
     !canAi &&
     !canLobby &&
-    !canEvidence &&
-    !canFlag
+    !canEvidence
   ) {
     return null;
   }
@@ -367,15 +364,6 @@ function MatchActions({
           Bukti
         </button>
       ) : null}
-      {canFlag ? (
-        <button
-          type="button"
-          onClick={() => onFlagMatch?.(m)}
-          className="rounded border border-[#FF4655]/25 bg-[#FF4655]/[0.06] px-2 py-1 text-[11px] font-medium text-[#FF858F] transition-colors hover:bg-[#FF4655]/15"
-        >
-          Laporkan Match
-        </button>
-      ) : null}
     </div>
   );
 }
@@ -390,22 +378,34 @@ const STAGE_TITLES: Record<string, string> = {
 const STAGE_NOTES: Record<string, string> = {
   winners: "Semua peserta mulai di sini. Kalah sekali turun ke Lower Bracket.",
   losers: "Kesempatan kedua. Kalah lagi berarti gugur.",
-  grand_final:
-    "Juara Upper melawan juara Lower, satu kali main.",
 };
 
 const DOUBLE_ELIMINATION_TITLES: Record<string, (round: number, total: number) => string> = {
   winners: (r, total) => (r === total ? "Final Upper" : `Upper Round ${r}`),
   losers: (r, total) => (r === total ? "Final Lower" : `Lower Round ${r}`),
-  grand_final: (r) => (r === 1 ? "Grand Final" : "Grand Final Reset"),
+  grand_final: () => "Grand Final",
 };
 
 export function BracketTree(props: BracketTreeProps) {
   const { matches: allMatches, format } = props;
+  const doubleTreeRef = useRef<HTMLDivElement>(null);
   const double = useMemo(
     () => (format === "double_elimination" ? buildDoubleElimination(allMatches) : null),
     [allMatches, format]
   );
+  const crossLinks = useMemo(() => {
+    if (!double) return [];
+    const finalIds = new Set(
+      double.matches.filter((m) => m.bracket === "grand_final").map((m) => m.id)
+    );
+    return double.matches
+      .filter((m) => m.bracket !== "grand_final" && m.next_match_id && finalIds.has(m.next_match_id))
+      .map((m) => ({
+        from: m.id,
+        to: m.next_match_id!,
+        done: (m.winner_id ?? m.winner_team_id) != null,
+      }));
+  }, [double]);
   if (format !== "double_elimination" && format !== "multistage") {
     return <StageTree {...props} />;
   }
@@ -419,10 +419,16 @@ export function BracketTree(props: BracketTreeProps) {
   const keys = Array.from(stages.keys()).sort(
     (a, b) => order.indexOf(a) - order.indexOf(b) || a.localeCompare(b, "en", { numeric: true })
   );
-  const renderStage = (key: string) => (
+  const renderStage = (key: string, disableScroll = false) => (
     <section key={key} className="space-y-3">
       <div>
-        <h3 className="text-sm font-semibold text-[#F4F6F8]">
+        <h3
+          className={
+            key === "grand_final"
+              ? "text-center text-2xl font-bold uppercase leading-tight tracking-wider text-[#F4F6F8]"
+              : "text-sm font-semibold text-[#F4F6F8]"
+          }
+        >
           {STAGE_TITLES[key] ?? `Grup ${String.fromCharCode(64 + Number(key.split("-")[1]))}`}
         </h3>
         {double && STAGE_NOTES[key] ? (
@@ -436,6 +442,7 @@ export function BracketTree(props: BracketTreeProps) {
         roundTitle={double ? DOUBLE_ELIMINATION_TITLES[key] : undefined}
         matchCodes={double?.codes}
         slotHints={double?.hints}
+        disableScroll={disableScroll}
       />
     </section>
   );
@@ -447,13 +454,21 @@ export function BracketTree(props: BracketTreeProps) {
         </div>
       ) : null}
       {double && stages.has("grand_final") ? (
-        // Upper dan lower di kiri, grand final di kanan tengah.
-        <div className="flex flex-col gap-8 lg:flex-row lg:items-center">
-          <div className="min-w-0 flex-1 space-y-8">{keys.filter((k) => k !== "grand_final").map(renderStage)}</div>
-          <div className="shrink-0 lg:w-72">{renderStage("grand_final")}</div>
+        // Satu scroll horizontal untuk Upper, Lower, dan Grand Final agar garis tidak terpotong.
+        <div className="overflow-x-auto pb-4">
+          <div
+            ref={doubleTreeRef}
+            className="relative inline-flex min-w-full items-center gap-12"
+          >
+            <BracketConnectors container={doubleTreeRef} links={crossLinks} gutter={24} />
+            <div className="flex shrink-0 flex-col gap-10">
+              {keys.filter((k) => k !== "grand_final").map((k) => renderStage(k, true))}
+            </div>
+            <div className="shrink-0 w-72">{renderStage("grand_final", true)}</div>
+          </div>
         </div>
       ) : (
-        keys.map(renderStage)
+        keys.map((k) => renderStage(k))
       )}
     </div>
   );
@@ -463,6 +478,7 @@ interface StageExtras {
   roundTitle?: (round: number, total: number, matches: MatchOut[]) => string;
   matchCodes?: Map<number, string>;
   slotHints?: Map<string, string>;
+  disableScroll?: boolean;
 }
 
 function StageTree({
@@ -492,17 +508,17 @@ function StageTree({
   roundTitle = getRoundTitle,
   matchCodes,
   slotHints,
+  disableScroll = false,
 }: BracketTreeProps & StageExtras) {
   const treeRef = useRef<HTMLDivElement>(null);
-  const links = useMemo(
-    () =>
-      matches.flatMap((m) =>
-        m.next_match_id
-          ? [{ from: m.id, to: m.next_match_id, done: (m.winner_id ?? m.winner_team_id) != null }]
-          : []
-      ),
-    [matches]
-  );
+  const links = useMemo(() => {
+    const thirdIds = new Set(matches.filter((m) => m.is_third_place).map((m) => m.id));
+    return matches.flatMap((m) =>
+      m.next_match_id && !m.is_third_place && !thirdIds.has(m.next_match_id)
+        ? [{ from: m.id, to: m.next_match_id, done: (m.winner_id ?? m.winner_team_id) != null }]
+        : []
+    );
+  }, [matches]);
   const effectiveOfficial = isMatchOfficial ?? isOrganizerOrAdmin;
   const effectiveCanCorrect = canCorrectScore ?? isOrganizerOrAdmin;
   if (matches.length === 0) {
@@ -553,109 +569,100 @@ function StageTree({
                       "inset 0 1px 0 rgba(255,255,255,0.18), 0 12px 28px -12px rgba(0,0,0,0.65)",
                   }}
                 >
-                <div className="flex items-center justify-between border-b border-white/[0.08] bg-white/[0.03] px-4 py-2.5">
-                  <span className="font-mono text-xs font-semibold uppercase tracking-wider text-[#F4F6F8]">
-                    Lobby Ronde {m.round_number}
-                  </span>
-                  <StatusBadge status={m.status} />
-                </div>
-
-                <div className="flex-1 p-3">
-                  {topStandings.length === 0 ? (
-                    <p className="py-4 text-center text-xs text-[#636A75]">
-                      Belum ada hasil placement untuk ronde ini.
-                    </p>
-                  ) : (
-                    <table className="w-full text-left font-mono text-[11px] tabular-nums">
-                      <thead className="border-b border-white/[0.06] text-[10px] uppercase text-[#636A75]">
-                        <tr>
-                          <th className="pb-1.5 pr-2">#</th>
-                          <th className="pb-1.5">Peserta</th>
-                          <th className="pb-1.5 text-right">Kills</th>
-                          <th className="pb-1.5 text-right">Pts</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-white/[0.04]">
-                        {topStandings.map((s) => (
-                          <tr key={s.participant_id}>
-                            <td
-                              className={`py-1.5 pr-2 font-semibold ${
-                                s.placement === 1 ? "text-[#FBBF24]" : "text-[#9A9FA8]"
-                              }`}
-                            >
-                              #{s.placement}
-                            </td>
-                            <td className="max-w-[140px] truncate py-1.5 text-[#E2E8F0]">
-                              <ParticipantName
-                                label={
-                                  s.participant_name ||
-                                  (isTeamTournament
-                                    ? `Team #${s.participant_id}`
-                                    : `Peserta #${s.participant_id}`)
-                                }
-                                isTeam={Boolean(isTeamTournament)}
-                                teamId={isTeamTournament ? s.participant_id : null}
-                                userId={!isTeamTournament ? s.participant_id : null}
-                                onSelectTeam={onSelectTeam}
-                              />
-                            </td>
-                            <td className="py-1.5 text-right text-[#9A9FA8]">{s.kills}</td>
-                            <td className="py-1.5 text-right font-semibold text-[#F4F6F8]">
-                              {s.points}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  )}
-                  {standings.length > 5 ? (
-                    <p className="mt-2 text-right font-mono text-[10px] text-[#636A75]">
-                      +{standings.length - 5} peserta lainnya
-                    </p>
-                  ) : null}
-                </div>
-
-                <MatchMetaStrip m={m} />
-
-                {(effectiveOfficial && isOngoing && (onSelectBattleRoyale || onEditMeta)) ||
-                (canInteract && onFlagMatch) ? (
-                  <div className="flex flex-wrap gap-2 border-t border-white/[0.08] bg-white/[0.025] px-3 py-2">
-                    {effectiveOfficial &&
-                    isOngoing &&
-                    onSelectBattleRoyale &&
-                    (m.status !== "verified" || effectiveCanCorrect) ? (
-                      <button
-                        type="button"
-                        onClick={() => onSelectBattleRoyale(m)}
-                        className={
-                          m.status === "verified"
-                            ? "btn-secondary flex-1 py-1.5 text-xs"
-                            : "btn-primary flex-1 py-1.5 text-xs"
-                        }
-                      >
-                        {m.status === "verified" ? "Koreksi Placements" : "Input Placements"}
-                      </button>
-                    ) : null}
-                    {effectiveOfficial && isOngoing && onEditMeta ? (
-                      <button
-                        type="button"
-                        onClick={() => onEditMeta(m)}
-                        className="btn-secondary py-1.5 font-mono text-xs"
-                      >
-                        Lobby
-                      </button>
-                    ) : null}
-                    {canInteract && onFlagMatch ? (
-                      <button
-                        type="button"
-                        onClick={() => onFlagMatch(m)}
-                        className="rounded border border-[#FF4655]/25 bg-[#FF4655]/[0.06] px-2.5 py-1.5 text-xs font-medium text-[#FF858F] transition-colors hover:bg-[#FF4655]/15"
-                      >
-                        Laporkan Match
-                      </button>
+                  <div className="flex items-center justify-between border-b border-white/[0.08] bg-white/[0.03] px-4 py-2.5">
+                    <span className="font-mono text-xs font-semibold uppercase tracking-wider text-[#F4F6F8]">
+                      Lobby Ronde {m.round_number}
+                    </span>
+                    {m.status !== "verified" && m.status !== "reported" && m.status !== "pending" ? (
+                      <StatusBadge status={m.status} />
                     ) : null}
                   </div>
-                ) : null}
+
+                  <div className="flex-1 p-3">
+                    {topStandings.length === 0 ? (
+                      <p className="py-4 text-center text-xs text-[#636A75]">
+                        Belum ada hasil placement untuk ronde ini.
+                      </p>
+                    ) : (
+                      <table className="w-full text-left font-mono text-[11px] tabular-nums">
+                        <thead className="border-b border-white/[0.06] text-[10px] uppercase text-[#636A75]">
+                          <tr>
+                            <th className="pb-1.5 pr-2">#</th>
+                            <th className="pb-1.5">Peserta</th>
+                            <th className="pb-1.5 text-right">Kills</th>
+                            <th className="pb-1.5 text-right">Pts</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-white/[0.04]">
+                          {topStandings.map((s) => (
+                            <tr key={s.participant_id}>
+                              <td
+                                className={`py-1.5 pr-2 font-semibold ${s.placement === 1 ? "text-[#FBBF24]" : "text-[#9A9FA8]"
+                                  }`}
+                              >
+                                #{s.placement}
+                              </td>
+                              <td className="max-w-[140px] truncate py-1.5 text-[#E2E8F0]">
+                                <ParticipantName
+                                  label={
+                                    s.participant_name ||
+                                    (isTeamTournament
+                                      ? `Team #${s.participant_id}`
+                                      : `Peserta #${s.participant_id}`)
+                                  }
+                                  isTeam={Boolean(isTeamTournament)}
+                                  teamId={isTeamTournament ? s.participant_id : null}
+                                  userId={!isTeamTournament ? s.participant_id : null}
+                                  onSelectTeam={onSelectTeam}
+                                />
+                              </td>
+                              <td className="py-1.5 text-right text-[#9A9FA8]">{s.kills}</td>
+                              <td className="py-1.5 text-right font-semibold text-[#F4F6F8]">
+                                {s.points}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    )}
+                    {standings.length > 5 ? (
+                      <p className="mt-2 text-right font-mono text-[10px] text-[#636A75]">
+                        +{standings.length - 5} peserta lainnya
+                      </p>
+                    ) : null}
+                  </div>
+
+                  <MatchMetaStrip m={m} />
+
+                  {effectiveOfficial && isOngoing && (onSelectBattleRoyale || onEditMeta) ? (
+                    <div className="flex flex-wrap gap-2 border-t border-white/[0.08] bg-white/[0.025] px-3 py-2">
+                      {effectiveOfficial &&
+                        isOngoing &&
+                        onSelectBattleRoyale &&
+                        (m.status !== "verified" || effectiveCanCorrect) ? (
+                        <button
+                          type="button"
+                          onClick={() => onSelectBattleRoyale(m)}
+                          className={
+                            m.status === "verified"
+                              ? "btn-secondary flex-1 py-1.5 text-xs"
+                              : "btn-primary flex-1 py-1.5 text-xs"
+                          }
+                        >
+                          {m.status === "verified" ? "Koreksi Placements" : "Input Placements"}
+                        </button>
+                      ) : null}
+                      {effectiveOfficial && isOngoing && onEditMeta ? (
+                        <button
+                          type="button"
+                          onClick={() => onEditMeta(m)}
+                          className="btn-secondary py-1.5 font-mono text-xs"
+                        >
+                          Lobby
+                        </button>
+                      ) : null}
+                    </div>
+                  ) : null}
                 </div>
               </div>
             );
@@ -667,161 +674,187 @@ function StageTree({
 
   // Single Elimination: horizontal bracket tree with connector hairlines
   if (format === "single_elimination") {
-    return (
-      <div className="overflow-x-auto pb-4">
-        <div ref={treeRef} className="relative inline-flex min-w-full items-stretch gap-8">
-          <BracketConnectors container={treeRef} links={links} />
-          {sortedRounds.map((round) => {
-            const title = roundTitle(round.roundNumber, totalRounds, round.matches);
+    const renderMatchCard = (m: MatchOut) => {
+      const info = getParticipantLabels(m, isTeamTournament);
+      return (
+        <div key={m.id} className="relative">
+          <MatchScheduleBar m={m} />
+          <div
+            data-match-id={m.id}
+            className="overflow-hidden rounded-lg border border-white/[0.13] bg-white/[0.045] backdrop-blur-xl transition-colors duration-150 hover:border-white/[0.24]"
+            style={{
+              boxShadow:
+                "inset 0 1px 0 rgba(255,255,255,0.18), 0 12px 28px -12px rgba(0,0,0,0.65)",
+            }}
+          >
+            {/* Top Metadata */}
+            <div className="flex items-center justify-between gap-2 border-b border-white/[0.08] bg-white/[0.03] px-3 py-1.5">
+              <div className="flex items-center gap-1.5">
+                <span className="font-mono text-[11px] font-medium tabular-nums text-[#9CA3AF]">
+                  {matchCodes?.get(m.id) ?? `M#${m.match_number}`}
+                </span>
+                {m.is_walkover ? (
+                  <span className="rounded border border-[#FBBF24]/30 bg-[#FBBF24]/10 px-1 py-0.5 font-mono text-[9px] font-semibold text-[#FDE68A]">
+                    WO
+                  </span>
+                ) : null}
+              </div>
+              {m.status !== "verified" && m.status !== "reported" && m.status !== "pending" ? (
+                <StatusBadge status={m.status} />
+              ) : null}
+            </div>
+
+            {/* Slot 1 */}
+            <div
+              className={`flex items-center justify-between gap-2 border-b border-white/[0.06] px-3 py-2 text-xs ${info.p1Win
+                ? "border-l-2 border-l-[#34D399] bg-white/[0.05] font-semibold text-white"
+                : info.hasWinner
+                  ? "text-[#9CA3AF]"
+                  : "text-[#E2E8F0]"
+                }`}
+            >
+              <ParticipantName
+                label={slotHints?.get(`${m.id}:1`) ?? info.p1}
+                isTeam={info.isTeam}
+                teamId={m.team1_id}
+                userId={m.player1_id}
+                onSelectTeam={onSelectTeam}
+              />
+              <div className="flex shrink-0 items-center gap-1.5 font-mono tabular-nums">
+                {m.p1_ready && m.status === "pending" ? (
+                  <span className="rounded border border-[#34D399]/35 bg-[#34D399]/10 px-1 py-0.5 text-[9px] font-semibold text-[#A7F3D0]">
+                    RDY
+                  </span>
+                ) : null}
+                {m.score_p1 != null ? (
+                  <span className="text-[11px]">{m.score_p1}</span>
+                ) : null}
+                {info.p1Win ? (
+                  <span className="text-[10px] font-semibold uppercase tracking-wider text-[#34D399]">
+                    W
+                  </span>
+                ) : null}
+              </div>
+            </div>
+
+            {/* Slot 2 */}
+            <div
+              className={`flex items-center justify-between gap-2 px-3 py-2 text-xs ${info.p2Win
+                ? "border-l-2 border-l-[#34D399] bg-white/[0.05] font-semibold text-white"
+                : info.hasWinner
+                  ? "text-[#9CA3AF]"
+                  : "text-[#E2E8F0]"
+                }`}
+            >
+              <ParticipantName
+                label={slotHints?.get(`${m.id}:2`) ?? info.p2}
+                isTeam={info.isTeam}
+                teamId={m.team2_id}
+                userId={m.player2_id}
+                onSelectTeam={onSelectTeam}
+              />
+              <div className="flex shrink-0 items-center gap-1.5 font-mono tabular-nums">
+                {m.p2_ready && m.status === "pending" ? (
+                  <span className="rounded border border-[#34D399]/35 bg-[#34D399]/10 px-1 py-0.5 text-[9px] font-semibold text-[#A7F3D0]">
+                    RDY
+                  </span>
+                ) : null}
+                {m.score_p2 != null ? (
+                  <span className="text-[11px]">{m.score_p2}</span>
+                ) : null}
+                {info.p2Win ? (
+                  <span className="text-[10px] font-semibold uppercase tracking-wider text-[#34D399]">
+                    W
+                  </span>
+                ) : null}
+              </div>
+            </div>
+
+            <MatchMetaStrip m={m} />
+
+            {/* Contextual Actions */}
+            <MatchActions
+              m={m}
+              hasBothSlots={info.hasBothSlots}
+              canInteract={canInteract}
+              isOfficial={effectiveOfficial}
+              canCorrect={effectiveCanCorrect}
+              tournamentStatus={tournamentStatus}
+              currentUserId={currentUserId}
+              myTeamIds={myTeamIds}
+              onSelectReport={onSelectReport}
+              onVerify={onVerify}
+              onEvaluate={onEvaluate}
+              onConfirm={onConfirm}
+              onReject={onReject}
+              onWalkover={onWalkover}
+              onSelectCorrect={onSelectCorrect}
+              onReady={onReady}
+              onEditMeta={onEditMeta}
+              onFlagMatch={onFlagMatch}
+              onViewEvidence={onViewEvidence}
+            />
+          </div>
+        </div>
+      );
+    };
+
+    const thirdPlaceMatches = !disableScroll
+      ? sortedRounds[sortedRounds.length - 1]?.matches.filter((m) => m.is_third_place) ?? []
+      : [];
+
+    const inner = (
+      <div
+        ref={treeRef}
+        className={`relative inline-flex items-stretch gap-8 ${disableScroll ? "" : "min-w-full"}`}
+      >
+        <BracketConnectors container={treeRef} links={links} />
+        {sortedRounds.map((round, roundIdx) => {
+          const isFinalRound = roundIdx === sortedRounds.length - 1;
+          const isStandaloneGrandFinal = !disableScroll && isFinalRound;
+          const columnMatches = isStandaloneGrandFinal
+            ? round.matches.filter((m) => !m.is_third_place)
+            : round.matches;
+          const title = roundTitle(round.roundNumber, totalRounds, round.matches);
+
+          if (isStandaloneGrandFinal && columnMatches.length > 0) {
             return (
-              <div key={round.roundNumber} className="flex w-72 shrink-0 flex-col">
-                <div className="mb-3 flex items-center justify-between border-b border-white/[0.1] pb-2">
-                  <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-[#CBD2DC]">
-                    {title}
-                  </span>
-                  <span className="font-mono text-[11px] tabular-nums text-[#9CA3AF]">
-                    {round.matches.length} match
-                  </span>
-                </div>
-
-                <div className="flex flex-1 flex-col justify-around gap-5">
-                  {round.matches.map((m) => {
-                    const info = getParticipantLabels(m, isTeamTournament);
-                    return (
-                      <div key={m.id} className="relative">
-                        <MatchScheduleBar m={m} />
-                        <div
-                          data-match-id={m.id}
-                          className="overflow-hidden rounded-lg border border-white/[0.13] bg-white/[0.045] backdrop-blur-xl transition-colors duration-150 hover:border-white/[0.24]"
-                          style={{
-                            boxShadow:
-                              "inset 0 1px 0 rgba(255,255,255,0.18), 0 12px 28px -12px rgba(0,0,0,0.65)",
-                          }}
-                        >
-                          {/* Top Metadata */}
-                          <div className="flex items-center justify-between gap-2 border-b border-white/[0.08] bg-white/[0.03] px-3 py-1.5">
-                            <div className="flex items-center gap-1.5">
-                              <span className="font-mono text-[11px] font-medium tabular-nums text-[#9CA3AF]">
-                                {matchCodes?.get(m.id) ?? `M#${m.match_number}`}
-                              </span>
-                              {m.is_third_place ? (
-                                <span className="rounded border border-[#D97706]/40 bg-[#D97706]/15 px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase text-[#FCD34D]">
-                                  3rd Place
-                                </span>
-                              ) : null}
-                              {m.is_walkover ? (
-                                <span className="rounded border border-[#FBBF24]/30 bg-[#FBBF24]/10 px-1 py-0.5 font-mono text-[9px] font-semibold text-[#FDE68A]">
-                                  WO
-                                </span>
-                              ) : null}
-                            </div>
-                            <StatusBadge status={m.status} />
-                          </div>
-
-                          {/* Slot 1 */}
-                          <div
-                            className={`flex items-center justify-between gap-2 border-b border-white/[0.06] px-3 py-2 text-xs ${
-                              info.p1Win
-                                ? "border-l-2 border-l-[#34D399] bg-white/[0.05] font-semibold text-white"
-                                : info.hasWinner
-                                  ? "text-[#9CA3AF]"
-                                  : "text-[#E2E8F0]"
-                            }`}
-                          >
-                            <ParticipantName
-                              label={slotHints?.get(`${m.id}:1`) ?? info.p1}
-                              isTeam={info.isTeam}
-                              teamId={m.team1_id}
-                              userId={m.player1_id}
-                              onSelectTeam={onSelectTeam}
-                            />
-                            <div className="flex shrink-0 items-center gap-1.5 font-mono tabular-nums">
-                              {m.p1_ready && m.status === "pending" ? (
-                                <span className="rounded border border-[#34D399]/35 bg-[#34D399]/10 px-1 py-0.5 text-[9px] font-semibold text-[#A7F3D0]">
-                                  RDY
-                                </span>
-                              ) : null}
-                              {m.score_p1 != null ? (
-                                <span className="text-[11px]">{m.score_p1}</span>
-                              ) : null}
-                              {info.p1Win ? (
-                                <span className="text-[10px] font-semibold uppercase tracking-wider text-[#34D399]">
-                                  W
-                                </span>
-                              ) : null}
-                            </div>
-                          </div>
-
-                          {/* Slot 2 */}
-                          <div
-                            className={`flex items-center justify-between gap-2 px-3 py-2 text-xs ${
-                              info.p2Win
-                                ? "border-l-2 border-l-[#34D399] bg-white/[0.05] font-semibold text-white"
-                                : info.hasWinner
-                                  ? "text-[#9CA3AF]"
-                                  : "text-[#E2E8F0]"
-                            }`}
-                          >
-                            <ParticipantName
-                              label={slotHints?.get(`${m.id}:2`) ?? info.p2}
-                              isTeam={info.isTeam}
-                              teamId={m.team2_id}
-                              userId={m.player2_id}
-                              onSelectTeam={onSelectTeam}
-                            />
-                            <div className="flex shrink-0 items-center gap-1.5 font-mono tabular-nums">
-                              {m.p2_ready && m.status === "pending" ? (
-                                <span className="rounded border border-[#34D399]/35 bg-[#34D399]/10 px-1 py-0.5 text-[9px] font-semibold text-[#A7F3D0]">
-                                  RDY
-                                </span>
-                              ) : null}
-                              {m.score_p2 != null ? (
-                                <span className="text-[11px]">{m.score_p2}</span>
-                              ) : null}
-                              {info.p2Win ? (
-                                <span className="text-[10px] font-semibold uppercase tracking-wider text-[#34D399]">
-                                  W
-                                </span>
-                              ) : null}
-                            </div>
-                          </div>
-
-                          <MatchMetaStrip m={m} />
-
-                          {/* Contextual Actions */}
-                          <MatchActions
-                            m={m}
-                            hasBothSlots={info.hasBothSlots}
-                            canInteract={canInteract}
-                            isOfficial={effectiveOfficial}
-                            canCorrect={effectiveCanCorrect}
-                            tournamentStatus={tournamentStatus}
-                            currentUserId={currentUserId}
-                            myTeamIds={myTeamIds}
-                            onSelectReport={onSelectReport}
-                            onVerify={onVerify}
-                            onEvaluate={onEvaluate}
-                            onConfirm={onConfirm}
-                            onReject={onReject}
-                            onWalkover={onWalkover}
-                            onSelectCorrect={onSelectCorrect}
-                            onReady={onReady}
-                            onEditMeta={onEditMeta}
-                            onFlagMatch={onFlagMatch}
-                            onViewEvidence={onViewEvidence}
-                          />
-                        </div>
-
-                      </div>
-                    );
-                  })}
-                </div>
+              <div key={round.roundNumber} className="flex w-72 shrink-0 flex-col justify-center">
+                <h3 className="mb-3 text-center text-2xl font-bold uppercase leading-tight tracking-wider text-[#F4F6F8]">
+                  {title}
+                </h3>
+                <div className="flex flex-col gap-5">{columnMatches.map(renderMatchCard)}</div>
               </div>
             );
-          })}
-        </div>
+          }
+
+          if (columnMatches.length === 0) return null;
+
+          return (
+            <div key={round.roundNumber} className="flex w-72 shrink-0 flex-col">
+              <div className="mb-3 flex items-center justify-between border-b border-white/[0.1] pb-2">
+                <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-[#CBD2DC]">
+                  {title}
+                </span>
+                <span className="font-mono text-[11px] tabular-nums text-[#9CA3AF]">
+                  {columnMatches.length} match
+                </span>
+              </div>
+
+              <div className="flex flex-1 flex-col justify-around gap-5">
+                {columnMatches.map(renderMatchCard)}
+              </div>
+            </div>
+          );
+        })}
+        {thirdPlaceMatches.length > 0 ? (
+          <div className="flex w-72 shrink-0 flex-col justify-end pb-1">
+            <div className="flex flex-col gap-5">{thirdPlaceMatches.map(renderMatchCard)}</div>
+          </div>
+        ) : null}
       </div>
     );
+    return disableScroll ? inner : <div className="overflow-x-auto pb-4">{inner}</div>;
   }
 
   // Round Robin: clean round-grouped obsidian schedule grid
@@ -850,99 +883,99 @@ function StageTree({
                         "inset 0 1px 0 rgba(255,255,255,0.18), 0 12px 28px -12px rgba(0,0,0,0.65)",
                     }}
                   >
-                  <div className="flex items-center justify-between gap-2 border-b border-white/[0.06] bg-white/[0.015] px-3 py-1.5">
-                    <div className="flex items-center gap-1.5">
-                      <span className="font-mono text-[11px] tabular-nums text-[#636A75]">
-                        Match #{m.match_number}
-                      </span>
-                      {m.is_walkover ? (
-                        <span className="rounded border border-[#FBBF24]/30 bg-[#FBBF24]/10 px-1 py-0.5 font-mono text-[9px] font-semibold text-[#FDE68A]">
-                          WO
+                    <div className="flex items-center justify-between gap-2 border-b border-white/[0.06] bg-white/[0.015] px-3 py-1.5">
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-mono text-[11px] tabular-nums text-[#636A75]">
+                          Match #{m.match_number}
                         </span>
+                        {m.is_walkover ? (
+                          <span className="rounded border border-[#FBBF24]/30 bg-[#FBBF24]/10 px-1 py-0.5 font-mono text-[9px] font-semibold text-[#FDE68A]">
+                            WO
+                          </span>
+                        ) : null}
+                      </div>
+                      {m.status !== "verified" && m.status !== "reported" && m.status !== "pending" ? (
+                        <StatusBadge status={m.status} />
                       ) : null}
                     </div>
-                    <StatusBadge status={m.status} />
-                  </div>
-                  <div className="space-y-1 px-3 py-2.5 text-xs">
-                    <div
-                      className={`flex items-center justify-between gap-2 ${
-                        info.p1Win
+                    <div className="space-y-1 px-3 py-2.5 text-xs">
+                      <div
+                        className={`flex items-center justify-between gap-2 ${info.p1Win
                           ? "font-semibold text-[#F4F6F8]"
                           : info.hasWinner
                             ? "text-[#636A75]"
                             : "text-[#D4D8DF]"
-                      }`}
-                    >
-                      <ParticipantName
-                        label={info.p1}
-                        isTeam={info.isTeam}
-                        teamId={m.team1_id}
-                        userId={m.player1_id}
-                        onSelectTeam={onSelectTeam}
-                      />
-                      <div className="flex shrink-0 items-center gap-1.5 font-mono tabular-nums">
-                        {m.p1_ready && m.status === "pending" ? (
-                          <span className="rounded border border-[#34D399]/35 bg-[#34D399]/10 px-1 py-0.5 text-[9px] font-semibold text-[#A7F3D0]">
-                            RDY
-                          </span>
-                        ) : null}
-                        {m.score_p1 != null ? <span>{m.score_p1}</span> : null}
-                        {info.p1Win ? (
-                          <span className="text-[10px] text-[#34D399]">WIN</span>
-                        ) : null}
+                          }`}
+                      >
+                        <ParticipantName
+                          label={info.p1}
+                          isTeam={info.isTeam}
+                          teamId={m.team1_id}
+                          userId={m.player1_id}
+                          onSelectTeam={onSelectTeam}
+                        />
+                        <div className="flex shrink-0 items-center gap-1.5 font-mono tabular-nums">
+                          {m.p1_ready && m.status === "pending" ? (
+                            <span className="rounded border border-[#34D399]/35 bg-[#34D399]/10 px-1 py-0.5 text-[9px] font-semibold text-[#A7F3D0]">
+                              RDY
+                            </span>
+                          ) : null}
+                          {m.score_p1 != null ? <span>{m.score_p1}</span> : null}
+                          {info.p1Win ? (
+                            <span className="text-[10px] text-[#34D399]">WIN</span>
+                          ) : null}
+                        </div>
                       </div>
-                    </div>
-                    <div
-                      className={`flex items-center justify-between gap-2 ${
-                        info.p2Win
+                      <div
+                        className={`flex items-center justify-between gap-2 ${info.p2Win
                           ? "font-semibold text-[#F4F6F8]"
                           : info.hasWinner
                             ? "text-[#636A75]"
                             : "text-[#D4D8DF]"
-                      }`}
-                    >
-                      <ParticipantName
-                        label={info.p2}
-                        isTeam={info.isTeam}
-                        teamId={m.team2_id}
-                        userId={m.player2_id}
-                        onSelectTeam={onSelectTeam}
-                      />
-                      <div className="flex shrink-0 items-center gap-1.5 font-mono tabular-nums">
-                        {m.p2_ready && m.status === "pending" ? (
-                          <span className="rounded border border-[#34D399]/35 bg-[#34D399]/10 px-1 py-0.5 text-[9px] font-semibold text-[#A7F3D0]">
-                            RDY
-                          </span>
-                        ) : null}
-                        {m.score_p2 != null ? <span>{m.score_p2}</span> : null}
-                        {info.p2Win ? (
-                          <span className="text-[10px] text-[#34D399]">WIN</span>
-                        ) : null}
+                          }`}
+                      >
+                        <ParticipantName
+                          label={info.p2}
+                          isTeam={info.isTeam}
+                          teamId={m.team2_id}
+                          userId={m.player2_id}
+                          onSelectTeam={onSelectTeam}
+                        />
+                        <div className="flex shrink-0 items-center gap-1.5 font-mono tabular-nums">
+                          {m.p2_ready && m.status === "pending" ? (
+                            <span className="rounded border border-[#34D399]/35 bg-[#34D399]/10 px-1 py-0.5 text-[9px] font-semibold text-[#A7F3D0]">
+                              RDY
+                            </span>
+                          ) : null}
+                          {m.score_p2 != null ? <span>{m.score_p2}</span> : null}
+                          {info.p2Win ? (
+                            <span className="text-[10px] text-[#34D399]">WIN</span>
+                          ) : null}
+                        </div>
                       </div>
                     </div>
-                  </div>
-                  <MatchMetaStrip m={m} />
-                  <MatchActions
-                    m={m}
-                    hasBothSlots={info.hasBothSlots}
-                    canInteract={canInteract}
-                    isOfficial={effectiveOfficial}
-                    canCorrect={effectiveCanCorrect}
-                    tournamentStatus={tournamentStatus}
-                    currentUserId={currentUserId}
-                    myTeamIds={myTeamIds}
-                    onSelectReport={onSelectReport}
-                    onVerify={onVerify}
-                    onEvaluate={onEvaluate}
-                    onConfirm={onConfirm}
-                    onReject={onReject}
-                    onWalkover={onWalkover}
-                    onSelectCorrect={onSelectCorrect}
-                    onReady={onReady}
-                    onEditMeta={onEditMeta}
-                    onFlagMatch={onFlagMatch}
-                    onViewEvidence={onViewEvidence}
-                  />
+                    <MatchMetaStrip m={m} />
+                    <MatchActions
+                      m={m}
+                      hasBothSlots={info.hasBothSlots}
+                      canInteract={canInteract}
+                      isOfficial={effectiveOfficial}
+                      canCorrect={effectiveCanCorrect}
+                      tournamentStatus={tournamentStatus}
+                      currentUserId={currentUserId}
+                      myTeamIds={myTeamIds}
+                      onSelectReport={onSelectReport}
+                      onVerify={onVerify}
+                      onEvaluate={onEvaluate}
+                      onConfirm={onConfirm}
+                      onReject={onReject}
+                      onWalkover={onWalkover}
+                      onSelectCorrect={onSelectCorrect}
+                      onReady={onReady}
+                      onEditMeta={onEditMeta}
+                      onFlagMatch={onFlagMatch}
+                      onViewEvidence={onViewEvidence}
+                    />
                   </div>
                 </div>
               );

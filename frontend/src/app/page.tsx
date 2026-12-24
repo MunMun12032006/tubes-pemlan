@@ -34,7 +34,7 @@ export default async function HomePage() {
     posts = pRes;
     featured =
       tournaments.find((t) => t.status === "ongoing") ||
-      tournaments.find((t) => t.status === "open" || t.status === "check_in") ||
+      tournaments.find((t) => t.status === "open") ||
       tournaments[0] ||
       null;
     if (featured) {
