@@ -131,7 +131,6 @@ def _ensure_registration(
     tournament: Tournament,
     user: User | None = None,
     team: Team | None = None,
-    checked_in: bool = False,
     in_game_id: str | None = None,
 ) -> Registration:
     if team is not None:
@@ -154,7 +153,6 @@ def _ensure_registration(
         tournament_id=tournament.id,
         user_id=user.id if user is not None else None,
         team_id=team.id if team is not None else None,
-        checked_in=checked_in,
         in_game_id=in_game_id,
     )
     db.add(reg)
@@ -380,8 +378,8 @@ def seed_database(db: Session) -> dict[str, int]:
         status="ongoing",
         max_participants=8,
     )
-    _ensure_registration(db, t_se, team=grd, checked_in=True, in_game_id="GRD#2026")
-    _ensure_registration(db, t_se, team=nsf, checked_in=True, in_game_id="NSF#2026")
+    _ensure_registration(db, t_se, team=grd, in_game_id="GRD#2026")
+    _ensure_registration(db, t_se, team=nsf, in_game_id="NSF#2026")
     se_match = db.scalars(select(Match).where(Match.tournament_id == t_se.id)).first()
     if se_match is None:
         se_match = Match(
@@ -422,7 +420,7 @@ def seed_database(db: Session) -> dict[str, int]:
     )
     rr_players = players[:4]
     for idx, p in enumerate(rr_players):
-        _ensure_registration(db, t_rr, user=p, checked_in=True, in_game_id=f"TK8#{100 + idx}")
+        _ensure_registration(db, t_rr, user=p, in_game_id=f"TK8#{100 + idx}")
     if not db.scalars(select(Match).where(Match.tournament_id == t_rr.id)).all():
         plans = get_format("round_robin").generate_matches([p.id for p in rr_players])
         rr_matches: list[Match] = []
@@ -484,7 +482,7 @@ def seed_database(db: Session) -> dict[str, int]:
     )
     br_players = players[4:8]
     for idx, p in enumerate(br_players):
-        _ensure_registration(db, t_br, user=p, checked_in=True, in_game_id=f"PUBG#{200 + idx}")
+        _ensure_registration(db, t_br, user=p, in_game_id=f"PUBG#{200 + idx}")
     if not db.scalars(select(Match).where(Match.tournament_id == t_br.id)).all():
         br_plans = get_format("battle_royale_points").generate_matches([p.id for p in br_players])
         br_matches = []

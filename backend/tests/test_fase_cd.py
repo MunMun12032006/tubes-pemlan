@@ -353,7 +353,7 @@ def test_social_and_leaderboard_queries_do_not_scale_linearly():
         db.add(t)
         db.flush()
         for u in users[:6]:
-            db.add(Registration(tournament_id=t.id, user_id=u.id, checked_in=True))
+            db.add(Registration(tournament_id=t.id, user_id=u.id))
         for i in range(5):
             m = Match(
                 tournament_id=t.id,

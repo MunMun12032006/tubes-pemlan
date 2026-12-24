@@ -339,14 +339,7 @@ def test_roster_guard_during_active_tournament(env):
         headers=cap["headers"],
     ).status_code == 201
 
-    # Move tournament to check_in
-    assert client.post(
-        f"/api/tournaments/{t['id']}/status",
-        json={"status": "check_in"},
-        headers=org["headers"],
-    ).status_code == 200
-
-    # Removing substitute (3 -> 2 == team_size) succeeds
+    # Removing substitute (3 -> 2 == team_size) succeeds while registered in open tournament
     assert client.delete(
         f"/api/teams/{team['id']}/members/{sub['id']}",
         headers=cap["headers"],

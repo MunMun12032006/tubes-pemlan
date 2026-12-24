@@ -240,46 +240,8 @@ def test_organizer_conflict_and_cancel_registration(env):
     ).status_code == 204
 
     # Cannot cancel after leaving open
-    client.post(f"/api/tournaments/{t1['id']}/status", json={"status": "check_in"}, headers=org1["headers"])
+    client.post(f"/api/tournaments/{t1['id']}/start", headers=org1["headers"])
     assert client.delete(f"/api/tournaments/{t1['id']}/register", headers=p2["headers"]).status_code == 409
-
-
-# ---------- 4. Check-in & start filter ----------
-def test_checkin_and_start_filter(env):
-    client, _, _ = env
-    org = signup(client, "org1", "organizer")
-    game = make_game(client, org)
-    t = make_tournament(client, org, game, fmt="single_elimination").json()
-    tid = t["id"]
-    p1 = signup(client, "player1")
-    p2 = signup(client, "player2")
-    p3 = signup(client, "player3")
-
-    client.post(f"/api/tournaments/{tid}/status", json={"status": "open"}, headers=org["headers"])
-    for p in (p1, p2, p3):
-        assert client.post(f"/api/tournaments/{tid}/register", headers=p["headers"]).status_code == 201
-
-    # Check-in rejected while still open
-    assert client.post(f"/api/tournaments/{tid}/check-in", headers=p1["headers"]).status_code == 409
-
-    # Move to check_in
-    assert client.post(
-        f"/api/tournaments/{tid}/status", json={"status": "check_in"}, headers=org["headers"]
-    ).status_code == 200
-
-    # Only 1 checked in -> start fails 409
-    r1 = client.post(f"/api/tournaments/{tid}/check-in", headers=p1["headers"])
-    assert r1.status_code == 200 and r1.json()["checked_in"] is True
-    assert client.post(f"/api/tournaments/{tid}/check-in", headers=p1["headers"]).status_code == 409
-    assert client.post(f"/api/tournaments/{tid}/start", headers=org["headers"]).status_code == 409
-
-    # Check in p2 (p3 stays unchecked) -> start includes ONLY p1 and p2
-    assert client.post(f"/api/tournaments/{tid}/check-in", headers=p2["headers"]).status_code == 200
-    assert client.post(f"/api/tournaments/{tid}/start", headers=org["headers"]).status_code == 200
-
-    matches = client.get(f"/api/tournaments/{tid}/matches").json()
-    assert len(matches) == 1
-    assert {matches[0]["player1_id"], matches[0]["player2_id"]} == {p1["id"], p2["id"]}
 
 
 # ---------- 5. Round Robin draw, AI allow_draw & leaderboard 3/1/0 ----------
