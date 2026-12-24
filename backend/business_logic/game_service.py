@@ -16,7 +16,7 @@ class GameService:
         return game
 
     def create_game(self, name: str, participant_type: str, team_size: int, scoring_type: str,
-                    default_best_of: int, points_config: dict | None) -> Game:
+                    default_best_of: int, points_config: dict | None, max_roster: int | None = None) -> Game:
         name = name.strip()
         if len(name) < 2:
             raise InvalidInputError("Nama game minimal 2 karakter")
@@ -24,7 +24,7 @@ class GameService:
             raise BusinessRuleError(f"Game '{name}' sudah terdaftar")
         game = Game(name=name, participant_type=participant_type, team_size=team_size,
                     scoring_type=scoring_type, default_best_of=default_best_of,
-                    points_config=points_config)
+                    points_config=points_config, max_roster=max_roster)
         self.repo.add(game)
         self.repo.commit()
         return game

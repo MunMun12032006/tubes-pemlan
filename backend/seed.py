@@ -212,6 +212,7 @@ def seed_database(db: Session) -> dict[str, int]:
         db,
         {
             "name": "Mobile Legends: Bang Bang",
+            "max_roster": 10,
             "participant_type": "team",
             "team_size": 5,
             "scoring_type": "round_score",
@@ -222,6 +223,7 @@ def seed_database(db: Session) -> dict[str, int]:
         db,
         {
             "name": "Valorant",
+            "max_roster": 7,
             "participant_type": "team",
             "team_size": 5,
             "scoring_type": "round_score",

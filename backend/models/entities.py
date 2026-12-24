@@ -38,6 +38,16 @@ class Game(Base):
     scoring_type: Mapped[str] = mapped_column(String(30))       # win_loss/round_score/battle_royale_points
     default_best_of: Mapped[int] = mapped_column(Integer, default=1)
     points_config = mapped_column(JSON, nullable=True)
+    max_roster: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+    @property
+    def roster_limit(self) -> int:
+        return self.max_roster or self.team_size + 2
+
+    @property
+    def min_accounts(self) -> int:
+        """Pemain inti berakun minimal (mayoritas); sisanya boleh tamu."""
+        return self.team_size // 2 + 1
 
     tournaments = relationship("Tournament", back_populates="game")
 
@@ -111,6 +121,23 @@ class TeamJoinRequest(Base):
     status: Mapped[str] = mapped_column(String(20), default="pending")
     updated_at = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
+    user = relationship("User")
+
+
+class TeamInvitation(Base):
+    """Undangan kapten yang menunggu persetujuan pemain."""
+
+    __tablename__ = "team_invitations"
+    __table_args__ = (
+        CheckConstraint("status IN ('pending', 'rejected')", name="ck_team_invitations_status"),
+    )
+
+    team_id: Mapped[int] = mapped_column(ForeignKey("teams.id", ondelete="CASCADE"), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    status: Mapped[str] = mapped_column(String(20), default="pending")
+    updated_at = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    team = relationship("Team")
     user = relationship("User")
 
 

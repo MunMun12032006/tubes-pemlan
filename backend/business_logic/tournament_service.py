@@ -233,20 +233,11 @@ class TournamentService:
             if getattr(r, "is_active", True) and getattr(r, "approval_status", "approved") == "approved"
         ]
 
-    @staticmethod
-    def _max_roster_size(game) -> int:
-        name = (game.name or "").lower()
-        if "mobile legends" in name:
-            return 10
-        if "valorant" in name:
-            return 7
-        return game.team_size + 2
-
     def _validate_team_roster_size(self, game, team_id: int) -> list:
         members = self.repo.list_team_members(team_id)
         guests = self.repo.list_team_guests(team_id)
         total = len(members) + len(guests)
-        maximum = self._max_roster_size(game)
+        maximum = game.roster_limit
         if total < game.team_size or total > maximum:
             raise BusinessRuleError(
                 f"Jumlah anggota tim harus antara {game.team_size} dan {maximum} orang"
@@ -280,11 +271,16 @@ class TournamentService:
 
         starters = len(starter_user_ids or []) + len(starter_guest_ids or [])
         substitutes = len(substitute_user_ids or []) + len(substitute_guest_ids or [])
-        maximum = self._max_roster_size(game)
+        maximum = game.roster_limit
         if starters != game.team_size:
             raise BusinessRuleError(f"Pilih tepat {game.team_size} pemain inti")
         if starters + substitutes > maximum:
             raise BusinessRuleError(f"Maksimal roster {maximum} pemain, termasuk cadangan")
+
+        if len(starter_user_ids or []) < game.min_accounts:
+            raise BusinessRuleError(
+                f"Minimal {game.min_accounts} pemain inti harus anggota berakun"
+            )
 
         user_ids = list(starter_user_ids or []) + list(substitute_user_ids or [])
         user_map = self.repo.get_users_by_ids(user_ids)

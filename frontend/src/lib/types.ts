@@ -18,6 +18,7 @@ export interface GameOut {
   team_size: number;
   scoring_type: "win_loss" | "round_score" | "battle_royale_points" | string;
   default_best_of: number;
+  max_roster?: number | null;
   points_config?: { placement?: number[]; per_kill?: number } | null;
 }
 
@@ -164,6 +165,7 @@ export interface LeaderboardRow {
 }
 
 export interface TeamMemberOut {
+  in_game_id?: string | null;
   user_id: number;
   username: string;
   role: string;
@@ -180,6 +182,10 @@ export interface TeamOut {
   invite_code?: string | null;
   member_count: number;
   created_at?: string | null;
+  max_roster: number;
+  team_size: number;
+  min_accounts: number;
+  pending_count: number;
 }
 
 export interface TeamGuestOut {
@@ -194,6 +200,8 @@ export interface TeamDetailOut extends TeamOut {
   guests: TeamGuestOut[];
   join_requests: { user_id: number; username: string }[];
   my_request_status?: "pending" | "rejected" | null;
+  invitations: { user_id: number; username: string }[];
+  my_invitation: boolean;
 }
 
 export interface TeamHistoryTournament {
