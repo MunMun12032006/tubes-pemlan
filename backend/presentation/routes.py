@@ -36,7 +36,7 @@ from schemas.api_schemas import (
     TournamentUpdate, TrophyOut, UserGameAccountOut, UserGameAccountUpsert, UserHistoryOut,
     UserOut, UserProfileOut, UserStatusUpdate,
     RegistrationCreate, ChatCreate, ChatMessageOut, TeamCreate, TeamDetailOut,
-    TeamGuestAdd, TeamGuestOut, TeamHistoryOut, TeamJoinByCodeRequest, TeamMemberAdd, TeamMemberOut, TeamOut, TeamTransferLeaderRequest, TeamUpdate, TeamJoinRequestOut,
+    TeamGuestAdd, TeamGuestOut, TeamHistoryOut, TeamJoinByCodeRequest, TeamMemberAdd, TeamOut, TeamTransferLeaderRequest, TeamUpdate, TeamJoinRequestOut,
 )
 from ai_evaluator.schemas import EvaluationResult
 from ai_evaluator.service import EvaluationService
