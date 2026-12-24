@@ -2008,11 +2008,20 @@ export default function TournamentDetailPage() {
                 <table className="w-full text-left text-xs tabular-nums">
                   <thead className="border-b border-white/[0.06] bg-white/[0.015] font-mono text-[10px] uppercase tracking-wider text-[#636A75]">
                     <tr>
+<<<<<<< HEAD
                       <th className="px-4 py-2.5">#</th>
                       <th className="px-4 py-2.5">Peserta / Tim</th>
                       <th className="px-4 py-2.5">IGN</th>
                       <th className="px-4 py-2.5">Status</th>
                       <th className="px-4 py-2.5">Token</th>
+=======
+                      <th className="w-12 px-4 py-2.5">#</th>
+                      <th className="px-4 py-2.5">{isTeamTournament ? "Tim & Roster" : "Peserta"}</th>
+                      {!isTeamTournament ? <th className="px-4 py-2.5">IGN</th> : null}
+                      {detail.require_approval || isMatchOfficial ? (
+                        <th className="px-4 py-2.5">Status</th>
+                      ) : null}
+>>>>>>> 2e6dda1 (perbaikan tab peserta pada turnamen)
                       {isMatchOfficial ? (
                         <th className="px-4 py-2.5 text-right">Aksi</th>
                       ) : null}
@@ -2020,10 +2029,10 @@ export default function TournamentDetailPage() {
                   </thead>
                   <tbody className="divide-y divide-white/[0.05]">
                     {registrations.map((r, idx) => (
-                      <tr key={r.id} className="hover:bg-white/[0.02]">
-                        <td className="px-4 py-2.5 font-mono text-[#636A75]">{idx + 1}</td>
-                        <td className="px-4 py-2.5">
-                          <div className="font-medium text-[#F4F6F8]">
+                      <tr key={r.id} className="align-top hover:bg-white/[0.02]">
+                        <td className="px-4 py-3 font-mono text-[#636A75]">{idx + 1}</td>
+                        <td className="px-4 py-3">
+                          <div className="text-sm font-semibold text-[#F4F6F8]">
                             {r.team_id != null ? (
                               <button
                                 type="button"
@@ -2044,19 +2053,43 @@ export default function TournamentDetailPage() {
                             )}
                           </div>
                           {r.roster_snapshot && r.roster_snapshot.length > 0 ? (
-                            <div className="mt-1 flex flex-wrap gap-1">
-                              {r.roster_snapshot.map((m) => (
-                                <span
-                                  key={m.user_id ?? `guest-${m.username}`}
-                                  className="rounded border border-white/[0.08] bg-white/[0.03] px-1.5 py-0.5 font-mono text-[10px] text-[#9A9FA8]"
-                                >
-                                  {m.username} ({m.role === "starter" ? "Inti" : m.role === "substitute" ? "Cadangan" : m.role}): {m.in_game_id || "-"}
-                                </span>
-                              ))}
-                            </div>
+                            (() => {
+                              const starters = r.roster_snapshot.filter((m) => m.role === "starter");
+                              const subs = r.roster_snapshot.filter((m) => m.role === "substitute");
+                              const others = r.roster_snapshot.filter(
+                                (m) => m.role !== "starter" && m.role !== "substitute"
+                              );
+                              const renderNames = (list: typeof starters) =>
+                                list.map((m, i) => (
+                                  <span
+                                    key={m.user_id ?? `guest-${m.username}`}
+                                    title={m.in_game_id ? `IGN: ${m.in_game_id}` : undefined}
+                                  >
+                                    {m.username}
+                                    {i < list.length - 1 ? ", " : ""}
+                                  </span>
+                                ));
+                              return (
+                                <div className="mt-1.5 space-y-1 text-[11px] text-[#9A9FA8]">
+                                  {starters.length > 0 ? (
+                                    <p>
+                                      <span className="text-[#636A75]">Inti:</span>{" "}
+                                      <span className="text-[#CBD2DC]">{renderNames(starters)}</span>
+                                    </p>
+                                  ) : null}
+                                  {subs.length > 0 ? (
+                                    <p>
+                                      <span className="text-[#636A75]">Cadangan:</span>{" "}
+                                      <span>{renderNames(subs)}</span>
+                                    </p>
+                                  ) : null}
+                                  {others.length > 0 ? <p>{renderNames(others)}</p> : null}
+                                </div>
+                              );
+                            })()
                           ) : null}
                           {r.custom_answers && Object.keys(r.custom_answers).length > 0 ? (
-                            <div className="mt-1 flex flex-wrap gap-1.5 font-mono text-[10px] text-[#CBD2DC]">
+                            <div className="mt-1.5 flex flex-wrap gap-1.5 font-mono text-[10px] text-[#CBD2DC]">
                               {Object.entries(r.custom_answers).map(([k, v]) => (
                                 <span key={k}>
                                   <span className="text-[#636A75]">{k}:</span> {v}
@@ -2065,6 +2098,7 @@ export default function TournamentDetailPage() {
                             </div>
                           ) : null}
                         </td>
+<<<<<<< HEAD
                         <td className="px-4 py-2.5 font-mono text-[#9A9FA8]">
                           {r.in_game_id || "-"}
                         </td>
@@ -2074,6 +2108,18 @@ export default function TournamentDetailPage() {
                         <td className="px-4 py-2.5 font-mono text-[11px] text-[#636A75]">
                           {r.token ? r.token.slice(0, 8) + "…" : "-"}
                         </td>
+=======
+                        {!isTeamTournament ? (
+                          <td className="px-4 py-3 font-mono text-[#9A9FA8]">
+                            {r.in_game_id || "-"}
+                          </td>
+                        ) : null}
+                        {detail.require_approval || isMatchOfficial ? (
+                          <td className="px-4 py-3">
+                            <StatusBadge status={r.approval_status || "approved"} />
+                          </td>
+                        ) : null}
+>>>>>>> 2e6dda1 (perbaikan tab peserta pada turnamen)
                         {isMatchOfficial ? (
                           <td className="px-4 py-2.5 text-right">
                             <div className="inline-flex flex-wrap justify-end gap-1.5">
