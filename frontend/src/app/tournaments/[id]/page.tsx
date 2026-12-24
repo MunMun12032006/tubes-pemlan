@@ -23,6 +23,7 @@ import type {
 import { BracketTree } from "@/components/BracketTree";
 import { GameBadge } from "@/components/GameBadge";
 import { StatusBadge } from "@/components/StatusBadge";
+import { TeamModal } from "@/components/TeamModal";
 
 type TabId = "bracket" | "standings" | "register" | "rules";
 
@@ -117,6 +118,7 @@ export default function TournamentDetailPage() {
 
   // AI Evaluator structured result
   const [aiResult, setAiResult] = useState<EvaluationResult | null>(null);
+  const [selectedTeamModalId, setSelectedTeamModalId] = useState<number | null>(null);
 
   const isPrimaryOrganizerOrAdmin = Boolean(
     user && (user.role === "admin" || (detail && user.id === detail.organizer_id))
@@ -1017,6 +1019,7 @@ export default function TournamentDetailPage() {
           <BracketTree
             matches={matches}
             format={detail.format}
+            isTeamTournament={isTeamTournament}
             tournamentStatus={detail.status}
             canInteract={Boolean(user)}
             isOrganizerOrAdmin={isCoOrganizerOrHigher}
@@ -1050,6 +1053,7 @@ export default function TournamentDetailPage() {
             onWalkover={openWalkoverForm}
             onEvaluate={(id) => void handleEvaluateMatch(id)}
             onSelectBattleRoyale={openBattleRoyaleForm}
+            onSelectTeam={(teamId) => setSelectedTeamModalId(teamId)}
           />
 
           {/* Report Match Violation Form */}
@@ -1512,7 +1516,26 @@ export default function TournamentDetailPage() {
                       >
                         #{row.rank}
                       </td>
-                      <td className="px-4 py-3 font-medium text-[#F4F6F8]">{row.name}</td>
+                      <td className="px-4 py-3 font-medium text-[#F4F6F8]">
+                        {row.team_id != null ? (
+                          <button
+                            type="button"
+                            onClick={() => setSelectedTeamModalId(row.team_id!)}
+                            className="text-left transition-colors hover:text-white hover:underline focus:outline-none focus:underline"
+                          >
+                            {row.team_name || row.name}
+                          </button>
+                        ) : row.user_id != null ? (
+                          <Link
+                            href={`/profile/${row.user_id}`}
+                            className="transition-colors hover:text-white hover:underline"
+                          >
+                            {row.username || row.name}
+                          </Link>
+                        ) : (
+                          row.name
+                        )}
+                      </td>
                       <td className="px-4 py-3 font-mono text-[#9A9FA8]">{row.played}</td>
                       <td className="px-4 py-3 font-mono text-[#9A9FA8]">
                         {row.wins} - {row.draws} - {row.losses}
@@ -1901,8 +1924,24 @@ export default function TournamentDetailPage() {
                         <td className="px-4 py-2.5 font-mono text-[#636A75]">{idx + 1}</td>
                         <td className="px-4 py-2.5">
                           <div className="font-medium text-[#F4F6F8]">
-                            {r.participant_name ||
-                              (r.team_id ? `Team #${r.team_id}` : `User #${r.user_id}`)}
+                            {r.team_id != null ? (
+                              <button
+                                type="button"
+                                onClick={() => setSelectedTeamModalId(r.team_id!)}
+                                className="text-left transition-colors hover:text-white hover:underline focus:outline-none focus:underline"
+                              >
+                                {r.participant_name || `Team #${r.team_id}`}
+                              </button>
+                            ) : r.user_id != null ? (
+                              <Link
+                                href={`/profile/${r.user_id}`}
+                                className="transition-colors hover:text-white hover:underline"
+                              >
+                                {r.participant_name || `User #${r.user_id}`}
+                              </Link>
+                            ) : (
+                              r.participant_name || "-"
+                            )}
                           </div>
                           {r.roster_snapshot && r.roster_snapshot.length > 0 ? (
                             <div className="mt-1 flex flex-wrap gap-1">
@@ -2123,6 +2162,12 @@ export default function TournamentDetailPage() {
             ) : null}
           </div>
         </div>
+      ) : null}
+      {selectedTeamModalId != null ? (
+        <TeamModal
+          id={selectedTeamModalId}
+          onClose={() => setSelectedTeamModalId(null)}
+        />
       ) : null}
     </div>
   );

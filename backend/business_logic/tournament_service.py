@@ -2110,16 +2110,26 @@ class TournamentService:
         team_ids = self.repo.list_user_team_ids(user_id)
         team_id_set = set(team_ids)
         finished = self.repo.list_user_finished_tournaments(user_id, team_ids)
+        snapshot_matches = self.repo.list_user_snapshot_team_tournaments(user_id)
+        seen_ids = {t.id for t in finished}
+        for tid, (t, _) in snapshot_matches.items():
+            if tid not in seen_ids:
+                finished.append(t)
+                seen_ids.add(tid)
         trophies: list[dict] = []
         for t in finished:
             game = self.repo.get_game(t.game_id)
             is_team = game is not None and game.participant_type == "team"
+            snapshot_team_ids = snapshot_matches[t.id][1] if t.id in snapshot_matches else set()
             board = self.leaderboard(t.id)
             for row in board:
                 rank = row.get("rank", 999)
                 if rank not in (1, 2, 3):
                     continue
-                if is_team and row.get("team_id") in team_id_set:
+                row_team_id = row.get("team_id")
+                if is_team and (
+                    row_team_id in team_id_set or row_team_id in snapshot_team_ids
+                ):
                     trophies.append(
                         {
                             "tournament_id": t.id,
@@ -2129,7 +2139,7 @@ class TournamentService:
                             "format": t.format,
                             "rank": rank,
                             "participation_type": "team",
-                            "team_id": row.get("team_id"),
+                            "team_id": row_team_id,
                             "team_name": row.get("team_name"),
                         }
                     )

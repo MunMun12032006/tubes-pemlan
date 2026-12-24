@@ -433,4 +433,67 @@ describe("Komponen & Formatter Obsidian Precision", () => {
     expect(screen.getByRole("button", { name: "Lapor" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Confirm" })).toBeInTheDocument();
   });
+
+  it("membuka popup tim untuk game tim dan mengarah ke profil user untuk game solo", () => {
+    const onSelectTeam = vi.fn();
+    const { rerender } = render(
+      <BracketTree
+        format="single_elimination"
+        isTeamTournament={true}
+        canInteract={false}
+        isOrganizerOrAdmin={false}
+        onSelectReport={() => {}}
+        onVerify={() => {}}
+        onEvaluate={() => {}}
+        onSelectTeam={onSelectTeam}
+        matches={[
+          {
+            id: 60,
+            tournament_id: 1,
+            round_number: 1,
+            match_number: 1,
+            team1_id: 10,
+            team2_id: 20,
+            team1_name: "Alpha Squad",
+            team2_name: "Beta Squad",
+            player1_name: "bukan_nama_user",
+            status: "pending",
+          },
+        ]}
+      />
+    );
+
+    expect(screen.queryByText("bukan_nama_user")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Alpha Squad" }));
+    expect(onSelectTeam).toHaveBeenCalledWith(10);
+
+    rerender(
+      <BracketTree
+        format="single_elimination"
+        isTeamTournament={false}
+        canInteract={false}
+        isOrganizerOrAdmin={false}
+        onSelectReport={() => {}}
+        onVerify={() => {}}
+        onEvaluate={() => {}}
+        onSelectTeam={onSelectTeam}
+        matches={[
+          {
+            id: 61,
+            tournament_id: 2,
+            round_number: 1,
+            match_number: 1,
+            player1_id: 42,
+            player2_id: 43,
+            player1_name: "solo_satu",
+            player2_name: "solo_dua",
+            status: "pending",
+          },
+        ]}
+      />
+    );
+
+    expect(screen.getByRole("link", { name: "solo_satu" })).toHaveAttribute("href", "/profile/42");
+    expect(screen.getByRole("link", { name: "solo_dua" })).toHaveAttribute("href", "/profile/43");
+  });
 });

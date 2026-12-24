@@ -709,3 +709,65 @@ def test_join_request_approve_reject_flow(env):
     assert client.post(url, headers=b["headers"]).status_code == 409
     # tim dengan permintaan tersisa tetap bisa dibubarkan
     assert client.delete(base, headers=cap["headers"]).status_code == 204
+
+
+def test_team_tournament_members_keep_champion_trophy_after_leaving(env):
+    client, _, _ = env
+    org = signup(client, "org_tr", "organizer")
+    game = make_game(client, org, name="MLBB Trophy", participant_type="team", team_size=2)
+    t = make_tournament(client, org, game, fmt="single_elimination", name="Trophy Cup")
+    tid = t["id"]
+    client.post(f"/api/tournaments/{tid}/status", json={"status": "open"}, headers=org["headers"])
+
+    p1 = signup(client, "cap_alpha")
+    p2 = signup(client, "mem_alpha")
+    p3 = signup(client, "cap_beta")
+    p4 = signup(client, "mem_beta")
+    t1 = create_team_with_members(client, game["id"], "Alpha Legends", "ALP", p1, [p2])
+    t2 = create_team_with_members(client, game["id"], "Beta Rivals", "BET", p3, [p4])
+
+    assert client.post(
+        f"/api/tournaments/{tid}/register", json={"team_id": t1["id"]}, headers=p1["headers"]
+    ).status_code == 201
+    assert client.post(
+        f"/api/tournaments/{tid}/register", json={"team_id": t2["id"]}, headers=p3["headers"]
+    ).status_code == 201
+    assert client.post(f"/api/tournaments/{tid}/start", headers=org["headers"]).status_code == 200
+
+    matches = client.get(f"/api/tournaments/{tid}/matches").json()
+    final = matches[0]
+    assert final["team1_name"] in ("Alpha Legends", "Beta Rivals")
+    assert final["player1_name"] is None and final["player2_name"] is None
+
+    alpha_is_t1 = final["team1_id"] == t1["id"]
+    s1, s2 = (2, 0) if alpha_is_t1 else (0, 2)
+    assert client.post(
+        f"/api/matches/{final['id']}/result",
+        json={"score_p1": s1, "score_p2": s2, "evidence_url": "https://example.com/final.png"},
+        headers=p1["headers"],
+    ).status_code == 201
+    assert client.post(f"/api/matches/{final['id']}/verify", headers=org["headers"]).status_code == 200
+    assert client.post(
+        f"/api/tournaments/{tid}/status", json={"status": "finished"}, headers=org["headers"]
+    ).status_code == 200
+
+    # Leaderboard displays team name, not user name
+    board = client.get(f"/api/tournaments/{tid}/leaderboard").json()
+    assert board[0]["name"] == "Alpha Legends"
+    assert board[0]["team_name"] == "Alpha Legends"
+    assert board[0]["user_id"] is None and board[0]["username"] is None
+
+    # Both champion team members receive rank 1 trophy
+    for member in (p1, p2):
+        trophies = client.get(f"/api/users/{member['id']}/trophies").json()
+        assert len(trophies) == 1
+        assert trophies[0]["rank"] == 1
+        assert trophies[0]["participation_type"] == "team"
+        assert trophies[0]["team_name"] == "Alpha Legends"
+
+    # Even after leaving the team, the member who participated still keeps the trophy
+    assert client.post(f"/api/teams/{t1['id']}/leave", headers=p2["headers"]).status_code == 204
+    trophies_after = client.get(f"/api/users/{p2['id']}/trophies").json()
+    assert len(trophies_after) == 1
+    assert trophies_after[0]["rank"] == 1
+    assert trophies_after[0]["team_name"] == "Alpha Legends"
