@@ -133,11 +133,24 @@ export function TeamModal({ id, invite, onClose }: { id: number; invite?: boolea
 
   return frame(
     <>
-      <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 px-5 pr-14 pt-4">
-        <div>
-          <h1 className="text-xl font-semibold text-[#F4F6F8]">[{team.tag}] {team.name}</h1>
-          <p className="text-xs text-[#9A9FA8]">{games.find((g) => g.id === team.game_id)?.name}, {size}/{team.max_roster} {full ? "(penuh)" : ""}</p>
-          {team.description ? <p className="mt-1 text-sm">{team.description}</p> : null}
+      <header className="flex shrink-0 flex-wrap items-start justify-between gap-4 border-b border-white/[0.07] px-6 pb-4 pr-14 pt-6">
+        <div className="min-w-0 space-y-1.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="rounded border border-white/[0.12] bg-white/[0.05] px-2 py-0.5 font-mono text-[11px] font-semibold tracking-wider text-[#CBD2DC]">
+              {team.tag}
+            </span>
+            <h1 className="text-xl font-semibold tracking-tight text-[#F4F6F8]">{team.name}</h1>
+          </div>
+          <p className="text-xs text-[#636A75]">
+            {games.find((g) => g.id === team.game_id)?.name}
+            <span className="mx-1.5">·</span>
+            <span className="font-mono tabular-nums text-[#9A9FA8]">
+              {size}/{team.max_roster} anggota{full ? " (penuh)" : ""}
+            </span>
+          </p>
+          {team.description ? (
+            <p className="pt-0.5 text-sm leading-relaxed text-[#9A9FA8]">{team.description}</p>
+          ) : null}
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {!user || isMember ? null : team.my_invitation ? (
@@ -160,15 +173,30 @@ export function TeamModal({ id, invite, onClose }: { id: number; invite?: boolea
         </div>
       </header>
 
-      <nav className="flex shrink-0 gap-2 px-5 py-3">
+      <nav className="flex shrink-0 gap-5 border-b border-white/[0.07] px-6">
         {TABS.map((t) => (
-          <button key={t} type="button" aria-pressed={tab === t} onClick={() => setTab(t)} className={tab === t ? "btn-primary text-xs" : "btn-secondary text-xs"}>
-            {t}{t === "Member" && team.join_requests.length ? <span className="badge ml-1">{team.join_requests.length}</span> : null}
+          <button
+            key={t}
+            type="button"
+            aria-pressed={tab === t}
+            onClick={() => setTab(t)}
+            className={`relative border-b-2 py-3 text-xs font-medium transition-colors ${
+              tab === t
+                ? "border-[#F4F6F8] text-[#F4F6F8]"
+                : "border-transparent text-[#636A75] hover:text-[#CBD2DC]"
+            }`}
+          >
+            {t}
+            {t === "Member" && team.join_requests.length ? (
+              <span className="ml-1.5 rounded-full bg-[#FBBF24]/20 px-1.5 py-0.5 font-mono text-[10px] text-[#FDE68A]">
+                {team.join_requests.length}
+              </span>
+            ) : null}
           </button>
         ))}
       </nav>
 
-      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 pb-5">
+      <div className="min-h-0 flex-1 space-y-6 overflow-y-auto px-6 py-5">
 
       {tab === "Member" ? (
         <div className="space-y-4">
@@ -265,35 +293,86 @@ export function TeamModal({ id, invite, onClose }: { id: number; invite?: boolea
       ) : null}
 
       {tab === "Statistik" ? (
-        <div className="space-y-4">
-          <dl className="grid grid-cols-3 gap-2 sm:grid-cols-5">
+        <div className="space-y-6">
+          <dl className="grid grid-cols-3 divide-y divide-white/[0.06] overflow-hidden rounded-lg border border-white/[0.08] bg-[#07080A] sm:grid-cols-5 sm:divide-x sm:divide-y-0">
             {stats.map(([label, value]) => (
-              <div key={label} className="surface-panel p-3 text-center">
-                <dd className="text-lg font-semibold text-[#F4F6F8]">{value}</dd>
-                <dt className="text-[11px] text-[#9A9FA8]">{label}</dt>
+              <div key={label} className="px-3 py-3.5 text-center">
+                <dd className="font-mono text-xl font-semibold tabular-nums text-[#F4F6F8]">{value}</dd>
+                <dt className="mt-0.5 text-[11px] text-[#636A75]">{label}</dt>
               </div>
             ))}
           </dl>
-          <section className="space-y-2 text-sm">
-            <h2 className="font-semibold">Turnamen terbaru</h2>
-            {history?.tournaments.length ? history.tournaments.slice(0, 3).map((t) => (
-              <Link key={t.tournament_id} href={`/tournaments/${t.tournament_id}`} className="flex items-center justify-between gap-2">
-                <span>{t.tournament_name}<span className="ml-2 text-xs text-[#9A9FA8]">{formatTournamentFormat(t.format)}</span></span>
-                <StatusBadge status={t.status} />
-              </Link>
-            )) : <p className="text-xs text-[#9A9FA8]">Belum terdaftar di turnamen mana pun.</p>}
+
+          <section className="space-y-2.5">
+            <h2 className="font-mono text-[11px] font-semibold uppercase tracking-wider text-[#9A9FA8]">
+              Turnamen Terbaru
+            </h2>
+            {history?.tournaments.length ? (
+              <div className="divide-y divide-white/[0.06] overflow-hidden rounded-lg border border-white/[0.08] bg-white/[0.02]">
+                {history.tournaments.slice(0, 3).map((t) => (
+                  <Link
+                    key={t.tournament_id}
+                    href={`/tournaments/${t.tournament_id}`}
+                    className="flex items-center justify-between gap-3 px-4 py-3 text-sm transition-colors hover:bg-white/[0.04]"
+                  >
+                    <div className="min-w-0">
+                      <div className="truncate font-medium text-[#F4F6F8]">{t.tournament_name}</div>
+                      <div className="mt-0.5 text-xs text-[#636A75]">{formatTournamentFormat(t.format)}</div>
+                    </div>
+                    <StatusBadge status={t.status} />
+                  </Link>
+                ))}
+              </div>
+            ) : (
+              <p className="text-xs text-[#636A75]">Belum terdaftar di turnamen mana pun.</p>
+            )}
           </section>
-          <section className="space-y-1 text-sm">
-            <h2 className="font-semibold">Pertandingan terakhir</h2>
-            {done.length ? done.slice(0, 5).map((m) => (
-              <Link key={m.match_id} href={`/tournaments/${m.tournament_id}`} className="flex justify-between gap-2">
-                <span>{m.tournament_name}, ronde {m.round_number}</span>
-                <span className={m.outcome === "win" ? "text-[#34D399]" : m.outcome === "loss" ? "text-[#FF858F]" : ""}>
-                  {OUTCOME[m.outcome] ?? m.outcome}
-                  {m.placement != null ? `, peringkat ${m.placement}` : m.score_p1 != null && m.score_p2 != null ? ` ${m.score_p1} - ${m.score_p2}` : ""}
-                </span>
-              </Link>
-            )) : <p className="text-xs text-[#9A9FA8]">Belum ada pertandingan selesai.</p>}
+
+          <section className="space-y-2.5">
+            <h2 className="font-mono text-[11px] font-semibold uppercase tracking-wider text-[#9A9FA8]">
+              Pertandingan Terakhir
+            </h2>
+            {done.length ? (
+              <div className="divide-y divide-white/[0.06] overflow-hidden rounded-lg border border-white/[0.08] bg-white/[0.02]">
+                {done.slice(0, 5).map((m) => {
+                  const isTeam2 = m.team2_id === team.id;
+                  const myScore = isTeam2 ? m.score_p2 : m.score_p1;
+                  const oppScore = isTeam2 ? m.score_p1 : m.score_p2;
+                  return (
+                    <Link
+                      key={m.match_id}
+                      href={`/tournaments/${m.tournament_id}`}
+                      className="flex items-center justify-between gap-3 px-4 py-3 text-sm transition-colors hover:bg-white/[0.04]"
+                    >
+                      <div className="min-w-0">
+                        <div className="truncate font-medium text-[#E2E8F0]">{m.tournament_name}</div>
+                        <div className="mt-0.5 font-mono text-[11px] text-[#636A75]">
+                          Ronde {m.round_number}
+                        </div>
+                      </div>
+                      <span
+                        className={`shrink-0 rounded-full border px-2.5 py-0.5 font-mono text-xs font-medium tabular-nums ${
+                          m.outcome === "win"
+                            ? "border-[#34D399]/30 bg-[#34D399]/10 text-[#34D399]"
+                            : m.outcome === "loss"
+                              ? "border-[#FF4655]/30 bg-[#FF4655]/10 text-[#FF858F]"
+                              : "border-white/[0.1] bg-white/[0.03] text-[#9A9FA8]"
+                        }`}
+                      >
+                        {OUTCOME[m.outcome] ?? m.outcome}
+                        {m.placement != null
+                          ? ` · #${m.placement}`
+                          : myScore != null && oppScore != null
+                            ? ` ${myScore} - ${oppScore}`
+                            : ""}
+                      </span>
+                    </Link>
+                  );
+                })}
+              </div>
+            ) : (
+              <p className="text-xs text-[#636A75]">Belum ada pertandingan selesai.</p>
+            )}
           </section>
         </div>
       ) : null}
