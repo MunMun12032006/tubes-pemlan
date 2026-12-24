@@ -34,6 +34,7 @@ export interface TournamentOut {
   rules?: string | null;
   game_id: number;
   organizer_id: number;
+  organizer_name?: string | null;
   format: string;
   status: "draft" | "open" | "check_in" | "ongoing" | "finished" | "cancelled" | string;
   max_participants: number;

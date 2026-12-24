@@ -767,6 +767,17 @@ export default function TournamentDetailPage() {
                   </button>
                 </div>
               ) : null}
+              {detail.organizer_name ? (
+                <div className="text-xs text-[#9A9FA8]">
+                  Diselenggarakan oleh{" "}
+                  <Link
+                    href={`/profile/${detail.organizer_id}`}
+                    className="font-semibold text-[#F4F6F8] hover:underline"
+                  >
+                    {detail.organizer_name}
+                  </Link>
+                </div>
+              ) : null}
               <div className="flex flex-wrap items-center gap-2 text-xs text-[#9A9FA8]">
                 <span>{detail.game.name}</span>
                 <span className="text-[#636A75]">·</span>

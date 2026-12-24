@@ -42,8 +42,7 @@ cd backend
 
 **Akun Demo Hasil `seed.py`** (password seluruh akun demo: `BattleHub123!`):
 - Admin: `admin`
-- Organizer: `organizer1`
-- Player: `player1` s.d. `player10`
+- User: `user1` s.d. `user11` (login memakai email `user1@battlehub.id` dst.)
 
 ### 2. Menjalankan Backend FastAPI (Port `8000`)
 ```powershell

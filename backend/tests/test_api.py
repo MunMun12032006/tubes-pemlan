@@ -497,3 +497,11 @@ def test_every_user_can_host_and_sees_only_own_dashboard(client):
     assert all(row["user_id"] == me_b for row in history)
     assert client.get("/api/audit/summary", headers=b["headers"]).status_code == 403
     assert client.get(f"/api/users/{me_b}").json()["is_organizer"] is False
+
+
+def test_tournament_shows_organizer_name(client):
+    host = signup(client, "panitia_01")
+    t = make_tournament(client, host, make_game(client, host))
+    assert t["organizer_name"] == "panitia_01"
+    assert client.get("/api/tournaments").json()[0]["organizer_name"] == "panitia_01"
+    assert client.get(f"/api/tournaments/{t['id']}").json()["organizer_name"] == "panitia_01"
