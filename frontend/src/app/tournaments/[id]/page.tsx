@@ -2018,7 +2018,6 @@ export default function TournamentDetailPage() {
                       {detail.require_approval || isMatchOfficial ? (
                         <th className="px-4 py-2.5">Status</th>
                       ) : null}
-                      <th className="px-4 py-2.5">Token</th>
                       {isMatchOfficial ? (
                         <th className="px-4 py-2.5 text-right">Aksi</th>
                       ) : null}
@@ -2105,9 +2104,6 @@ export default function TournamentDetailPage() {
                             <StatusBadge status={r.approval_status || "approved"} />
                           </td>
                         ) : null}
-                        <td className="px-4 py-2.5 font-mono text-[11px] text-[#636A75]">
-                          {r.token ? r.token.slice(0, 8) + "…" : "-"}
-                        </td>
                         {isMatchOfficial ? (
                           <td className="px-4 py-2.5 text-right">
                             <div className="inline-flex flex-wrap justify-end gap-1.5">
