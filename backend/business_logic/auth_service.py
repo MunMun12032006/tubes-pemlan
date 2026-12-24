@@ -16,9 +16,7 @@ class AuthService:
     def __init__(self, users):
         self.users = users
 
-    def register(self, username: str, email: str, password: str, role: str = "player") -> User:
-        if role not in ("player", "organizer"):        # admin tidak bisa dipilih sendiri
-            raise InvalidInputError("Role harus player atau organizer")
+    def register(self, username: str, email: str, password: str) -> User:
         email = email.lower()
         if self.users.get_by_email(email):
             raise DuplicateUserError("Email sudah terdaftar")
@@ -26,7 +24,7 @@ class AuthService:
             raise DuplicateUserError("Username sudah dipakai")
 
         user = User(username=username, email=email,
-                    password_hash=hash_password(password), role=role)
+                    password_hash=hash_password(password), role="user")
         self.users.add(user)
         self.users.commit()
         return user

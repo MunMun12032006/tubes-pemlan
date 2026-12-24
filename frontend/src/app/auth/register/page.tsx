@@ -12,7 +12,6 @@ export default function RegisterPage() {
   const [username, setUsername] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [role, setRole] = useState<"player" | "organizer">("player");
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -21,7 +20,7 @@ export default function RegisterPage() {
     setError(null);
     setSubmitting(true);
     try {
-      await register(username, email, password, role);
+      await register(username, email, password);
       router.push("/tournaments");
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Gagal mendaftar akun.");
@@ -95,20 +94,6 @@ export default function RegisterPage() {
               onChange={(e) => setPassword(e.target.value)}
               className="input-field"
             />
-          </div>
-          <div>
-            <label htmlFor="reg-role" className="mb-1 block text-xs font-medium text-[#9A9FA8]">
-              Peran
-            </label>
-            <select
-              id="reg-role"
-              value={role}
-              onChange={(e) => setRole(e.target.value as "player" | "organizer")}
-              className="input-field"
-            >
-              <option value="player">Player</option>
-              <option value="organizer">Organizer</option>
-            </select>
           </div>
           <button type="submit" disabled={submitting} className="btn-primary w-full text-xs">
             {submitting ? "Mendaftar..." : "Daftar & Masuk"}

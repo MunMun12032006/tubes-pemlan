@@ -2,7 +2,7 @@ export interface UserOut {
   id: number;
   username: string;
   email: string;
-  role: "admin" | "organizer" | "player" | string;
+  role: "admin" | "user" | string;
   is_active?: boolean;
 }
 
@@ -328,6 +328,7 @@ export interface UserProfileOut {
   user_id: number;
   username: string;
   role: string;
+  is_organizer?: boolean;
   display_name?: string | null;
   bio?: string | null;
   avatar_url?: string | null;
@@ -400,7 +401,7 @@ export interface PostDetailOut extends PostOut {
 }
 
 export interface DashboardOut {
-  users: number;
+  users?: number | null;
   tournaments: number;
   tournaments_by_status: Record<string, number>;
   registrations: number;

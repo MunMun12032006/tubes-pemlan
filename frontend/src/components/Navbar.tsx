@@ -85,8 +85,7 @@ export function Navbar() {
     };
   }, [user, token, loadUnreadCount]);
 
-  const isOrganizerOrAdmin = user?.role === "organizer" || user?.role === "admin";
-  const desktopLinks = isOrganizerOrAdmin
+  const desktopLinks = user
     ? [...PRIMARY_LINKS, { href: "/dashboard", label: "Dashboard" }]
     : PRIMARY_LINKS;
 

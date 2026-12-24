@@ -86,7 +86,7 @@ def register_user(body: RegisterRequest, request: Request,
                   auth: AuthService = Depends(get_auth_service),
                   limiter: IRateLimiter = Depends(get_rate_limiter)):
     limiter.check_and_record(f"register:{_client_ip(request)}", limit=5, window_seconds=60)
-    user = auth.register(body.username, body.email, body.password, body.role)
+    user = auth.register(body.username, body.email, body.password)
     _label(request, f"REGISTER_USER user={user.id}")
     return user
 
@@ -156,8 +156,10 @@ def get_game(game_id: int, svc: GameService = Depends(get_game_service)):
 
 @router.post("/games", response_model=GameOut, status_code=201, tags=["Games"])
 def create_game(body: GameCreate, request: Request,
-                user: User = Depends(require_roles("organizer", "admin")),
-                svc: GameService = Depends(get_game_service)):
+                user: User = Depends(get_current_user),
+                svc: GameService = Depends(get_game_service),
+                limiter: IRateLimiter = Depends(get_rate_limiter)):
+    limiter.check_and_record(f"create_game:{user.id}", limit=10, window_seconds=3600)
     game = svc.create_game(**body.model_dump())
     _label(request, f"CREATE_GAME game={game.id}")
     return game
@@ -185,8 +187,10 @@ def list_tournaments(
 
 @router.post("/tournaments", response_model=TournamentOut, status_code=201, tags=["Tournaments"])
 def create_tournament(body: TournamentCreate, request: Request,
-                      user: User = Depends(require_roles("organizer", "admin")),
-                      svc: TournamentService = Depends(get_tournament_service)):
+                      user: User = Depends(get_current_user),
+                      svc: TournamentService = Depends(get_tournament_service),
+                      limiter: IRateLimiter = Depends(get_rate_limiter)):
+    limiter.check_and_record(f"create_tournament:{user.id}", limit=10, window_seconds=3600)
     t = svc.create_tournament(
         user.id,
         body.game_id,
@@ -610,22 +614,23 @@ def ready_up_match(match_id: int, request: Request,
 
 # ================= DASHBOARD & AUDIT =================
 @router.get("/dashboard", response_model=DashboardOut, tags=["Dashboard"])
-def dashboard(user: User = Depends(require_roles("organizer", "admin")),
+def dashboard(user: User = Depends(get_current_user),
               svc: DashboardService = Depends(get_dashboard_service)):
-    return svc.summary()
+    # Admin melihat seluruh platform; user hanya turnamen buatannya sendiri.
+    return svc.summary(organizer_id=None if user.role == "admin" else user.id)
 
 
 @router.get("/audit/summary", response_model=AuditSummaryOut, tags=["Audit"])
-def audit_summary(user: User = Depends(require_roles("organizer", "admin")),
+def audit_summary(user: User = Depends(require_roles("admin")),
                   audit: AuditService = Depends(get_audit_service)):
     return audit.summary()
 
 
 @router.get("/audit/history", response_model=list[AuditLogOut], tags=["Audit"])
 def audit_history(limit: int = Query(50, ge=1, le=200),
-                  user: User = Depends(require_roles("organizer", "admin")),
+                  user: User = Depends(get_current_user),
                   audit: AuditService = Depends(get_audit_service)):
-    return audit.history(limit)
+    return audit.history(limit, user_id=None if user.role == "admin" else user.id)
 
 
 # ================= AI EVALUATOR =================

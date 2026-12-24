@@ -51,7 +51,7 @@ export default function DashboardPage() {
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const isAllowed = user?.role === "organizer" || user?.role === "admin";
+  const isAllowed = Boolean(user);
   const isAdmin = user?.role === "admin";
 
   const loadReports = useCallback(async () => {
@@ -69,7 +69,7 @@ export default function DashboardPage() {
     if (!isAllowed) return;
     Promise.all([
       apiFetch<DashboardOut>("/api/dashboard"),
-      apiFetch<AuditSummaryOut>("/api/audit/summary"),
+      isAdmin ? apiFetch<AuditSummaryOut>("/api/audit/summary") : Promise.resolve(null),
       apiFetch<AuditLogOut[]>("/api/audit/history?limit=25"),
     ])
       .then(([d, s, h]) => {
@@ -80,7 +80,7 @@ export default function DashboardPage() {
       .catch((err) => {
         setError(err instanceof ApiError ? err.message : "Gagal memuat dashboard.");
       });
-  }, [isAllowed]);
+  }, [isAllowed, isAdmin]);
 
   const loadUsers = useCallback(
     async (search = "") => {
@@ -150,7 +150,7 @@ export default function DashboardPage() {
   if (!isAllowed) {
     return (
       <div className="surface-panel p-6 text-sm text-[#FDE68A]">
-        Halaman Dashboard &amp; Audit Log hanya dapat diakses oleh Organizer atau Admin.
+        Halaman Dashboard &amp; Audit Log hanya untuk pengguna yang sudah masuk.
       </div>
     );
   }
@@ -159,13 +159,15 @@ export default function DashboardPage() {
     <div className="space-y-6">
       <div className="border-b border-white/[0.07] pb-5">
         <div className="font-mono text-[11px] uppercase tracking-[0.14em] text-[#636A75]">
-          Admin &amp; Organizer Console
+          {isAdmin ? "Admin Console" : "Dashboard Saya"}
         </div>
         <h1 className="mt-1 text-2xl font-semibold tracking-tight text-[#F4F6F8]">
           Dashboard &amp; Audit Log
         </h1>
         <p className="text-sm text-[#9A9FA8]">
-          Ringkasan metrik platform, audit request API, dan jejak koreksi skor.
+          {isAdmin
+            ? "Ringkasan metrik platform, audit request API, dan jejak koreksi skor."
+            : "Ringkasan turnamen buatanmu dan riwayat aktivitasmu."}
         </p>
       </div>
 
@@ -184,15 +186,17 @@ export default function DashboardPage() {
       ) : null}
 
       {dashboard ? (
-        <div className="surface-panel grid grid-cols-2 divide-y divide-white/[0.08] overflow-hidden sm:grid-cols-4 sm:divide-x sm:divide-y-0">
-          <div className="px-5 py-4">
-            <div className="font-mono text-[11px] uppercase tracking-wider text-[#636A75]">
-              Total Users
+        <div className="surface-panel grid grid-cols-2 divide-y divide-white/[0.08] overflow-hidden sm:auto-cols-fr sm:grid-flow-col sm:divide-x sm:divide-y-0">
+          {isAdmin ? (
+            <div className="px-5 py-4">
+              <div className="font-mono text-[11px] uppercase tracking-wider text-[#636A75]">
+                Total Users
+              </div>
+              <div className="mt-1 font-mono text-2xl font-semibold tabular-nums text-[#F4F6F8]">
+                {dashboard.users}
+              </div>
             </div>
-            <div className="mt-1 font-mono text-2xl font-semibold tabular-nums text-[#F4F6F8]">
-              {dashboard.users}
-            </div>
-          </div>
+          ) : null}
           <div className="px-5 py-4">
             <div className="font-mono text-[11px] uppercase tracking-wider text-[#636A75]">
               Turnamen
@@ -209,14 +213,16 @@ export default function DashboardPage() {
               {dashboard.registrations}
             </div>
           </div>
-          <div className="px-5 py-4">
-            <div className="font-mono text-[11px] uppercase tracking-wider text-[#636A75]">
-              Audit Requests
+          {isAdmin ? (
+            <div className="px-5 py-4">
+              <div className="font-mono text-[11px] uppercase tracking-wider text-[#636A75]">
+                Audit Requests
+              </div>
+              <div className="mt-1 font-mono text-2xl font-semibold tabular-nums text-[#FBBF24]">
+                {summary?.total_requests ?? 0}
+              </div>
             </div>
-            <div className="mt-1 font-mono text-2xl font-semibold tabular-nums text-[#FBBF24]">
-              {summary?.total_requests ?? 0}
-            </div>
-          </div>
+          ) : null}
         </div>
       ) : null}
 

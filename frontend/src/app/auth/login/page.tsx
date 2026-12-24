@@ -9,8 +9,8 @@ import { ApiError } from "@/lib/api";
 import { BattleHubLogo } from "@/components/BattleHubLogo";
 
 const DEMO_ACCOUNTS = [
-  { label: "Player 1", role: "player", email: "player1@battlehub.id", icon: User },
-  { label: "Organizer", role: "organizer", email: "organizer@battlehub.id", icon: Trophy },
+  { label: "Player 1", role: "user", email: "player1@battlehub.id", icon: User },
+  { label: "Organizer", role: "user", email: "organizer@battlehub.id", icon: Trophy },
   { label: "Admin", role: "admin", email: "admin@battlehub.id", icon: ShieldCheck },
 ] as const;
 

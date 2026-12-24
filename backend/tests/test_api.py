@@ -84,7 +84,7 @@ def test_register_returns_201_and_hides_password(client):
     r = client.post("/api/auth/register",
                     json={"username": "budi_01", "email": "budi@mail.com", "password": PASSWORD})
     assert r.status_code == 201
-    assert r.json()["role"] == "player"
+    assert r.json()["role"] == "user"
     assert "password" not in r.text
 
 
@@ -128,10 +128,10 @@ def test_me_returns_current_user(client):
 
 
 # ---------- games & tournaments ----------
-def test_player_cannot_create_game_or_tournament_403(client):
-    player = signup(client, "budi")
-    assert client.post("/api/games", headers=player["headers"], json={
-        "name": "X Game", "participant_type": "individual", "scoring_type": "win_loss"}).status_code == 403
+def test_guest_cannot_create_game_401(client):
+    r = client.post("/api/games", json={
+        "name": "X Game", "participant_type": "individual", "scoring_type": "win_loss"})
+    assert r.status_code == 401
 
 
 def test_create_game_validation_and_duplicate(client):
@@ -284,20 +284,19 @@ def test_battle_royale_flow(client):
 
 # ---------- audit & dokumentasi ----------
 def test_audit_log_records_requests(client):
-    org = signup(client, "org1", "organizer")
+    org = signup(client, "org1")
     player = signup(client, "player1")
     client.get("/api/tournaments/999")                      # 404
 
     assert client.get("/api/audit/summary", headers=player["headers"]).status_code == 403
 
-    data = client.get("/api/audit/summary", headers=org["headers"]).json()
-    assert data["total_requests"] >= 5
-    assert data["by_status"]["404"] == 1
-    assert data["unique_ips"] >= 1
-
-    history = client.get("/api/audit/history", headers=org["headers"]).json()
-    assert any("REGISTER_USER" in (h["action"] or "") for h in history)
-    assert any(h["status_code"] == 404 for h in history)
+    # Riwayat user biasa hanya berisi aktivitasnya sendiri
+    client.post("/api/games", headers=org["headers"], json={
+        "name": "Audit Game", "participant_type": "individual", "scoring_type": "win_loss"})
+    mine = client.get("/api/audit/history", headers=org["headers"]).json()
+    assert mine and all(h["user_id"] == org["id"] for h in mine)
+    theirs = client.get("/api/audit/history", headers=player["headers"]).json()
+    assert all(h["user_id"] == player["id"] for h in theirs)
 
 
 def test_swagger_docs_available(client):
@@ -476,3 +475,25 @@ def test_api_keeps_working_when_realtime_server_is_down():
         t = make_tournament(c, org, make_game(c, org))
         r = c.post(f"/api/tournaments/{t['id']}/status", json={"status": "open"}, headers=org["headers"])
         assert r.status_code == 200
+
+def test_every_user_can_host_and_sees_only_own_dashboard(client):
+    a, b = signup(client, "host_a"), signup(client, "host_b")
+    game = client.post("/api/games", headers=a["headers"], json={
+        "name": "Satu Role", "participant_type": "individual", "team_size": 1,
+        "scoring_type": "win_loss", "default_best_of": 1,
+    })
+    assert game.status_code == 201, game.text
+    t = client.post("/api/tournaments", headers=a["headers"], json={
+        "game_id": game.json()["id"], "name": "Cup Saya", "format": "single_elimination",
+        "max_participants": 4,
+    })
+    assert t.status_code == 201, t.text
+    assert client.get("/api/auth/me", headers=a["headers"]).json()["role"] == "user"
+    assert client.get("/api/dashboard", headers=a["headers"]).json()["tournaments"] == 1
+    mine = client.get("/api/dashboard", headers=b["headers"]).json()
+    assert mine["tournaments"] == 0 and mine["users"] is None
+    history = client.get("/api/audit/history", headers=b["headers"]).json()
+    me_b = client.get("/api/auth/me", headers=b["headers"]).json()["id"]
+    assert all(row["user_id"] == me_b for row in history)
+    assert client.get("/api/audit/summary", headers=b["headers"]).status_code == 403
+    assert client.get(f"/api/users/{me_b}").json()["is_organizer"] is False

@@ -60,9 +60,9 @@ def test_create_rejects_short_name(env):
         env.svc.create_tournament(env.organizer.id, env.game.id, "ab", "single_elimination", 8)
 
 
-def test_player_cannot_create_tournament(env):
-    with pytest.raises(PermissionDeniedError):
-        env.svc.create_tournament(env.players[0].id, env.game.id, "Cup Test", "single_elimination", 8)
+def test_any_user_can_create_tournament(env):
+    t = env.svc.create_tournament(env.players[0].id, env.game.id, "Cup Test", "single_elimination", 8)
+    assert t.organizer_id == env.players[0].id
 
 
 def test_invalid_status_transition(env):

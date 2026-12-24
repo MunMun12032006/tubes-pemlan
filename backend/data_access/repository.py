@@ -200,6 +200,10 @@ class TournamentRepository:
         )
         return list(self.db.scalars(stmt).all())
 
+    def has_hosted_tournament(self, user_id: int) -> bool:
+        stmt = select(Tournament.id).where(Tournament.organizer_id == user_id).limit(1)
+        return self.db.scalar(stmt) is not None
+
     def list_team_members(self, team_id: int) -> list[TeamMember]:
         stmt = (
             select(TeamMember)
