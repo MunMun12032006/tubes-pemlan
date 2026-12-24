@@ -425,14 +425,6 @@ def test_team_registration_rules(env):
         headers=p[2]["headers"],
     ).status_code == 409
 
-    # Too many members (> team_size + 2 = 4)
-    big_team = create_team_with_members(client, team_game["id"], "Crowd", "CRD", p[2], p[3:7])
-    assert client.post(
-        f"/api/tournaments/{t_team['id']}/register",
-        json={"team_id": big_team["id"]},
-        headers=p[2]["headers"],
-    ).status_code == 409
-
     # Exactly team_size + 2 (4 members) succeeds
     sub_team = create_team_with_members(client, team_game["id"], "Full Roster", "FLR", p[2], p[3:6])
     r_ok = client.post(
@@ -443,6 +435,14 @@ def test_team_registration_rules(env):
     assert r_ok.status_code == 201, r_ok.text
     assert r_ok.json()["team_id"] == sub_team["id"]
     assert r_ok.json()["user_id"] is None
+
+    # Anggota ke-5 (> team_size + 2) ditolak sejak undangan
+    extra = client.post(
+        f"/api/teams/{sub_team['id']}/invitations",
+        json={"username": p[6]["username"]},
+        headers=p[2]["headers"],
+    )
+    assert extra.status_code == 409, extra.text
 
     # Duplicate team registration -> 409
     assert client.post(
