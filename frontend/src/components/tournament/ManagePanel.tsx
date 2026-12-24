@@ -9,7 +9,6 @@ import { ConfirmDialog, type Confirmation } from "@/components/ConfirmDialog";
 const STEPS = [
   ["draft", "Draft"],
   ["open", "Pendaftaran"],
-  ["check_in", "Check-in"],
   ["ongoing", "Berjalan"],
   ["finished", "Selesai"],
 ] as const;
@@ -28,7 +27,7 @@ export function ManagePanel({ detail, registrations, matches, runAction, onExpor
   const [showCancel, setShowCancel] = useState(false);
   const { status, id } = detail;
   const approved = registrations.filter((r) => (r.approval_status ?? "approved") === "approved");
-  const ready = status === "check_in" ? approved.filter((r) => r.checked_in) : approved;
+  const ready = approved;
   const minimum = detail.format === "multistage" ? 4 : 2;
   const unverified = matches.filter((m) => m.status !== "verified").length;
   const canStart = ready.length >= minimum;
@@ -73,10 +72,9 @@ export function ManagePanel({ detail, registrations, matches, runAction, onExpor
         </ol>
       )}
 
-      {status === "open" || status === "check_in" ? (
+      {status === "open" ? (
         <p className={`text-xs ${canStart ? "text-[#A7F3D0]" : "text-[#FDE68A]"}`}>
-          {canStart ? "✓" : "✗"} {ready.length} peserta siap{status === "check_in" ? " (sudah check-in)" : ""},
-          minimal {minimum} untuk memulai.
+          {canStart ? "✓" : "✗"} {ready.length} peserta siap, minimal {minimum} untuk memulai.
         </p>
       ) : null}
       {status === "ongoing" ? (
@@ -92,11 +90,6 @@ export function ManagePanel({ detail, registrations, matches, runAction, onExpor
           </button>
         ) : null}
         {status === "open" ? (
-          <button type="button" className="btn-secondary text-xs" onClick={() => ask("Buka check-in?", "Pendaftaran baru ditutup dan peserta harus check-in.", "Buka check-in", () => send("/status", "Check-in dibuka.", { status: "check_in" }))}>
-            Buka check-in
-          </button>
-        ) : null}
-        {status === "open" || status === "check_in" ? (
           <button type="button" disabled={!canStart} className="btn-primary text-xs disabled:opacity-50" onClick={() => ask("Mulai turnamen?", `Bracket dibuat untuk ${ready.length} peserta dan tidak bisa diulang.`, "Mulai", () => send("/start", "Turnamen dimulai."))}>
             Mulai turnamen
           </button>

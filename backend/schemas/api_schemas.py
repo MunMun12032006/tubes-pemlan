@@ -189,7 +189,7 @@ class TournamentUpdate(BaseModel):
 
 
 class StatusChange(BaseModel):
-    status: Literal["draft", "open", "check_in", "ongoing", "finished", "cancelled"]
+    status: Literal["draft", "open", "ongoing", "finished", "cancelled"]
     reason: str | None = Field(default=None, max_length=300)
 
 
@@ -253,7 +253,6 @@ class RegistrationOut(ORMModel):
     user_id: int | None = None
     team_id: int | None = None
     token: str | None = None
-    checked_in: bool
     is_active: bool = True
     in_game_id: str | None = None
     participant_name: str | None = None
@@ -374,7 +373,6 @@ class TeamHistoryTournament(BaseModel):
     game_id: int
     format: str
     status: str
-    checked_in: bool
     registered_at: datetime | None = None
 
 
@@ -507,14 +505,6 @@ class ResultCreate(BaseModel):
         return [item for item in cleaned if item is not None] or None
 
 
-class CheckInRequest(BaseModel):
-    team_id: int | None = Field(default=None, gt=0)
-    starter_user_ids: list[int] | None = None
-    substitute_user_ids: list[int] | None = None
-    starter_guest_ids: list[int] | None = None
-    substitute_guest_ids: list[int] | None = None
-
-
 class ScoreCorrectionRequest(BaseModel):
     score_p1: int = Field(ge=0, le=999)
     score_p2: int = Field(ge=0, le=999)
@@ -606,7 +596,6 @@ class UserHistoryTournament(BaseModel):
     participation_type: str
     team_id: int | None = None
     team_name: str | None = None
-    checked_in: bool
     registered_at: datetime | None = None
 
 

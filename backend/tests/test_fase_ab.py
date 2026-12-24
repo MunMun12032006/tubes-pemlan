@@ -638,7 +638,7 @@ def test_b4_round_scoring_fold_seeding_br_rounds_wins_and_team_ai(env):
     )
     assert all(passed for passed, _ in ok_checks)
 
-    # 4. Dynamic BR total_rounds + is_active check-in filter + BR wins & bye exclusion
+    # 4. Dynamic BR total_rounds + BR wins & bye exclusion
     client, _, _ = env
     org = signup(client, "org1", "organizer")
     br_game = make_game(
@@ -670,9 +670,6 @@ def test_b4_round_scoring_fold_seeding_br_rounds_wins_and_team_ai(env):
     client.post(f"/api/tournaments/{tid}/status", json={"status": "open"}, headers=org["headers"])
     for p in (p1, p2, p3):
         client.post(f"/api/tournaments/{tid}/register", headers=p["headers"])
-    client.post(f"/api/tournaments/{tid}/status", json={"status": "check_in"}, headers=org["headers"])
-    client.post(f"/api/tournaments/{tid}/check-in", headers=p1["headers"])
-    client.post(f"/api/tournaments/{tid}/check-in", headers=p2["headers"])
     assert client.post(f"/api/tournaments/{tid}/start", headers=org["headers"]).status_code == 200
 
     matches = client.get(f"/api/tournaments/{tid}/matches").json()
@@ -680,9 +677,9 @@ def test_b4_round_scoring_fold_seeding_br_rounds_wins_and_team_ai(env):
     regs = client.get(f"/api/tournaments/{tid}/registrations").json()
     active_map = {r["user_id"]: r["is_active"] for r in regs}
     assert active_map[p1["id"]] is True and active_map[p2["id"]] is True
-    assert active_map[p3["id"]] is False
+    assert active_map[p3["id"]] is True
 
-    # Record round 1 with ONLY active p1 & p2 (p3 excluded)
+    # Record round 1 with all active participants (p1, p2, p3)
     assert (
         client.post(
             f"/api/matches/{matches[0]['id']}/placements",
@@ -690,6 +687,7 @@ def test_b4_round_scoring_fold_seeding_br_rounds_wins_and_team_ai(env):
                 "entries": [
                     {"participant_id": p1["id"], "placement": 1, "kills": 3},
                     {"participant_id": p2["id"], "placement": 2, "kills": 1},
+                    {"participant_id": p3["id"], "placement": 3, "kills": 0},
                 ]
             },
             headers=org["headers"],

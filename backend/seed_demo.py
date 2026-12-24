@@ -1,6 +1,6 @@
 """Data demo massal: ratusan user, puluhan tim, dan turnamen lengkap dengan bracket.
 
-Turnamen dijalankan lewat TournamentService (daftar -> check-in -> mulai -> lapor ->
+Turnamen dijalankan lewat TournamentService (daftar -> mulai -> lapor ->
 verifikasi -> selesai), jadi bracket, klasemen, riwayat, dan trofi konsisten.
 Jalankan: python seed_demo.py  (aman diulang; turnamen yang sudah ada dilewati)
 """
@@ -49,7 +49,7 @@ PLAN = [
     ("Valorant Double Trouble", "valorant", "double_elimination", 16, "finished"),
     ("Valorant Liga Pekanan", "valorant", "round_robin", 8, "finished"),
     ("Valorant Swiss Series", "valorant", "swiss_system", 8, "ongoing"),
-    ("Valorant Night Cup", "valorant", "single_elimination", 8, "check_in"),
+    ("Valorant Night Cup", "valorant", "single_elimination", 8, "open"),
     ("Tekken Iron Fist Grand Prix", "tekken", "single_elimination", 32, "finished"),
     ("Tekken Warrior League", "tekken", "round_robin", 8, "finished"),
     ("Tekken Second Chance", "tekken", "double_elimination", 16, "ongoing"),
@@ -180,12 +180,6 @@ def _run(service, db, spec, game, organizer, users, teams, rng) -> None:
     for user_id, team_id in entrants:
         service.register(t.id, user_id, team_id=team_id)
     if target == "open":
-        return
-    service.change_status(t.id, organizer.id, "check_in")
-    checking = entrants[: count // 2] if target == "check_in" else entrants
-    for user_id, team_id in checking:
-        service.check_in(t.id, user_id, team_id=team_id)
-    if target == "check_in":
         return
     service.start_tournament(t.id, organizer.id)
 

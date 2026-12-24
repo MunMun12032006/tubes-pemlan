@@ -723,7 +723,6 @@ export default function TournamentDetailPage() {
     100,
     Math.round((detail.participants / Math.max(detail.max_participants, 1)) * 100)
   );
-  const checkedInCount = registrations.filter((r) => r.checked_in).length;
   const isTeamTournament = detail.game.participant_type === "team";
 
   const isOfficial = isMatchOfficial;
@@ -746,7 +745,7 @@ export default function TournamentDetailPage() {
   if (isOfficial) {
     primary = isCoOrganizerOrHigher ? { label: "Kelola turnamen", tab: "kelola" } : null;
   } else if (myRegistration?.team_id != null && !myTeams.some((t) => t.id === myRegistration.team_id)) {
-    // anggota biasa: pendaftaran dan check-in dilakukan kapten
+    // anggota biasa: pendaftaran dilakukan kapten
     primary = { label: detail.status === "ongoing" ? "Lihat match saya" : "Tim sudah terdaftar",
       tab: detail.status === "ongoing" ? "bracket" : undefined };
   } else if (myRegistration) {
@@ -754,8 +753,6 @@ export default function TournamentDetailPage() {
     else if (approval === "waitlisted") primary = { label: "Masuk daftar tunggu" };
     else if (approval === "rejected")
       primary = detail.status === "open" ? { label: "Daftar ulang", openRegister: true } : { label: "Pendaftaran ditolak" };
-    else if (detail.status === "check_in")
-      primary = myRegistration.checked_in ? { label: "Sudah check-in" } : { label: "Check-in sekarang", openRegister: true };
     else if (detail.status === "ongoing") primary = { label: "Lihat match saya", tab: "bracket" };
     else if (detail.status === "open") primary = { label: "Terdaftar, atur pendaftaran", openRegister: true };
   } else if (detail.status === "open") {
@@ -920,7 +917,7 @@ export default function TournamentDetailPage() {
         {/* Participant Slot Bar */}
         <div className="mt-5 space-y-1.5">
           <div className="flex items-center justify-between font-mono text-[11px] text-[#636A75]">
-            <span>Peserta Terdaftar · Check-in: {checkedInCount}</span>
+            <span>Peserta Terdaftar</span>
             <span className="tabular-nums text-[#9A9FA8]">
               {detail.participants} / {detail.max_participants} slot ({slotPercent}%)
             </span>
@@ -1670,11 +1667,11 @@ export default function TournamentDetailPage() {
       {/* Tab 3: Registration & Organizer Controls */}
       <ConfirmDialog value={confirm} onClose={() => setConfirm(null)} />
 
-      {showRegisterModal && !isOfficial && (detail.status === "open" || detail.status === "check_in") ? (
+      {showRegisterModal && !isOfficial && detail.status === "open" ? (
         <div
           role="dialog"
           aria-modal="true"
-          aria-label="Pendaftaran & Check-In"
+          aria-label="Pendaftaran"
           className="fixed inset-0 z-[80] flex items-center justify-center bg-black/75 p-3 backdrop-blur-sm"
           onMouseDown={(e) => e.target === e.currentTarget && setShowRegisterModal(false)}
         >
@@ -1690,7 +1687,7 @@ export default function TournamentDetailPage() {
             {user ? (
               <form onSubmit={handleRegister} className="space-y-4">
                 <h2 className="pr-8 text-base font-semibold text-[#F4F6F8]">
-                  Pendaftaran &amp; Check-In
+                  Pendaftaran
                 </h2>
                 {isTeamTournament ? (
                   <div>
@@ -1739,7 +1736,7 @@ export default function TournamentDetailPage() {
                           return (
                             <div key={key} className="flex items-center justify-between gap-3 text-xs">
                               <span className="text-[#CBD2DC]">{member.username}{member.role === "leader" ? " (Kapten)" : ""}</span>
-                              <select disabled={detail.status !== "open" && detail.status !== "check_in"} value={lineupRoles[key] || ""} onChange={(e) => setLineupRoles((prev) => ({ ...prev, [key]: e.target.value as "starter" | "substitute" | "" }))} className="input-field max-w-36 py-1 text-[11px] disabled:opacity-50">
+                              <select disabled={detail.status !== "open"} value={lineupRoles[key] || ""} onChange={(e) => setLineupRoles((prev) => ({ ...prev, [key]: e.target.value as "starter" | "substitute" | "" }))} className="input-field max-w-36 py-1 text-[11px] disabled:opacity-50">
                                 <option value="">Tidak dipilih</option><option value="starter">Pemain inti</option><option value="substitute">Cadangan</option>
                               </select>
                             </div>
@@ -1750,7 +1747,7 @@ export default function TournamentDetailPage() {
                           return (
                             <div key={key} className="flex items-center justify-between gap-3 text-xs">
                               <span className="text-[#CBD2DC]">{guest.name} (anggota manual)</span>
-                              <select disabled={detail.status !== "open" && detail.status !== "check_in"} value={lineupRoles[key] || ""} onChange={(e) => setLineupRoles((prev) => ({ ...prev, [key]: e.target.value as "starter" | "substitute" | "" }))} className="input-field max-w-36 py-1 text-[11px] disabled:opacity-50">
+                              <select disabled={detail.status !== "open"} value={lineupRoles[key] || ""} onChange={(e) => setLineupRoles((prev) => ({ ...prev, [key]: e.target.value as "starter" | "substitute" | "" }))} className="input-field max-w-36 py-1 text-[11px] disabled:opacity-50">
                                 <option value="">Tidak dipilih</option><option value="starter">Pemain inti</option><option value="substitute">Cadangan</option>
                               </select>
                             </div>
@@ -1770,7 +1767,6 @@ export default function TournamentDetailPage() {
                         </li>
                       ))}
                     </ul>
-                    {detail.status === "check_in" ? <p className="text-[10px] text-[#FDE68A]">Lineup masih bisa diubah sampai turnamen dimulai.</p> : null}
                   </div>
                 ) : null}
                 <div>
@@ -1832,28 +1828,6 @@ export default function TournamentDetailPage() {
                     {registrations.some((registration) => registration.team_id === selectedTeamId) ? "Simpan Lineup" : "Daftar Turnamen"}
                   </button>
                   ) : null}
-                  {detail.status === "check_in" && myRegistration ? (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      void runAction(
-                        () =>
-                          apiFetch(`/api/tournaments/${tournamentId}/check-in`, {
-                            method: "POST",
-                            body: JSON.stringify({
-                              team_id: selectedTeamId ? Number(selectedTeamId) : null,
-                              ...(isTeamTournamentForLineup(detail) ? lineupPayload : {}),
-                            }),
-                          }),
-                        "Check-in berhasil!"
-                      )
-                    }
-                    disabled={!lineupIsValid || detail.status !== "check_in"}
-                    className="btn-secondary text-xs disabled:cursor-not-allowed disabled:opacity-50"
-                  >
-                    Check-In
-                  </button>
-                  ) : null}
                   {detail.status === "open" && myRegistration ? (
                   <button
                     type="button"
@@ -1881,9 +1855,9 @@ export default function TournamentDetailPage() {
             ) : (
               <div className="space-y-3 pr-8 text-sm text-[#9A9FA8]">
                 <h2 className="text-base font-semibold text-[#F4F6F8]">
-                  Pendaftaran &amp; Check-In
+                  Pendaftaran
                 </h2>
-                <p>Masuk ke akun Anda untuk mendaftar atau melakukan check-in turnamen.</p>
+                <p>Masuk ke akun Anda untuk mendaftar turnamen.</p>
                 <Link href="/auth/login" className="btn-primary text-xs">
                   Masuk Sekarang
                 </Link>
@@ -2024,9 +1998,6 @@ export default function TournamentDetailPage() {
               <h3 className="text-sm font-semibold text-[#F4F6F8]">
                 Daftar Peserta Terdaftar ({registrations.length})
               </h3>
-              <span className="font-mono text-[11px] text-[#636A75]">
-                Check-in: {checkedInCount}
-              </span>
             </div>
             {registrations.length === 0 ? (
               <div className="p-8 text-center text-sm text-[#636A75]">
@@ -2040,7 +2011,6 @@ export default function TournamentDetailPage() {
                       <th className="px-4 py-2.5">#</th>
                       <th className="px-4 py-2.5">Peserta / Tim</th>
                       <th className="px-4 py-2.5">IGN</th>
-                      <th className="px-4 py-2.5">Check-In</th>
                       <th className="px-4 py-2.5">Status</th>
                       <th className="px-4 py-2.5">Token</th>
                       {isMatchOfficial ? (
@@ -2097,13 +2067,6 @@ export default function TournamentDetailPage() {
                         </td>
                         <td className="px-4 py-2.5 font-mono text-[#9A9FA8]">
                           {r.in_game_id || "-"}
-                        </td>
-                        <td className="px-4 py-2.5 font-mono">
-                          {r.checked_in ? (
-                            <span className="text-[#34D399]">Ya</span>
-                          ) : (
-                            <span className="text-[#636A75]">Belum</span>
-                          )}
                         </td>
                         <td className="px-4 py-2.5">
                           <StatusBadge status={r.approval_status || "approved"} />

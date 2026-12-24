@@ -154,7 +154,7 @@ class Tournament(Base):
     game_id: Mapped[int] = mapped_column(ForeignKey("games.id"))
     organizer_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
     format: Mapped[str] = mapped_column(String(40))             # single_elimination/battle_royale_points
-    status: Mapped[str] = mapped_column(String(20), default="draft")  # draft/open/check_in/ongoing/finished/cancelled
+    status: Mapped[str] = mapped_column(String(20), default="draft")  # draft/open/ongoing/finished/cancelled
     max_participants: Mapped[int] = mapped_column(Integer, default=8)
     total_rounds: Mapped[int] = mapped_column(Integer, default=3, nullable=False)
     start_at = mapped_column(DateTime(timezone=True), nullable=True)
@@ -206,7 +206,6 @@ class Registration(Base):
     user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     team_id: Mapped[int | None] = mapped_column(ForeignKey("teams.id"), nullable=True)
     token: Mapped[str] = mapped_column(String(36), unique=True, default=lambda: str(uuid.uuid4()))
-    checked_in: Mapped[bool] = mapped_column(Boolean, default=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     approval_status: Mapped[str] = mapped_column(String(20), default="approved", nullable=False)
     in_game_id: Mapped[str | None] = mapped_column(String(50), nullable=True)

@@ -41,8 +41,8 @@ export function buildDoubleElimination(all: MatchOut[]): DoubleEliminationView {
     return live;
   }
   const isPlayed = (m: MatchOut) =>
-    // match reset Grand Final tidak punya pengumpan, pesertanya sudah terisi
-    (m.bracket === "grand_final" && m.round_number > 1) || (isLive(m, 1) && isLive(m, 2));
+    // Grand Final hanya dimainkan 1x; abaikan data lama match reset (round > 1) bila ada.
+    !(m.bracket === "grand_final" && m.round_number > 1) && isLive(m, 1) && isLive(m, 2);
 
   const visible = all.filter(isPlayed);
   const roundsOf = new Map<string, number[]>();
@@ -62,10 +62,7 @@ export function buildDoubleElimination(all: MatchOut[]): DoubleEliminationView {
       const number = (counters.get(key) ?? 0) + 1;
       counters.set(key, number);
       const stage = STAGE_CODE[m.bracket ?? ""];
-      codes.set(
-        m.id,
-        stage ? `${stage} R${round} M${number}` : round === 1 ? "GF" : "GF Reset"
-      );
+      codes.set(m.id, stage ? `${stage} R${round} M${number}` : "GF");
       return { ...m, round_number: round, match_number: number };
     });
 

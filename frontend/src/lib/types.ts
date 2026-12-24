@@ -37,7 +37,7 @@ export interface TournamentOut {
   organizer_id: number;
   organizer_name?: string | null;
   format: string;
-  status: "draft" | "open" | "check_in" | "ongoing" | "finished" | "cancelled" | string;
+  status: "draft" | "open" | "ongoing" | "finished" | "cancelled" | string;
   max_participants: number;
   start_at?: string | null;
   registration_close_at?: string | null;
@@ -73,7 +73,6 @@ export interface RegistrationOut {
   user_id?: number | null;
   team_id?: number | null;
   token?: string | null;
-  checked_in: boolean;
   is_active?: boolean;
   in_game_id?: string | null;
   participant_name?: string | null;
@@ -219,7 +218,6 @@ export interface TeamHistoryTournament {
   game_id: number;
   format: string;
   status: string;
-  checked_in: boolean;
   registered_at?: string | null;
 }
 
@@ -259,7 +257,6 @@ export interface UserHistoryTournament {
   participation_type: "individual" | "team" | string;
   team_id?: number | null;
   team_name?: string | null;
-  checked_in: boolean;
   registered_at?: string | null;
 }
 

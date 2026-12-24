@@ -28,7 +28,7 @@ from presentation.dependencies import (
 from business_logic.exceptions import InvalidInputError, NotFoundError
 from schemas.api_schemas import (
     AuditLogOut, AuditSummaryOut, BattleRoyaleCorrectionRequest, BattleRoyaleRoundOut,
-    BattleRoyaleRoundRequest, ChangePasswordRequest, ChatRoomCreate, ChatRoomOut, CheckInRequest, CommentCreate,
+    BattleRoyaleRoundRequest, ChangePasswordRequest, ChatRoomCreate, ChatRoomOut, CommentCreate,
     CommentOut, ContentReportCreate, ContentReportOut, ContentReportUpdate,
     DashboardOut, FollowOut, FollowUserOut,
     GameCreate, GameOut, GlobalSearchOut, LeaderboardRow, LikeOut, LoginRequest,
@@ -404,22 +404,6 @@ def delete_tournament_announcement(tournament_id: int, announcement_id: int, req
     _label(request, f"DELETE_ANNOUNCEMENT tournament={tournament_id} ann={announcement_id}")
     _emit(publisher, tournament_id, "announcement_deleted")
     return Response(status_code=204)
-
-
-@router.post("/tournaments/{tournament_id}/check-in", response_model=RegistrationOut, tags=["Tournaments"])
-def check_in_tournament(tournament_id: int, request: Request,
-                        body: CheckInRequest | None = None,
-                        user: User = Depends(get_current_user),
-                        svc: TournamentService = Depends(get_tournament_service)):
-    reg = svc.check_in(
-        tournament_id, user.id, team_id=body.team_id if body else None,
-        starter_user_ids=body.starter_user_ids if body else None,
-        substitute_user_ids=body.substitute_user_ids if body else None,
-        starter_guest_ids=body.starter_guest_ids if body else None,
-        substitute_guest_ids=body.substitute_guest_ids if body else None,
-    )
-    _label(request, f"CHECK_IN tournament={tournament_id}")
-    return reg
 
 
 @router.get("/tournaments/{tournament_id}/registrations", response_model=list[RegistrationOut],

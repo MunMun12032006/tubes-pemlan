@@ -10,9 +10,12 @@ export interface BracketLink {
 export function BracketConnectors({
   container,
   links,
+  gutter,
 }: {
   container: RefObject<HTMLDivElement | null>;
   links: BracketLink[];
+  /** Jika diisi, garis belok vertikal di `gutter` px sebelum kartu tujuan (menghindari menabrak kartu lain). */
+  gutter?: number;
 }) {
   const [lines, setLines] = useState<Array<{ d: string; done: boolean }>>([]);
 
@@ -35,7 +38,8 @@ export function BracketConnectors({
         const y1 = a.top + a.height / 2 - origin.top;
         const x2 = b.left - origin.left;
         const y2 = b.top + b.height / 2 - origin.top;
-        next.push({ d: `M ${x1} ${y1} H ${(x1 + x2) / 2} V ${y2} H ${x2}`, done: link.done });
+        const mid = gutter != null ? x2 - gutter : (x1 + x2) / 2;
+        next.push({ d: `M ${x1} ${y1} H ${mid} V ${y2} H ${x2}`, done: link.done });
       }
       setLines(next);
     }
@@ -46,7 +50,7 @@ export function BracketConnectors({
     observer.observe(root);
     root.querySelectorAll("[data-match-id]").forEach((el) => observer.observe(el));
     return () => observer.disconnect();
-  }, [container, links]);
+  }, [container, links, gutter]);
 
   return (
     <svg

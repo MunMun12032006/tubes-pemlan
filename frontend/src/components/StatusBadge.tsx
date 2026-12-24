@@ -23,7 +23,7 @@ export function StatusBadge({ status }: { status: string }) {
     dotClass = "bg-[#34D399]";
     textClass = "text-[#A7F3D0]";
     borderClass = "border-[#34D399]/25 bg-[#34D399]/[0.07]";
-  } else if (status === "check_in" || status === "reported" || status === "waitlisted") {
+  } else if (status === "reported" || status === "waitlisted") {
     dotClass = "bg-[#FBBF24]";
     textClass = "text-[#FDE68A]";
     borderClass = "border-[#FBBF24]/25 bg-[#FBBF24]/[0.07]";

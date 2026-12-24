@@ -10,7 +10,7 @@ from business_logic.exceptions import (
 from business_logic.notifier import INotifier
 from models import Team, TeamGuestMember, TeamInvitation, TeamJoinRequest, TeamMember
 
-ACTIVE_TOURNAMENT_STATUSES = ("open", "check_in", "ongoing")
+ACTIVE_TOURNAMENT_STATUSES = ("open", "ongoing")
 REJECT_COOLDOWN = timedelta(hours=24)
 _INVITE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 
@@ -239,7 +239,7 @@ class TeamService:
         """Buang pemain yang keluar dari lineup tersimpan, lalu isi slot inti yang kosong."""
         game = self.tournament_repo.get_game(team.game_id)
         active = {
-            t.id for t in self.team_repo.list_active_tournaments_for_team(team.id, ("open", "check_in"))
+            t.id for t in self.team_repo.list_active_tournaments_for_team(team.id, ("open",))
         }
         for reg in self.team_repo.list_team_registrations(team.id):
             if reg.tournament_id not in active or not reg.roster_snapshot:
@@ -585,7 +585,6 @@ class TeamService:
                     "game_id": t.game_id,
                     "format": t.format,
                     "status": t.status,
-                    "checked_in": reg.checked_in,
                     "registered_at": reg.created_at,
                 }
             )

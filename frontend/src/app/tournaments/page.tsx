@@ -15,7 +15,6 @@ const STATUS_FILTERS: Array<{ value: string; label: string }> = [
   { value: "all", label: "Semua" },
   { value: "ongoing", label: "Live" },
   { value: "open", label: "Open" },
-  { value: "check_in", label: "Check-In" },
   { value: "draft", label: "Draft" },
   { value: "finished", label: "Finished" },
   { value: "cancelled", label: "Cancelled" },
@@ -221,7 +220,7 @@ export default function TournamentsPage() {
             Daftar Turnamen
           </h1>
           <p className="text-sm text-[#9A9FA8]">
-            Pilih kompetisi untuk mendaftar, check-in, memantau bracket, dan melihat klasemen.
+            Pilih kompetisi untuk mendaftar, memantau bracket, dan melihat klasemen.
           </p>
         </div>
 
