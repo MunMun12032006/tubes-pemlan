@@ -418,3 +418,28 @@ class TournamentRepository:
                 seen.add(t.id)
                 result.append(t)
         return result
+
+    def list_user_snapshot_team_tournaments(
+        self, user_id: int
+    ) -> dict[int, tuple[Tournament, set[int]]]:
+        stmt = (
+            select(Tournament, Registration.team_id, Registration.roster_snapshot)
+            .join(Registration, Registration.tournament_id == Tournament.id)
+            .where(
+                Tournament.status == "finished",
+                Registration.team_id.is_not(None),
+                Registration.approval_status == "approved",
+                Registration.roster_snapshot.is_not(None),
+            )
+            .order_by(Tournament.id.desc())
+        )
+        matched: dict[int, tuple[Tournament, set[int]]] = {}
+        for t, team_id, snapshot in self.db.execute(stmt).all():
+            if not snapshot or team_id is None:
+                continue
+            if any(isinstance(item, dict) and item.get("user_id") == user_id for item in snapshot):
+                if t.id not in matched:
+                    matched[t.id] = (t, {team_id})
+                else:
+                    matched[t.id][1].add(team_id)
+        return matched

@@ -1,11 +1,13 @@
 "use client";
 
+import Link from "next/link";
 import type { MatchOut } from "@/lib/types";
 import { StatusBadge } from "./StatusBadge";
 
 interface BracketTreeProps {
   matches: MatchOut[];
   format: string;
+  isTeamTournament?: boolean;
   canInteract: boolean;
   isOrganizerOrAdmin: boolean;
   isMatchOfficial?: boolean;
@@ -24,9 +26,50 @@ interface BracketTreeProps {
   onReady?: (matchId: number) => void;
   onEditMeta?: (match: MatchOut) => void;
   onFlagMatch?: (match: MatchOut) => void;
+  onSelectTeam?: (teamId: number) => void;
 }
 
-function getParticipantLabels(m: MatchOut): {
+function ParticipantName({
+  label,
+  isTeam,
+  teamId,
+  userId,
+  onSelectTeam,
+}: {
+  label: string;
+  isTeam: boolean;
+  teamId?: number | null;
+  userId?: number | null;
+  onSelectTeam?: (teamId: number) => void;
+}) {
+  if (isTeam && teamId != null && onSelectTeam) {
+    return (
+      <button
+        type="button"
+        onClick={() => onSelectTeam(teamId)}
+        className="truncate text-left transition-colors hover:text-white hover:underline focus:outline-none focus:underline"
+      >
+        {label}
+      </button>
+    );
+  }
+  if (!isTeam && userId != null) {
+    return (
+      <Link
+        href={`/profile/${userId}`}
+        className="truncate transition-colors hover:text-white hover:underline"
+      >
+        {label}
+      </Link>
+    );
+  }
+  return <span className="truncate">{label}</span>;
+}
+
+function getParticipantLabels(
+  m: MatchOut,
+  isTeamTournament?: boolean
+): {
   isTeam: boolean;
   p1: string;
   p2: string;
@@ -36,7 +79,7 @@ function getParticipantLabels(m: MatchOut): {
   hasBothSlots: boolean;
   isBye: boolean;
 } {
-  const isTeam = Boolean(m.team1_id != null || m.team2_id != null);
+  const isTeam = isTeamTournament ?? Boolean(m.team1_id != null || m.team2_id != null);
   if (isTeam) {
     const hasBothSlots = m.team1_id != null && m.team2_id != null;
     const isBye = m.status === "verified" && !hasBothSlots;
@@ -346,6 +389,7 @@ export function BracketTree(props: BracketTreeProps) {
 function StageTree({
   matches,
   format,
+  isTeamTournament,
   canInteract,
   isOrganizerOrAdmin,
   isMatchOfficial,
@@ -364,6 +408,7 @@ function StageTree({
   onReady,
   onEditMeta,
   onFlagMatch,
+  onSelectTeam,
 }: BracketTreeProps) {
   const effectiveOfficial = isMatchOfficial ?? isOrganizerOrAdmin;
   const effectiveCanCorrect = canCorrectScore ?? isOrganizerOrAdmin;
@@ -447,7 +492,18 @@ function StageTree({
                               #{s.placement}
                             </td>
                             <td className="max-w-[140px] truncate py-1.5 text-[#E2E8F0]">
-                              {s.participant_name || `Peserta #${s.participant_id}`}
+                              <ParticipantName
+                                label={
+                                  s.participant_name ||
+                                  (isTeamTournament
+                                    ? `Team #${s.participant_id}`
+                                    : `Peserta #${s.participant_id}`)
+                                }
+                                isTeam={Boolean(isTeamTournament)}
+                                teamId={isTeamTournament ? s.participant_id : null}
+                                userId={!isTeamTournament ? s.participant_id : null}
+                                onSelectTeam={onSelectTeam}
+                              />
                             </td>
                             <td className="py-1.5 text-right text-[#9A9FA8]">{s.kills}</td>
                             <td className="py-1.5 text-right font-semibold text-[#F4F6F8]">
@@ -535,7 +591,7 @@ function StageTree({
 
                 <div className="flex flex-1 flex-col justify-around gap-5">
                   {round.matches.map((m) => {
-                    const info = getParticipantLabels(m);
+                    const info = getParticipantLabels(m, isTeamTournament);
                     return (
                       <div key={m.id} className="relative">
                         <div
@@ -575,7 +631,13 @@ function StageTree({
                                   : "text-[#E2E8F0]"
                             }`}
                           >
-                            <span className="truncate">{info.p1}</span>
+                            <ParticipantName
+                              label={info.p1}
+                              isTeam={info.isTeam}
+                              teamId={m.team1_id}
+                              userId={m.player1_id}
+                              onSelectTeam={onSelectTeam}
+                            />
                             <div className="flex shrink-0 items-center gap-1.5 font-mono tabular-nums">
                               {m.p1_ready && m.status === "pending" ? (
                                 <span className="rounded border border-[#34D399]/35 bg-[#34D399]/10 px-1 py-0.5 text-[9px] font-semibold text-[#A7F3D0]">
@@ -603,7 +665,13 @@ function StageTree({
                                   : "text-[#E2E8F0]"
                             }`}
                           >
-                            <span className="truncate">{info.p2}</span>
+                            <ParticipantName
+                              label={info.p2}
+                              isTeam={info.isTeam}
+                              teamId={m.team2_id}
+                              userId={m.player2_id}
+                              onSelectTeam={onSelectTeam}
+                            />
                             <div className="flex shrink-0 items-center gap-1.5 font-mono tabular-nums">
                               {m.p2_ready && m.status === "pending" ? (
                                 <span className="rounded border border-[#34D399]/35 bg-[#34D399]/10 px-1 py-0.5 text-[9px] font-semibold text-[#A7F3D0]">
@@ -698,7 +766,7 @@ function StageTree({
           </div>
           <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
             {round.matches.map((m) => {
-              const info = getParticipantLabels(m);
+              const info = getParticipantLabels(m, isTeamTournament);
               return (
                 <div
                   key={m.id}
@@ -731,7 +799,13 @@ function StageTree({
                             : "text-[#D4D8DF]"
                       }`}
                     >
-                      <span className="truncate">{info.p1}</span>
+                      <ParticipantName
+                        label={info.p1}
+                        isTeam={info.isTeam}
+                        teamId={m.team1_id}
+                        userId={m.player1_id}
+                        onSelectTeam={onSelectTeam}
+                      />
                       <div className="flex shrink-0 items-center gap-1.5 font-mono tabular-nums">
                         {m.p1_ready && m.status === "pending" ? (
                           <span className="rounded border border-[#34D399]/35 bg-[#34D399]/10 px-1 py-0.5 text-[9px] font-semibold text-[#A7F3D0]">
@@ -753,7 +827,13 @@ function StageTree({
                             : "text-[#D4D8DF]"
                       }`}
                     >
-                      <span className="truncate">{info.p2}</span>
+                      <ParticipantName
+                        label={info.p2}
+                        isTeam={info.isTeam}
+                        teamId={m.team2_id}
+                        userId={m.player2_id}
+                        onSelectTeam={onSelectTeam}
+                      />
                       <div className="flex shrink-0 items-center gap-1.5 font-mono tabular-nums">
                         {m.p2_ready && m.status === "pending" ? (
                           <span className="rounded border border-[#34D399]/35 bg-[#34D399]/10 px-1 py-0.5 text-[9px] font-semibold text-[#A7F3D0]">

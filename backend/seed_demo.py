@@ -203,7 +203,12 @@ def seed_demo(db: Session) -> dict[str, int]:
     games = list(db.scalars(select(Game)))
 
     def find(key: str) -> Game:
-        return next(g for g in games if key in g.name.lower())
+        matches = [g for g in games if key in g.name.lower()]
+        if key in ("mobile legends", "valorant"):
+            team_matches = [g for g in matches if g.participant_type == "team"]
+            if team_matches:
+                return team_matches[0]
+        return matches[0]
 
     users = _users(db)
     # Akun bawaan seed.py (user1..user11) juga diberi nickname.
