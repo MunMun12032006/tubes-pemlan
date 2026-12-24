@@ -153,10 +153,15 @@ def test_a3_token_privacy_dashboard_rbac_and_expired_optional_jwt(env):
         regs = client.get(f"/api/tournaments/{tid}/registrations", headers=viewer["headers"]).json()
         assert regs[0]["token"] == reg["token"]
 
-    # Dashboard RBAC: player -> 403, organizer & admin -> 200
-    assert client.get("/api/dashboard", headers=p1["headers"]).status_code == 403
-    assert client.get("/api/dashboard", headers=org["headers"]).status_code == 200
-    assert client.get("/api/dashboard", headers=admin["headers"]).status_code == 200
+    # Dashboard: tamu 401, user hanya turnamen sendiri, admin seluruh platform
+    assert client.get("/api/dashboard").status_code == 401
+    assert client.get("/api/dashboard", headers=p1["headers"]).json()["tournaments"] == 0
+    assert client.get("/api/dashboard", headers=org["headers"]).json()["tournaments"] == 1
+    assert client.get("/api/dashboard", headers=admin["headers"]).json()["users"] >= 4
+    # Ringkasan audit seluruh platform tetap khusus admin
+    assert client.get("/api/audit/summary", headers=org["headers"]).status_code == 403
+    summary = client.get("/api/audit/summary", headers=admin["headers"]).json()
+    assert summary["total_requests"] >= 5 and summary["unique_ips"] >= 1
 
     # Expired / tampered Bearer JWT on public routes succeeds as Guest (not 401)
     bad_hdr = {"Authorization": f"Bearer {create_access_token(p1['id'])}tampered"}

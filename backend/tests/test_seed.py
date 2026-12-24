@@ -83,8 +83,8 @@ def test_seed_populates_all_required_entities_and_is_idempotent():
 
         users = list(db.scalars(select(User)).all())
         roles = {u.role for u in users}
-        assert {"admin", "organizer", "player"} <= roles
-        assert sum(1 for u in users if u.role == "player") >= 10
+        assert roles == {"admin", "user"}
+        assert sum(1 for u in users if u.role == "user") >= 11
 
         assert first_counts["teams"] >= 2
         assert first_counts["team_members"] >= 10

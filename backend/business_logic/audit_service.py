@@ -24,5 +24,5 @@ class AuditService:
             "unique_ips": self.tracker.get_unique_ip_count(),
         }
 
-    def history(self, limit: int = 50):
-        return self.repository.list_recent(limit)
+    def history(self, limit: int = 50, user_id: int | None = None):
+        return self.repository.list_recent(limit, user_id=user_id)

@@ -56,7 +56,7 @@ export default function TournamentsPage() {
   const [newGameScoring, setNewGameScoring] = useState<"win_loss" | "round_score" | "battle_royale_points">("round_score");
   const [savingGame, setSavingGame] = useState(false);
 
-  const canCreate = user?.role === "organizer" || user?.role === "admin";
+  const canCreate = Boolean(user);
 
   const selectedGame = games.find((g) => g.id === gameId);
   const isBrGame = selectedGame?.scoring_type === "battle_royale_points";
@@ -320,7 +320,7 @@ export default function TournamentsPage() {
               </button>
               {showNewGame ? (
                 <div className="mt-3 space-y-3 rounded-lg border border-white/[0.1] bg-white/[0.025] p-3">
-                  <p className="text-[11px] leading-relaxed text-[#9A9FA8]">Game yang ditambahkan akan masuk ke katalog BattleHub dan bisa dipakai organizer lain.</p>
+                  <p className="text-[11px] leading-relaxed text-[#9A9FA8]">Game yang ditambahkan akan masuk ke katalog BattleHub dan bisa dipakai user lain.</p>
                   <input
                     value={newGameName}
                     onChange={(e) => setNewGameName(e.target.value)}

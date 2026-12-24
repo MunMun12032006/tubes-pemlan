@@ -16,7 +16,8 @@ class RegisterRequest(BaseModel):
     username: str = Field(min_length=3, max_length=30, pattern=r"^[A-Za-z0-9_]+$")
     email: EmailStr
     password: str = Field(min_length=8, max_length=72)
-    role: Literal["player", "organizer"] = "player"
+    # Diabaikan (klien lama); "admin" tetap ditolak. Semua akun baru ber-role "user".
+    role: Literal["user", "player", "organizer"] | None = None
 
     @field_validator("password")
     @classmethod
@@ -580,7 +581,7 @@ class ReportOut(BaseModel):
 
 
 class DashboardOut(BaseModel):
-    users: int
+    users: int | None = None  # hanya untuk admin
     tournaments: int
     tournaments_by_status: dict[str, int]
     registrations: int
@@ -712,6 +713,7 @@ class UserProfileOut(BaseModel):
     user_id: int
     username: str
     role: str
+    is_organizer: bool = False
     display_name: str | None = None
     bio: str | None = None
     avatar_url: str | None = None

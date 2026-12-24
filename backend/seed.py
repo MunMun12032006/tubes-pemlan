@@ -298,9 +298,9 @@ def seed_database(db: Session) -> dict[str, int]:
 
     # 2. Akun Demo (admin, organizer, 10 player)
     admin = _get_or_create_user(db, "admin", "admin@battlehub.id", "admin", pw_hash)
-    org = _get_or_create_user(db, "organizer1", "organizer@battlehub.id", "organizer", pw_hash)
+    org = _get_or_create_user(db, "organizer1", "organizer@battlehub.id", "user", pw_hash)
     players = [
-        _get_or_create_user(db, f"player{i}", f"player{i}@battlehub.id", "player", pw_hash)
+        _get_or_create_user(db, f"player{i}", f"player{i}@battlehub.id", "user", pw_hash)
         for i in range(1, 11)
     ]
 

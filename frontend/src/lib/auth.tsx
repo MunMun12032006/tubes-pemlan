@@ -16,7 +16,7 @@ interface AuthContextValue {
   token: string | null;
   loading: boolean;
   login: (email: string, password: string) => Promise<UserOut>;
-  register: (username: string, email: string, password: string, role?: string) => Promise<UserOut>;
+  register: (username: string, email: string, password: string) => Promise<UserOut>;
   logout: () => void;
   refreshUser: () => Promise<void>;
 }
@@ -82,10 +82,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const register = useCallback(
-    async (username: string, email: string, password: string, role = "player") => {
+    async (username: string, email: string, password: string) => {
       await apiFetch<UserOut>("/api/auth/register", {
         method: "POST",
-        body: JSON.stringify({ username: username.trim(), email: email.trim(), password, role }),
+        body: JSON.stringify({ username: username.trim(), email: email.trim(), password }),
         token: null,
       });
       return login(email, password);

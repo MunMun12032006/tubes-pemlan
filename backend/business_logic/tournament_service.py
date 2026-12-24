@@ -397,8 +397,6 @@ class TournamentService:
         organizer = self.repo.get_user(organizer_id)
         if organizer is None:
             raise NotFoundError("Pengguna tidak ditemukan")
-        if organizer.role not in ("organizer", "admin"):
-            raise PermissionDeniedError("Hanya organizer yang boleh membuat turnamen")
         game = self.repo.get_game(game_id)
         if game is None:
             raise NotFoundError(f"Game {game_id} tidak ditemukan")

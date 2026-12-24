@@ -26,6 +26,8 @@ class AuditLogRepository:
         self.db.refresh(row)
         return row
 
-    def list_recent(self, limit: int = 50) -> list[AuditLog]:
+    def list_recent(self, limit: int = 50, user_id: int | None = None) -> list[AuditLog]:
         stmt = select(AuditLog).order_by(AuditLog.id.desc()).limit(limit)
+        if user_id is not None:
+            stmt = stmt.where(AuditLog.user_id == user_id)
         return list(self.db.scalars(stmt).all())

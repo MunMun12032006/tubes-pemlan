@@ -53,7 +53,7 @@ Seluruh hak akses ditegakkan konsisten di Backend (`presentation/routes.py`, `pr
 | **Player** | Pengguna terdaftar aktif (`role = "player"`, `is_active = true`). | Mengelola profil (+ Trophy Case & akun game IGN per game), ubah password mandiri, follow/unfollow, post/komentar/like/laporkan pelanggaran (`POST /api/reports`), membuat/gabung (via `invite_code`)/keluar tim, daftar/batal/check-in turnamen (termasuk `join_code` privat, *waitlist*, dan *custom fields*), ready-up/lapor/konfirmasi/sengketa match sendiri, chat room sesuai keanggotaan, notifikasi, riwayat. **Dilarang** mengakses `/api/dashboard` dan `/api/audit/*` (`403`). |
 | **Team Captain (`leader`)** | Player/Organizer yang memiliki `team_members.role = "leader"`. | Semua hak Player + kelola tim sendiri (`invite_code`, tambah anggota via `username`, keluarkan anggota selama roster tidak terkunci di turnamen `open`/`check_in`/`ongoing`, transfer kepemimpinan `transfer-leader`, bubarkan tim jika tidak di turnamen aktif & tanpa riwayat match), daftarkan/batalkan/check-in tim ke turnamen. |
 | **Co-Organizer / Referee (`tournament_staff`)** | Staf yang ditunjuk oleh Organizer utama atau Admin pada turnamen tertentu. | `referee`: verifikasi hasil, tolak laporan (`reject`), tetapkan WO (`walkover`), atur `lobby_info`/`scheduled_at`, catat ronde BR, akses chat `match`/`tournament` terkait, dan jalankan AI Evaluator (tidak boleh mengubah status/hapus/cancel turnamen). `co_organizer`: seluruh hak operasional turnamen (termasuk ubah status, start, koreksi skor, *approve/reject* pendaftaran & *waitlist*, *pinned announcement*) kecuali menghapus turnamen & mengelola staf. **Dilarang** mendaftar sebagai peserta di turnamen tempat ia bertugas (`403`). |
-| **Organizer** | Pengguna terdaftar (`role = "organizer"`). | Semua hak Player + membuat game & turnamen (publik/privat, `total_rounds`, `has_third_place_match`, `require_approval`, `allow_waitlist`, `registration_fields`), menunjuk staf, mengelola turnamen miliknya (termasuk `cancelled` dengan alasan), dashboard, dan audit log. Boleh mendaftar di turnamen organizer lain, tetapi **dilarang** mendaftar di turnamen miliknya sendiri (`403`). |
+| **Organizer** (gelar, bukan role) | Setiap akun `role = "user"` yang membuat turnamen. | Semua user boleh membuat game & turnamen (maks. 10 per jam). Pembuat turnamen mengelola turnamennya sendiri (staf, status, `cancelled` dengan alasan), melihat dashboard & riwayat aktivitas miliknya, boleh ikut turnamen orang lain, tetapi **dilarang** mendaftar di turnamen miliknya sendiri (`403`). |
 | **Admin** | Pengelola sistem (`role = "admin"`, tidak dapat dipilih lewat registrasi publik). | Supervisi penuh atas seluruh game, tim, & turnamen (seluruh aksi override tercatat konsisten dengan `admin_override: true` di `audit_logs.details`), moderasi komunitas (hapus post/komentar melanggar & tinjau antrean `content_reports`), aktifkan/nonaktifkan akun user (`PATCH /api/admin/users/{id}/status`, dilarang menonaktifkan diri sendiri), dashboard & audit log. **Dilarang** mendaftar sebagai peserta turnamen (`403`). |
 
 ---
@@ -61,7 +61,7 @@ Seluruh hak akses ditegakkan konsisten di Backend (`presentation/routes.py`, `pr
 ## 6. Ruang Lingkup Sistem (*In Scope* — Implementasi Aktual)
 
 ### 6.1 Autentikasi, Keamanan & Manajemen Akun
-- Register (`player`/`organizer`, `admin` ditolak), Login JWT HS256 (masa berlaku via `ACCESS_TOKEN_MINUTES`), `GET /api/auth/me`, dan ubah password mandiri (`POST /api/auth/change-password`).
+- Register (semua akun ber-`role` `user`; `admin` tidak bisa dipilih), Login JWT HS256 (masa berlaku via `ACCESS_TOKEN_MINUTES`), `GET /api/auth/me`, dan ubah password mandiri (`POST /api/auth/change-password`).
 - **Rate Limiting Auth:** *Sliding window rate limiter* (interface `IRateLimiter` siap ditukar Redis) pada `POST /api/auth/login` (maks **10 percobaan / 60 detik** per IP+email → `429`) dan `POST /api/auth/register` (maks **5 percobaan / 60 detik** per IP → `429`).
 - **Status Akun (`users.is_active`):** Login dan `get_current_user()` menolak akun nonaktif dengan `403 PermissionDeniedError`. Admin mengelola status akun melalui `PATCH /api/admin/users/{user_id}/status`.
 - **Handling Token Aman di Frontend:** `get_optional_current_user` mengembalikan `None` saat JWT kedaluwarsa sehingga rute publik tetap berjalan normal. `AuthProvider` hanya menghapus token dari `localStorage` pada respons `401` (bukan saat error jaringan/`503`), dan menyinkronkan logout melalui event `battlehub:unauthorized`.
@@ -120,7 +120,7 @@ Seluruh hak akses ditegakkan konsisten di Backend (`presentation/routes.py`, `pr
 ### 6.7 AI Evaluator, Retry/Fallback, Dashboard, Laporan & Audit Log
 - `IAIEvaluator` + `GradingSummary` (Pydantic) + `ResilientCaller` (maks 3 retry exponential backoff untuk `TransientServiceError`) + `LocalRuleFallbackEvaluator` (`source: "fallback"`) + structured JSON log di `logs/*.json`.
 - Evaluasi registrasi **tim-aware** (memeriksa `team_name`, `leader_email`, `member_count >= team_size`, dan kelengkapan IGN roster) serta `allow_draw=True` untuk laporan seri Round Robin.
-- `GET /api/dashboard` dikunci untuk `organizer` dan `admin`. Ekspor leaderboard CSV/JSON (`IDataExporter`) dan laporan ringkasan (`IReportGenerator`).
+- `GET /api/dashboard` untuk semua user yang login: admin melihat seluruh platform, user hanya turnamen buatannya. Riwayat audit user hanya aktivitasnya sendiri; ringkasan audit khusus `admin`. Ekspor leaderboard CSV/JSON (`IDataExporter`) dan laporan ringkasan (`IReportGenerator`).
 - `MemoryLogTracker` + tabel `audit_logs` (termasuk kolom JSON `details` berisi `old_value`, `new_value`, `reason`, dan `admin_override`).
 
 ### 6.8 Frontend Web (Next.js App Router + TypeScript + Tailwind CSS)
@@ -164,7 +164,7 @@ Legenda status terhadap codebase aktual: **✅ Selesai & Terverifikasi**
 ### 8.1 Autentikasi, Profil & Follow
 | ID | Kebutuhan Fungsional | Aktor | Status |
 | :--- | :--- | :--- | :---: |
-| FR-01 | Registrasi akun (`username`, `email`, `password`, `role`: `player`/`organizer`) dengan bcrypt hash, cek duplikasi, & rate limit 5/60s. | Guest | ✅ |
+| FR-01 | Registrasi akun (`username`, `email`, `password`) dengan bcrypt hash, cek duplikasi, & rate limit 5/60s. | Guest | ✅ |
 | FR-02 | Login JWT HS256 berbatas waktu, cek `is_active`, pesan error seragam, & rate limit 10/60s. | Guest | ✅ |
 | FR-03 | Endpoint akun aktif (`GET /api/auth/me`). | Authenticated | ✅ |
 | FR-04 | Lihat & perbarui profil gamer (`display_name`, `bio`, `avatar_url`, `favorite_game_id`), statistik, `is_following`, & Trophy Case. | Player, Organizer | ✅ |

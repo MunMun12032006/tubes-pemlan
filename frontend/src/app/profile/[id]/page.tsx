@@ -223,7 +223,8 @@ export default function UserProfilePage() {
               ) : null}
             </div>
             <div className="mt-0.5 font-mono text-xs text-[#636A75]">
-              @{profile.username} · {profile.role}
+              @{profile.username}
+              {profile.role === "admin" ? " · Admin" : profile.is_organizer ? " · Organizer" : ""}
             </div>
             {profile.bio ? <p className="mt-2 text-sm text-[#9A9FA8]">{profile.bio}</p> : null}
             <div className="mt-3 flex flex-wrap gap-5 font-mono text-xs tabular-nums text-[#9A9FA8]">

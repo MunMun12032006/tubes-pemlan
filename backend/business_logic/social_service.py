@@ -94,6 +94,7 @@ class SocialService:
             "user_id": user.id,
             "username": user.username,
             "role": user.role,
+            "is_organizer": self.tournament_repo.has_hosted_tournament(user.id),
             "display_name": profile.display_name if profile else None,
             "bio": profile.bio if profile else None,
             "avatar_url": profile.avatar_url if profile else None,
