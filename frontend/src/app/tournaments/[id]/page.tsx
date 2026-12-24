@@ -23,9 +23,12 @@ import type {
 import { BracketTree } from "@/components/BracketTree";
 import { GameBadge } from "@/components/GameBadge";
 import { StatusBadge } from "@/components/StatusBadge";
+import { ConfirmDialog, type Confirmation } from "@/components/ConfirmDialog";
+import { ManagePanel } from "@/components/tournament/ManagePanel";
+import { MyMatches } from "@/components/tournament/MyMatches";
 import { TeamModal } from "@/components/TeamModal";
 
-type TabId = "bracket" | "standings" | "register" | "rules";
+type TabId = "info" | "peserta" | "bracket" | "klasemen" | "kelola";
 
 interface BrFormRow {
   participant_id: number;
@@ -49,7 +52,7 @@ export default function TournamentDetailPage() {
   const tournamentId = Number(params.id);
   const { user } = useAuth();
 
-  const [activeTab, setActiveTab] = useState<TabId>("bracket");
+  const [activeTab, setActiveTab] = useState<TabId>("info");
   const [detail, setDetail] = useState<TournamentDetailOut | null>(null);
   const [registrations, setRegistrations] = useState<RegistrationOut[]>([]);
   const [matches, setMatches] = useState<MatchOut[]>([]);
@@ -59,6 +62,7 @@ export default function TournamentDetailPage() {
   const [myTeams, setMyTeams] = useState<TeamOut[]>([]);
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState<string | null>(null);
+  const [confirm, setConfirm] = useState<Confirmation | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   // Registration form
@@ -89,10 +93,6 @@ export default function TournamentDetailPage() {
   const [metaRoomId, setMetaRoomId] = useState("");
   const [metaPassword, setMetaPassword] = useState("");
   const [metaServer, setMetaServer] = useState("");
-
-  // Cancel tournament form
-  const [showCancelForm, setShowCancelForm] = useState(false);
-  const [cancelReason, setCancelReason] = useState("");
 
   // Report / Correct score form
   const [reportMatchId, setReportMatchId] = useState<number | null>(null);
@@ -129,7 +129,6 @@ export default function TournamentDetailPage() {
   const isMatchOfficial = Boolean(
     isCoOrganizerOrHigher || detail?.my_staff_role === "referee"
   );
-  const isOrganizerOrAdmin = isCoOrganizerOrHigher;
   const myTeamIds = useMemo(() => {
     if (!user) return [];
     const ids = new Set<number>(myTeams.map((t) => t.id));
@@ -172,7 +171,7 @@ export default function TournamentDetailPage() {
         setAnnouncements(annList);
         if (user) {
           const [teams, accs] = await Promise.all([
-            apiFetch<TeamOut[]>("/api/teams"),
+            apiFetch<TeamOut[]>("/api/teams?mine=true"),
             apiFetch<UserGameAccountOut[]>(`/api/users/${user.id}/game-accounts`, { token: null }),
           ]);
           setMyTeams(teams.filter((t) => t.game_id === d.game_id && t.leader_id === user.id));
@@ -598,18 +597,6 @@ export default function TournamentDetailPage() {
     );
   }
 
-  async function handleCancelTournament(e: FormEvent) {
-    e.preventDefault();
-    await runAction(async () => {
-      await apiFetch(`/api/tournaments/${tournamentId}/status`, {
-        method: "POST",
-        body: JSON.stringify({ status: "cancelled", reason: cancelReason.trim() }),
-      });
-      setShowCancelForm(false);
-      setCancelReason("");
-    }, "Turnamen berhasil dibatalkan.");
-  }
-
   async function handleEvaluateMatch(matchId: number) {
     setError(null);
     setAiResult(null);
@@ -680,12 +667,41 @@ export default function TournamentDetailPage() {
   const checkedInCount = registrations.filter((r) => r.checked_in).length;
   const isTeamTournament = detail.game.participant_type === "team";
 
+  const isOfficial = isMatchOfficial;
+  const myRegistration = user
+    ? registrations.find(
+        (r) => r.user_id === user.id || (r.team_id != null && myTeamIds.includes(r.team_id))
+      )
+    : undefined;
+  const approval = myRegistration?.approval_status ?? "approved";
   const tabs: Array<{ id: TabId; label: string; count?: number }> = [
-    { id: "bracket", label: "Bracket & Match", count: matches.length },
-    { id: "standings", label: "Klasemen", count: leaderboard.length },
-    { id: "register", label: "Pendaftaran & Check-In", count: registrations.length },
-    { id: "rules", label: "Aturan & Info" },
+    { id: "info", label: "Ringkasan" },
+    { id: "peserta", label: "Peserta", count: registrations.length },
+    { id: "bracket", label: "Bracket", count: matches.length },
+    { id: "klasemen", label: "Klasemen" },
+    ...(isCoOrganizerOrHigher ? [{ id: "kelola" as const, label: "Kelola" }] : []),
   ];
+
+  // satu tombol utama sesuai status peserta
+  let primary: { label: string; tab?: TabId } | null = null;
+  if (isOfficial) {
+    primary = isCoOrganizerOrHigher ? { label: "Kelola turnamen", tab: "kelola" } : null;
+  } else if (myRegistration?.team_id != null && !myTeams.some((t) => t.id === myRegistration.team_id)) {
+    // anggota biasa: pendaftaran dan check-in dilakukan kapten
+    primary = { label: detail.status === "ongoing" ? "Lihat match saya" : "Tim sudah terdaftar",
+      tab: detail.status === "ongoing" ? "bracket" : undefined };
+  } else if (myRegistration) {
+    if (approval === "pending") primary = { label: "Menunggu persetujuan" };
+    else if (approval === "waitlisted") primary = { label: "Masuk daftar tunggu" };
+    else if (approval === "rejected")
+      primary = detail.status === "open" ? { label: "Daftar ulang", tab: "info" } : { label: "Pendaftaran ditolak" };
+    else if (detail.status === "check_in")
+      primary = myRegistration.checked_in ? { label: "Sudah check-in" } : { label: "Check-in sekarang", tab: "info" };
+    else if (detail.status === "ongoing") primary = { label: "Lihat match saya", tab: "bracket" };
+    else if (detail.status === "open") primary = { label: "Terdaftar, atur pendaftaran", tab: "info" };
+  } else if (detail.status === "open") {
+    primary = { label: "Daftar", tab: "info" };
+  }
 
   const woOptions = walkoverMatch
     ? walkoverMatch.team1_id != null || walkoverMatch.team2_id != null
@@ -826,22 +842,16 @@ export default function TournamentDetailPage() {
               <Link2 className="h-3.5 w-3.5" />
               Salin Link
             </button>
-            <button
-              type="button"
-              onClick={() => handleExport("csv")}
-              className="btn-secondary h-8 px-3 text-xs"
-            >
-              <Download className="h-3.5 w-3.5" />
-              Export CSV
-            </button>
-            <button
-              type="button"
-              onClick={() => handleExport("json")}
-              className="btn-secondary h-8 px-3 text-xs"
-            >
-              <Download className="h-3.5 w-3.5" />
-              Export JSON
-            </button>
+            {primary ? (
+              <button
+                type="button"
+                disabled={!primary.tab}
+                onClick={() => primary?.tab && setActiveTab(primary.tab)}
+                className="btn-primary h-8 px-4 text-xs disabled:opacity-60"
+              >
+                {primary.label}
+              </button>
+            ) : null}
           </div>
         </div>
 
@@ -1016,6 +1026,9 @@ export default function TournamentDetailPage() {
       {/* Tab 1: Bracket & Match */}
       {activeTab === "bracket" ? (
         <div className="space-y-5">
+          {user ? (
+            <MyMatches matches={matches} userId={user.id} teamIds={myTeamIds} onReport={(m) => openReportForm(m.id)} />
+          ) : null}
           <BracketTree
             matches={matches}
             format={detail.format}
@@ -1482,7 +1495,7 @@ export default function TournamentDetailPage() {
       ) : null}
 
       {/* Tab 2: Standings */}
-      {activeTab === "standings" ? (
+      {activeTab === "klasemen" ? (
         <div className="space-y-3">
           {leaderboard.length === 0 ? (
             <div className="surface-panel p-8 text-center text-sm text-[#636A75]">
@@ -1553,10 +1566,11 @@ export default function TournamentDetailPage() {
       ) : null}
 
       {/* Tab 3: Registration & Organizer Controls */}
-      {activeTab === "register" ? (
-        <div className="space-y-6">
-          <div className="grid gap-6 lg:grid-cols-2">
-            {user ? (
+      <ConfirmDialog value={confirm} onClose={() => setConfirm(null)} />
+
+      {activeTab === "info" && !isOfficial && (detail.status === "open" || detail.status === "check_in") ? (
+        <div className="max-w-2xl">
+          {user ? (
               <form onSubmit={handleRegister} className="card space-y-4">
                 <h2 className="text-base font-semibold text-[#F4F6F8]">
                   Pendaftaran &amp; Check-In
@@ -1696,9 +1710,12 @@ export default function TournamentDetailPage() {
                   </div>
                 ) : null}
                 <div className="flex flex-wrap gap-2">
+                  {detail.status === "open" ? (
                   <button type="submit" disabled={!lineupIsValid || detail.status !== "open"} className="btn-primary text-xs disabled:cursor-not-allowed disabled:opacity-50">
                     {registrations.some((registration) => registration.team_id === selectedTeamId) ? "Simpan Lineup" : "Daftar Turnamen"}
                   </button>
+                  ) : null}
+                  {detail.status === "check_in" && myRegistration ? (
                   <button
                     type="button"
                     onClick={() =>
@@ -1719,23 +1736,29 @@ export default function TournamentDetailPage() {
                   >
                     Check-In
                   </button>
+                  ) : null}
+                  {detail.status === "open" && myRegistration ? (
                   <button
                     type="button"
                     onClick={() =>
-                      void runAction(
-                        () => {
-                          const qs = selectedTeamId ? `?team_id=${selectedTeamId}` : "";
-                          return apiFetch(`/api/tournaments/${tournamentId}/register${qs}`, {
-                            method: "DELETE",
-                          });
-                        },
-                        "Pendaftaran dibatalkan."
-                      )
+                      setConfirm({
+                        title: "Batalkan pendaftaran?",
+                        body: "Slot dilepas dan bisa diambil peserta lain.",
+                        action: "Batalkan pendaftaran",
+                        run: () =>
+                          void runAction(() => {
+                            const qs = selectedTeamId ? `?team_id=${selectedTeamId}` : "";
+                            return apiFetch(`/api/tournaments/${tournamentId}/register${qs}`, {
+                              method: "DELETE",
+                            });
+                          }, "Pendaftaran dibatalkan."),
+                      })
                     }
                     className="btn-secondary text-xs text-[#FF858F] hover:border-[#FF4655]/40"
                   >
                     Batal Daftar
                   </button>
+                  ) : null}
                 </div>
               </form>
             ) : (
@@ -1746,148 +1769,21 @@ export default function TournamentDetailPage() {
                 </Link>
               </div>
             )}
+        </div>
+      ) : null}
 
-            {isOrganizerOrAdmin ? (
-              <div className="card space-y-4">
-                <div className="flex items-center justify-between">
-                  <h2 className="text-base font-semibold text-[#F4F6F8]">
-                    Kontrol Organizer / Admin
-                  </h2>
-                  <StatusBadge status={detail.status} />
-                </div>
+      {activeTab === "kelola" && isCoOrganizerOrHigher ? (
+        <ManagePanel
+          detail={detail}
+          registrations={registrations}
+          matches={matches}
+          runAction={runAction}
+          onExport={handleExport}
+        />
+      ) : null}
 
-                {detail.status === "finished" || detail.status === "cancelled" ? (
-                  <p className="text-xs text-[#9A9FA8]">
-                    Turnamen berstatus <strong>{detail.status}</strong> (final). Tidak ada transisi
-                    status lanjutan.
-                  </p>
-                ) : (
-                  <div className="flex flex-wrap gap-2">
-                    {detail.status === "draft" ? (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          void runAction(
-                            () =>
-                              apiFetch(`/api/tournaments/${tournamentId}/status`, {
-                                method: "POST",
-                                body: JSON.stringify({ status: "open" }),
-                              }),
-                            "Pendaftaran turnamen dibuka."
-                          )
-                        }
-                        className="btn-primary px-3 py-1.5 text-xs"
-                      >
-                        Buka Pendaftaran (open)
-                      </button>
-                    ) : null}
-
-                    {detail.status === "open" ? (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          void runAction(
-                            () =>
-                              apiFetch(`/api/tournaments/${tournamentId}/status`, {
-                                method: "POST",
-                                body: JSON.stringify({ status: "check_in" }),
-                              }),
-                            "Tahap check-in dibuka."
-                          )
-                        }
-                        className="btn-secondary px-3 py-1.5 text-xs"
-                      >
-                        Buka Check-In
-                      </button>
-                    ) : null}
-
-                    {detail.status === "open" || detail.status === "check_in" ? (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          void runAction(
-                            () =>
-                              apiFetch(`/api/tournaments/${tournamentId}/start`, {
-                                method: "POST",
-                              }),
-                            "Turnamen dimulai & bracket dibuat!"
-                          )
-                        }
-                        className="btn-crimson px-3 py-1.5 text-xs"
-                      >
-                        Start Turnamen
-                      </button>
-                    ) : null}
-
-                    {detail.status === "ongoing" ? (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          void runAction(
-                            () =>
-                              apiFetch(`/api/tournaments/${tournamentId}/status`, {
-                                method: "POST",
-                                body: JSON.stringify({ status: "finished" }),
-                              }),
-                            "Turnamen selesai!"
-                          )
-                        }
-                        className="btn-primary px-3 py-1.5 text-xs"
-                      >
-                        Selesaikan Turnamen (finished)
-                      </button>
-                    ) : null}
-
-                    <button
-                      type="button"
-                      onClick={() => setShowCancelForm((v) => !v)}
-                      className="btn-secondary px-3 py-1.5 text-xs text-[#FF858F] hover:border-[#FF4655]/40"
-                    >
-                      Batalkan Turnamen
-                    </button>
-                  </div>
-                )}
-
-                {showCancelForm ? (
-                  <form
-                    onSubmit={handleCancelTournament}
-                    className="space-y-2.5 rounded-md border border-[#FF4655]/30 bg-[#FF4655]/[0.06] p-3"
-                  >
-                    <label className="block text-xs text-[#FF858F]">
-                      Alasan Pembatalan Turnamen (wajib 5-300 karakter)
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      minLength={5}
-                      maxLength={300}
-                      value={cancelReason}
-                      onChange={(e) => setCancelReason(e.target.value)}
-                      className="input-field text-xs"
-                      placeholder="Contoh: Jumlah peserta tidak memenuhi kuota minimum"
-                    />
-                    <div className="flex gap-2">
-                      <button type="submit" className="btn-crimson text-xs">
-                        Konfirmasi Batalkan
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setShowCancelForm(false)}
-                        className="btn-secondary text-xs"
-                      >
-                        Batal
-                      </button>
-                    </div>
-                  </form>
-                ) : null}
-
-                <div className="font-mono text-xs text-[#636A75]">
-                  Total terdaftar: {registrations.length} · Check-in: {checkedInCount}
-                </div>
-              </div>
-            ) : null}
-          </div>
-
+      {activeTab === "peserta" ? (
+        <div className="space-y-6">
           {/* Registered Participants Table */}
           <div className="surface-panel overflow-hidden">
             <div className="flex items-center justify-between border-b border-white/[0.08] px-5 py-3">
@@ -2064,7 +1960,7 @@ export default function TournamentDetailPage() {
       ) : null}
 
       {/* Tab 4: Rules & Info */}
-      {activeTab === "rules" ? (
+      {activeTab === "info" ? (
         <div className="grid gap-6 lg:grid-cols-2">
           <div className="card space-y-3">
             <h2 className="text-sm font-semibold text-[#F4F6F8]">Deskripsi Turnamen</h2>

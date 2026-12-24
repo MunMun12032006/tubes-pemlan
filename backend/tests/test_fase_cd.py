@@ -232,10 +232,10 @@ def test_enriched_matches_filters_and_profile_is_following():
     ).json()
 
     # Pagination & filtering on GET /api/tournaments
-    assert len(client.get(f"/api/tournaments?game_id={g_br['id']}").json()) == 1
-    assert len(client.get("/api/tournaments?q=alpha").json()) == 1
-    assert len(client.get("/api/tournaments?limit=1&offset=0").json()) == 1
-    assert len(client.get("/api/tournaments?limit=1&offset=1").json()) == 1
+    assert len(client.get(f"/api/tournaments?game_id={g_br['id']}", headers=org["headers"]).json()) == 1
+    assert len(client.get("/api/tournaments?q=alpha", headers=org["headers"]).json()) == 1
+    assert len(client.get("/api/tournaments?limit=1&offset=0", headers=org["headers"]).json()) == 1
+    assert len(client.get("/api/tournaments?limit=1&offset=1", headers=org["headers"]).json()) == 1
 
     # Open, register, start, report & verify match -> check enriched MatchOut
     client.post(f"/api/tournaments/{t1['id']}/status", headers=org["headers"], json={"status": "open"})

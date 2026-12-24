@@ -1,4 +1,4 @@
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session, joinedload
 
 from models import (
@@ -57,8 +57,22 @@ class TournamentRepository:
         q: str | None = None,
         limit: int = 100,
         offset: int = 0,
+        viewer_id: int | None = None,
+        see_all: bool = True,
     ) -> list[Tournament]:
         stmt = select(Tournament)
+        if not see_all:
+            visible = [and_(Tournament.status != "draft", Tournament.is_private.is_(False))]
+            if viewer_id is not None:
+                my_teams = select(TeamMember.team_id).where(TeamMember.user_id == viewer_id)
+                visible += [
+                    Tournament.organizer_id == viewer_id,
+                    Tournament.id.in_(select(TournamentStaff.tournament_id).where(
+                        TournamentStaff.user_id == viewer_id)),
+                    Tournament.id.in_(select(Registration.tournament_id).where(or_(
+                        Registration.user_id == viewer_id, Registration.team_id.in_(my_teams)))),
+                ]
+            stmt = stmt.where(or_(*visible))
         if game_id is not None:
             stmt = stmt.where(Tournament.game_id == game_id)
         if status:

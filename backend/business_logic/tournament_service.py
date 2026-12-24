@@ -1222,9 +1222,18 @@ class TournamentService:
         q: str | None = None,
         limit: int = 100,
         offset: int = 0,
+        viewer=None,
     ):
         return self.repo.list_tournaments(
-            game_id=game_id, status=status, q=q, limit=limit, offset=offset
+            game_id=game_id, status=status, q=q, limit=limit, offset=offset,
+            viewer_id=viewer.id if viewer else None,
+            see_all=viewer is not None and viewer.role == "admin",
+        )
+
+    def is_official(self, t: Tournament, viewer) -> bool:
+        return viewer is not None and (
+            viewer.role == "admin" or viewer.id == t.organizer_id
+            or self.repo.get_staff(t.id, viewer.id) is not None
         )
 
     def count_participants(self, tournament_id: int) -> int:
@@ -1391,9 +1400,18 @@ class TournamentService:
             )
         return enriched
 
-    def list_matches_enriched(self, tournament_id: int) -> list[dict]:
+    def list_matches_enriched(self, tournament_id: int, viewer=None) -> list[dict]:
+        """Info lobby hanya untuk panitia dan peserta match itu sendiri."""
         t = self._get_tournament(tournament_id)
-        return self.enrich_matches(self.repo.list_matches(tournament_id), tournament=t)
+        matches = self.repo.list_matches(tournament_id)
+        rows = self.enrich_matches(matches, tournament=t)
+        if self.is_official(t, viewer):
+            return rows
+        is_team = self._is_team_tournament(t)
+        for match, row in zip(matches, rows):
+            if viewer is None or self._match_side(is_team, match, viewer.id) is None:
+                row["lobby_info"] = None
+        return rows
 
     # ---------- update / delete ----------
     def update_tournament(self, tournament_id: int, actor_id: int, changes: dict) -> Tournament:

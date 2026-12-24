@@ -163,8 +163,8 @@ def test_create_tournament_201_and_invalid_422(client):
 def test_list_and_detail_and_not_found(client):
     org = signup(client, "org1", "organizer")
     t = make_tournament(client, org, make_game(client, org))
-    assert len(client.get("/api/tournaments").json()) == 1
-    detail = client.get(f"/api/tournaments/{t['id']}").json()
+    assert len(client.get("/api/tournaments", headers=org["headers"]).json()) == 1
+    detail = client.get(f"/api/tournaments/{t['id']}", headers=org["headers"]).json()
     assert detail["game"]["name"] == "Street Fighter" and detail["participants"] == 0
     assert client.get("/api/tournaments/999").status_code == 404
 
@@ -503,5 +503,7 @@ def test_tournament_shows_organizer_name(client):
     host = signup(client, "panitia_01")
     t = make_tournament(client, host, make_game(client, host))
     assert t["organizer_name"] == "panitia_01"
+    assert client.post(f"/api/tournaments/{t['id']}/status", json={"status": "open"},
+                       headers=host["headers"]).status_code == 200
     assert client.get("/api/tournaments").json()[0]["organizer_name"] == "panitia_01"
     assert client.get(f"/api/tournaments/{t['id']}").json()["organizer_name"] == "panitia_01"

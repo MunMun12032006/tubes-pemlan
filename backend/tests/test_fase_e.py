@@ -376,10 +376,10 @@ def test_e4_third_place_match_and_private_join_code():
     ).json()
     assert t["join_code"] == "SECRET2026"
 
+    client.post(f"/api/tournaments/{t['id']}/status", json={"status": "open"}, headers=org["headers"])
     guest_det = client.get(f"/api/tournaments/{t['id']}").json()
     assert guest_det["join_code"] is None
-    list_item = client.get("/api/tournaments").json()[0]
-    assert list_item["join_code"] is None
+    assert client.get("/api/tournaments").json() == []  # privat tidak terdaftar publik
     org_det = client.get(f"/api/tournaments/{t['id']}", headers=org["headers"]).json()
     assert org_det["join_code"] == "SECRET2026"
 
@@ -483,7 +483,7 @@ def test_e5_global_search_and_content_reports():
     res = client.get("/api/search?q=phoenix")
     assert res.status_code == 200, res.text
     data = res.json()
-    assert len(data["tournaments"]) == 1 and data["tournaments"][0]["join_code"] is None
+    assert data["tournaments"] == []  # draft privat tidak muncul di pencarian
     assert len(data["teams"]) == 1 and data["teams"][0]["tag"] == "PHX"
     assert len(data["users"]) == 1 and data["users"][0]["username"] == "phoenix_ace"
 

@@ -21,8 +21,19 @@ const STATUS_FILTERS: Array<{ value: string; label: string }> = [
   { value: "cancelled", label: "Cancelled" },
 ];
 
+function sortByClosing(list: TournamentOut[]): TournamentOut[] {
+  const key = (t: TournamentOut) =>
+    t.status === "open" && t.registration_close_at
+      ? Date.parse(t.registration_close_at)
+      : t.status === "open"
+        ? Number.MAX_SAFE_INTEGER - 1
+        : Number.MAX_SAFE_INTEGER;
+  return [...list].sort((a, b) => key(a) - key(b) || b.id - a.id);
+}
+
 export default function TournamentsPage() {
   const { user } = useAuth();
+  const [step, setStep] = useState(1);
   const [tournaments, setTournaments] = useState<TournamentOut[]>([]);
   const [games, setGames] = useState<GameOut[]>([]);
   const [statusFilter, setStatusFilter] = useState<string>("all");
@@ -86,7 +97,7 @@ export default function TournamentsPage() {
       if (gameFilter !== "all") qs.set("game_id", gameFilter);
       if (searchQuery.trim()) qs.set("q", searchQuery.trim());
       const query = qs.toString() ? `?${qs.toString()}` : "";
-      const tList = await apiFetch<TournamentOut[]>(`/api/tournaments${query}`, { token: null });
+      const tList = await apiFetch<TournamentOut[]>(`/api/tournaments${query}`);
       setTournaments(tList);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Gagal memuat daftar turnamen.");
@@ -284,10 +295,22 @@ export default function TournamentsPage() {
       ) : null}
 
       {showCreate && canCreate ? (
-        <form onSubmit={handleCreate} className="card-elevated space-y-4">
+        <form
+          onSubmit={(e) => {
+            if (step < 3) {
+              e.preventDefault();
+              setStep(step + 1);
+              return;
+            }
+            setStep(1);
+            void handleCreate(e);
+          }} className="card-elevated space-y-4">
           <h2 className="text-sm font-semibold text-[#F4F6F8]">Buat Turnamen Baru</h2>
+          <p className="text-xs text-[#9A9FA8]">
+            Langkah {step} dari 3: {["Game dan format", "Jadwal dan slot", "Aturan dan pratinjau"][step - 1]}
+          </p>
           <div className="grid gap-4 sm:grid-cols-2">
-            <div>
+            <div hidden={step !== 1}>
               <label className="mb-1 block text-xs text-[#9A9FA8]">Nama Turnamen</label>
               <input
                 type="text"
@@ -298,7 +321,7 @@ export default function TournamentsPage() {
                 className="input-field"
               />
             </div>
-            <div>
+            <div hidden={step !== 1}>
               <label className="mb-1 block text-xs text-[#9A9FA8]">Game</label>
               <select
                 value={gameId}
@@ -350,7 +373,7 @@ export default function TournamentsPage() {
                 </div>
               ) : null}
             </div>
-            <div>
+            <div hidden={step !== 1}>
               <label className="mb-1 block text-xs text-[#9A9FA8]">Format</label>
               {isBrGame ? (
                 <p className="input-field">Battle Royale Points</p>
@@ -380,7 +403,7 @@ export default function TournamentsPage() {
                 </div>
               )}
             </div>
-            <div>
+            <div hidden={step !== 2}>
               <label className="mb-1 block text-xs text-[#9A9FA8]">Maks Peserta</label>
               <input
                 type="number"
@@ -392,7 +415,7 @@ export default function TournamentsPage() {
               />
             </div>
             {format === "battle_royale_points" ? (
-              <div>
+              <div hidden={step !== 2}>
                 <label className="mb-1 block text-xs text-[#9A9FA8]">
                   Jumlah Ronde Battle Royale (1-12)
                 </label>
@@ -406,7 +429,7 @@ export default function TournamentsPage() {
                 />
               </div>
             ) : null}
-            <div>
+            <div hidden={step !== 2}>
               <label className="mb-1 block text-xs text-[#9A9FA8]">
                 Jadwal Mulai Turnamen (opsional)
               </label>
@@ -417,7 +440,7 @@ export default function TournamentsPage() {
                 className="input-field font-mono text-xs"
               />
             </div>
-            <div>
+            <div hidden={step !== 2}>
               <label className="mb-1 block text-xs text-[#9A9FA8]">
                 Batas Tutup Pendaftaran (opsional)
               </label>
@@ -429,7 +452,7 @@ export default function TournamentsPage() {
               />
             </div>
           </div>
-          <div>
+          <div hidden={step !== 3}>
             <label className="mb-1 block text-xs text-[#9A9FA8]">Deskripsi</label>
             <input
               type="text"
@@ -438,7 +461,7 @@ export default function TournamentsPage() {
               className="input-field"
             />
           </div>
-          <div>
+          <div hidden={step !== 3}>
             <label className="mb-1 block text-xs text-[#9A9FA8]">Aturan Turnamen</label>
             <textarea
               rows={2}
@@ -447,7 +470,7 @@ export default function TournamentsPage() {
               className="input-field"
             />
           </div>
-          <div className="grid gap-3 rounded-lg border border-white/[0.08] bg-white/[0.02] p-3.5 sm:grid-cols-2">
+          <div hidden={step !== 3} className={step === 3 ? "grid gap-3 rounded-lg border border-white/[0.08] bg-white/[0.02] p-3.5 sm:grid-cols-2" : ""}>
             {format === "single_elimination" ? (
               <label className="flex items-center gap-2 text-xs text-[#D4D8DF]">
                 <input
@@ -499,7 +522,7 @@ export default function TournamentsPage() {
               </div>
             ) : null}
           </div>
-          <div className="space-y-2 rounded-lg border border-white/[0.08] bg-white/[0.02] p-3.5">
+          <div hidden={step !== 3} className="space-y-2 rounded-lg border border-white/[0.08] bg-white/[0.02] p-3.5">
             <div className="flex items-center justify-between">
               <span className="text-xs font-medium text-[#D4D8DF]">
                 Field Registrasi Tambahan ({regFields.length}/10)
@@ -568,9 +591,31 @@ export default function TournamentsPage() {
               </div>
             ))}
           </div>
-          <button type="submit" disabled={creating} className="btn-primary text-xs">
+          {step === 3 ? (
+            <p className="rounded-md border border-white/[0.08] p-3 text-xs text-[#D4D8DF]">
+              Pratinjau: <strong>{name}</strong>, {formatTournamentFormat(isBrGame ? "battle_royale_points" : format)}, maksimal{" "}
+              {maxParticipants} peserta.
+            </p>
+          ) : null}
+          <div className="flex gap-2">
+            {step > 1 ? (
+              <button type="button" onClick={() => setStep(step - 1)} className="btn-secondary text-xs">Kembali</button>
+            ) : null}
+            {step < 3 ? (
+              <button
+                key="next"
+                type="button"
+                onClick={(e) => e.currentTarget.form?.reportValidity() && setStep(step + 1)}
+                className="btn-primary text-xs"
+              >
+                Lanjut
+              </button>
+            ) : (
+              <button key="submit" type="submit" disabled={creating} className="btn-primary text-xs">
             {creating ? "Menyimpan..." : "Simpan Turnamen"}
           </button>
+            )}
+          </div>
         </form>
       ) : null}
 
@@ -586,7 +631,7 @@ export default function TournamentsPage() {
         </div>
       ) : (
         <div className="space-y-2.5">
-          {tournaments.map((t) => {
+          {sortByClosing(tournaments).map((t) => {
             const gameName = gameMap.get(t.game_id) || `Game #${t.game_id}`;
             return (
               <SpotlightCard key={t.id}>

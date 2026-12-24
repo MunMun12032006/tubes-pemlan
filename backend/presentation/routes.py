@@ -21,6 +21,7 @@ from presentation.dependencies import (
     get_tournament_service, require_roles,
     get_evaluation_service, get_chat_service, get_publisher, get_team_service,
 )
+from business_logic.exceptions import NotFoundError
 from schemas.api_schemas import (
     AuditLogOut, AuditSummaryOut, BattleRoyaleCorrectionRequest, BattleRoyaleRoundOut,
     BattleRoyaleRoundRequest, ChangePasswordRequest, ChatRoomCreate, ChatRoomOut, CheckInRequest, CommentCreate,
@@ -179,9 +180,11 @@ def list_tournaments(
     q: str | None = Query(default=None, max_length=100),
     limit: int = Query(default=100, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
+    viewer: User | None = Depends(get_optional_current_user),
     svc: TournamentService = Depends(get_tournament_service),
 ):
-    rows = svc.list_tournaments(game_id=game_id, status=status, q=q, limit=limit, offset=offset)
+    rows = svc.list_tournaments(game_id=game_id, status=status, q=q, limit=limit, offset=offset,
+                                viewer=viewer)
     return [_serialize_tournament_public(t) for t in rows]
 
 
@@ -218,6 +221,8 @@ def get_tournament(tournament_id: int,
                    viewer: User | None = Depends(get_optional_current_user),
                    svc: TournamentService = Depends(get_tournament_service)):
     t = svc.get_tournament(tournament_id)
+    if t.status == "draft" and not svc.is_official(t, viewer):
+        raise NotFoundError("Turnamen tidak ditemukan")
     staff_role = svc.get_staff_role(t.id, viewer.id if viewer else None)
     can_see_join_code = viewer is not None and (
         viewer.role == "admin"
@@ -432,8 +437,10 @@ def start_tournament(tournament_id: int, request: Request,
     return t
 
 @router.get("/tournaments/{tournament_id}/matches", response_model=list[MatchOut], tags=["Tournaments"])
-def list_matches(tournament_id: int, svc: TournamentService = Depends(get_tournament_service)):
-    return svc.list_matches_enriched(tournament_id)
+def list_matches(tournament_id: int,
+                 viewer: User | None = Depends(get_optional_current_user),
+                 svc: TournamentService = Depends(get_tournament_service)):
+    return svc.list_matches_enriched(tournament_id, viewer)
 
 
 @router.get("/tournaments/{tournament_id}/leaderboard", response_model=list[LeaderboardRow],
