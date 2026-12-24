@@ -2,6 +2,7 @@
 
 import { useMemo, useRef } from "react";
 import Link from "next/link";
+import { SquarePen } from "lucide-react";
 import { BracketConnectors } from "@/components/BracketConnectors";
 import { buildDoubleElimination } from "@/lib/doubleElimination";
 import type { MatchOut } from "@/lib/types";
@@ -20,15 +21,11 @@ interface BracketTreeProps {
   myTeamIds?: number[];
   onSelectReport: (matchId: number) => void;
   onVerify: (matchId: number) => void;
-  onEvaluate: (matchId: number) => void;
   onConfirm?: (matchId: number) => void;
   onReject?: (matchId: number) => void;
-  onWalkover?: (match: MatchOut) => void;
   onSelectCorrect?: (match: MatchOut) => void;
   onSelectBattleRoyale?: (match: MatchOut) => void;
-  onReady?: (matchId: number) => void;
   onEditMeta?: (match: MatchOut) => void;
-  onFlagMatch?: (match: MatchOut) => void;
   onSelectTeam?: (teamId: number) => void;
   onViewEvidence?: (match: MatchOut) => void;
 }
@@ -86,7 +83,8 @@ function getParticipantLabels(
   const isTeam = isTeamTournament ?? Boolean(m.team1_id != null || m.team2_id != null);
   if (isTeam) {
     const hasBothSlots = m.team1_id != null && m.team2_id != null;
-    const isBye = m.status === "verified" && !hasBothSlots;
+    const hasOneSlot = (m.team1_id != null) !== (m.team2_id != null);
+    const isBye = (m.status === "verified" && !hasBothSlots) || (m.round_number === 1 && hasOneSlot);
     const p1 = m.team1_name || (m.team1_id != null ? `Team #${m.team1_id}` : isBye ? "BYE" : "TBD");
     const p2 = m.team2_name || (m.team2_id != null ? `Team #${m.team2_id}` : isBye ? "BYE" : "TBD");
     const hasWinner = m.winner_team_id != null;
@@ -102,7 +100,8 @@ function getParticipantLabels(
     };
   }
   const hasBothSlots = m.player1_id != null && m.player2_id != null;
-  const isBye = m.status === "verified" && !hasBothSlots;
+  const hasOneSlot = (m.player1_id != null) !== (m.player2_id != null);
+  const isBye = (m.status === "verified" && !hasBothSlots) || (m.round_number === 1 && hasOneSlot);
   const p1 = m.player1_name || (m.player1_id != null ? `Player #${m.player1_id}` : isBye ? "BYE" : "TBD");
   const p2 = m.player2_name || (m.player2_id != null ? `Player #${m.player2_id}` : isBye ? "BYE" : "TBD");
   const hasWinner = m.winner_id != null;
@@ -191,14 +190,10 @@ function MatchActions({
   myTeamIds,
   onSelectReport,
   onVerify,
-  onEvaluate,
   onConfirm,
   onReject,
-  onWalkover,
   onSelectCorrect,
-  onReady,
   onEditMeta,
-  onFlagMatch,
   onViewEvidence,
 }: {
   m: MatchOut;
@@ -211,18 +206,15 @@ function MatchActions({
   myTeamIds?: number[];
   onSelectReport: (matchId: number) => void;
   onVerify: (matchId: number) => void;
-  onEvaluate: (matchId: number) => void;
   onConfirm?: (matchId: number) => void;
   onReject?: (matchId: number) => void;
-  onWalkover?: (match: MatchOut) => void;
   onSelectCorrect?: (match: MatchOut) => void;
-  onReady?: (matchId: number) => void;
   onEditMeta?: (match: MatchOut) => void;
-  onFlagMatch?: (match: MatchOut) => void;
   onViewEvidence?: (match: MatchOut) => void;
 }) {
-  if (!canInteract || !hasBothSlots) return null;
+  if (!canInteract) return null;
 
+  const isBye = m.status === "verified" && !hasBothSlots;
   const isOngoing = !tournamentStatus || tournamentStatus === "ongoing";
   const hasIdentityGuard = currentUserId !== undefined || myTeamIds !== undefined;
   const isTeamMatch = m.team1_id != null || m.team2_id != null;
@@ -235,35 +227,36 @@ function MatchActions({
       : currentUserId != null &&
       (m.player1_id === currentUserId || m.player2_id === currentUserId);
 
-  const canReady = isOngoing && isMatchParticipant && m.status === "pending" && Boolean(onReady);
   const canReport =
-    isOngoing && isMatchParticipant && (m.status === "pending" || m.status === "reported");
+    hasBothSlots &&
+    isOngoing &&
+    isMatchParticipant &&
+    (m.status === "pending" || m.status === "reported");
   const canConfirm =
-    isOngoing && isMatchParticipant && m.status === "reported" && Boolean(onConfirm);
+    hasBothSlots && isOngoing && isMatchParticipant && m.status === "reported" && Boolean(onConfirm);
   const canVerify =
-    isOngoing && isOfficial && (m.status === "reported" || m.status === "disputed");
+    hasBothSlots && isOngoing && isOfficial && (m.status === "reported" || m.status === "disputed");
   const canReject =
+    hasBothSlots &&
     isOngoing &&
     isOfficial &&
     (m.status === "reported" || m.status === "disputed") &&
     Boolean(onReject);
-  const canWo = isOngoing && isOfficial && m.status !== "verified" && Boolean(onWalkover);
   const canCorrectBtn =
+    hasBothSlots &&
     isOngoing &&
     canCorrect &&
     (m.status === "verified" || m.status === "disputed" || m.status === "reported") &&
     Boolean(onSelectCorrect);
-  const canAi = isOngoing && isOfficial && m.status !== "pending";
-  const canLobby = isOngoing && isOfficial && Boolean(onEditMeta);
-  const canEvidence = isOfficial && hasMatchEvidence(m) && Boolean(onViewEvidence);
+  const canAi = hasBothSlots && isOngoing && isOfficial && m.status !== "pending";
+  const canLobby = !isBye && isOngoing && isOfficial && Boolean(onEditMeta);
+  const canEvidence = hasBothSlots && isOfficial && hasMatchEvidence(m) && Boolean(onViewEvidence);
 
   if (
-    !canReady &&
     !canReport &&
     !canConfirm &&
     !canVerify &&
     !canReject &&
-    !canWo &&
     !canCorrectBtn &&
     !canAi &&
     !canLobby &&
@@ -274,15 +267,6 @@ function MatchActions({
 
   return (
     <div className="flex flex-wrap items-center gap-1.5 border-t border-white/[0.08] bg-white/[0.025] px-2.5 py-2">
-      {canReady ? (
-        <button
-          type="button"
-          onClick={() => onReady?.(m.id)}
-          className="rounded border border-[#60A5FA]/35 bg-[#60A5FA]/10 px-2 py-1 text-[11px] font-medium text-[#BFDBFE] transition-colors hover:bg-[#60A5FA]/20"
-        >
-          Ready
-        </button>
-      ) : null}
       {canReport ? (
         <button
           type="button"
@@ -319,15 +303,6 @@ function MatchActions({
           Reject
         </button>
       ) : null}
-      {canWo ? (
-        <button
-          type="button"
-          onClick={() => onWalkover?.(m)}
-          className="rounded border border-[#FBBF24]/30 bg-[#FBBF24]/10 px-2 py-1 font-mono text-[11px] font-medium text-[#FDE68A] transition-colors hover:bg-[#FBBF24]/20"
-        >
-          WO
-        </button>
-      ) : null}
       {canCorrectBtn ? (
         <button
           type="button"
@@ -343,16 +318,7 @@ function MatchActions({
           onClick={() => onEditMeta?.(m)}
           className="rounded border border-white/[0.12] px-2 py-1 font-mono text-[11px] text-[#CBD2DC] transition-colors hover:border-white/[0.24] hover:text-white"
         >
-          Lobby
-        </button>
-      ) : null}
-      {canAi ? (
-        <button
-          type="button"
-          onClick={() => onEvaluate(m.id)}
-          className="rounded border border-white/[0.1] px-2 py-1 font-mono text-[11px] text-[#9A9FA8] transition-colors hover:border-white/[0.2] hover:text-[#F4F6F8]"
-        >
-          AI
+          Jadwal
         </button>
       ) : null}
       {canEvidence ? (
@@ -494,15 +460,11 @@ function StageTree({
   myTeamIds,
   onSelectReport,
   onVerify,
-  onEvaluate,
   onConfirm,
   onReject,
-  onWalkover,
   onSelectCorrect,
   onSelectBattleRoyale,
-  onReady,
   onEditMeta,
-  onFlagMatch,
   onSelectTeam,
   onViewEvidence,
   roundTitle = getRoundTitle,
@@ -674,8 +636,15 @@ function StageTree({
 
   // Single Elimination: horizontal bracket tree with connector hairlines
   if (format === "single_elimination") {
+    const isOngoingBracket = !tournamentStatus || tournamentStatus === "ongoing";
     const renderMatchCard = (m: MatchOut) => {
       const info = getParticipantLabels(m, isTeamTournament);
+      const hasScore = m.score_p1 != null || m.score_p2 != null;
+      const canInlineEditScore =
+        canInteract &&
+        isOngoingBracket &&
+        effectiveOfficial &&
+        ((info.hasBothSlots && m.status === "pending") || info.isBye);
       return (
         <div key={m.id} className="relative">
           <MatchScheduleBar m={m} />
@@ -693,84 +662,95 @@ function StageTree({
                 <span className="font-mono text-[11px] font-medium tabular-nums text-[#9CA3AF]">
                   {matchCodes?.get(m.id) ?? `M#${m.match_number}`}
                 </span>
-                {m.is_walkover ? (
-                  <span className="rounded border border-[#FBBF24]/30 bg-[#FBBF24]/10 px-1 py-0.5 font-mono text-[9px] font-semibold text-[#FDE68A]">
-                    WO
-                  </span>
-                ) : null}
               </div>
               {m.status !== "verified" && m.status !== "reported" && m.status !== "pending" ? (
                 <StatusBadge status={m.status} />
               ) : null}
             </div>
 
-            {/* Slot 1 */}
-            <div
-              className={`flex items-center justify-between gap-2 border-b border-white/[0.06] px-3 py-2 text-xs ${info.p1Win
-                ? "border-l-2 border-l-[#34D399] bg-white/[0.05] font-semibold text-white"
-                : info.hasWinner
-                  ? "text-[#9CA3AF]"
-                  : "text-[#E2E8F0]"
-                }`}
-            >
-              <ParticipantName
-                label={slotHints?.get(`${m.id}:1`) ?? info.p1}
-                isTeam={info.isTeam}
-                teamId={m.team1_id}
-                userId={m.player1_id}
-                onSelectTeam={onSelectTeam}
-              />
-              <div className="flex shrink-0 items-center gap-1.5 font-mono tabular-nums">
-                {m.p1_ready && m.status === "pending" ? (
-                  <span className="rounded border border-[#34D399]/35 bg-[#34D399]/10 px-1 py-0.5 text-[9px] font-semibold text-[#A7F3D0]">
-                    RDY
-                  </span>
-                ) : null}
-                {m.score_p1 != null ? (
-                  <span className="text-[11px]">{m.score_p1}</span>
-                ) : null}
-                {info.p1Win ? (
-                  <span className="text-[10px] font-semibold uppercase tracking-wider text-[#34D399]">
-                    W
-                  </span>
-                ) : null}
-              </div>
-            </div>
+            <div className="flex items-stretch">
+              <div className="min-w-0 flex-1">
+                {/* Slot 1 */}
+                <div
+                  className={`flex items-center justify-between gap-2 border-b border-white/[0.06] px-3 py-2 text-xs ${info.p1Win
+                    ? "border-l-2 border-l-[#34D399] bg-white/[0.05] font-semibold text-white"
+                    : info.hasWinner
+                      ? "text-[#9CA3AF]"
+                      : "text-[#E2E8F0]"
+                    }`}
+                >
+                  <ParticipantName
+                    label={slotHints?.get(`${m.id}:1`) ?? info.p1}
+                    isTeam={info.isTeam}
+                    teamId={m.team1_id}
+                    userId={m.player1_id}
+                    onSelectTeam={onSelectTeam}
+                  />
+                  {info.p1Win && !hasScore ? (
+                    <span className="shrink-0 text-[10px] font-semibold uppercase tracking-wider text-[#34D399]">
+                      W
+                    </span>
+                  ) : null}
+                </div>
 
-            {/* Slot 2 */}
-            <div
-              className={`flex items-center justify-between gap-2 px-3 py-2 text-xs ${info.p2Win
-                ? "border-l-2 border-l-[#34D399] bg-white/[0.05] font-semibold text-white"
-                : info.hasWinner
-                  ? "text-[#9CA3AF]"
-                  : "text-[#E2E8F0]"
-                }`}
-            >
-              <ParticipantName
-                label={slotHints?.get(`${m.id}:2`) ?? info.p2}
-                isTeam={info.isTeam}
-                teamId={m.team2_id}
-                userId={m.player2_id}
-                onSelectTeam={onSelectTeam}
-              />
-              <div className="flex shrink-0 items-center gap-1.5 font-mono tabular-nums">
-                {m.p2_ready && m.status === "pending" ? (
-                  <span className="rounded border border-[#34D399]/35 bg-[#34D399]/10 px-1 py-0.5 text-[9px] font-semibold text-[#A7F3D0]">
-                    RDY
-                  </span>
-                ) : null}
-                {m.score_p2 != null ? (
-                  <span className="text-[11px]">{m.score_p2}</span>
-                ) : null}
-                {info.p2Win ? (
-                  <span className="text-[10px] font-semibold uppercase tracking-wider text-[#34D399]">
-                    W
-                  </span>
-                ) : null}
+                {/* Slot 2 */}
+                <div
+                  className={`flex items-center justify-between gap-2 px-3 py-2 text-xs ${info.p2Win
+                    ? "border-l-2 border-l-[#34D399] bg-white/[0.05] font-semibold text-white"
+                    : info.hasWinner
+                      ? "text-[#9CA3AF]"
+                      : "text-[#E2E8F0]"
+                    }`}
+                >
+                  <ParticipantName
+                    label={slotHints?.get(`${m.id}:2`) ?? info.p2}
+                    isTeam={info.isTeam}
+                    teamId={m.team2_id}
+                    userId={m.player2_id}
+                    onSelectTeam={onSelectTeam}
+                  />
+                  {info.p2Win && !hasScore ? (
+                    <span className="shrink-0 text-[10px] font-semibold uppercase tracking-wider text-[#34D399]">
+                      W
+                    </span>
+                  ) : null}
+                </div>
               </div>
-            </div>
 
-            <MatchMetaStrip m={m} />
+              {/* Right Score Column / Pencil Edit Icon */}
+              {hasScore ? (
+                <div className="flex w-10 shrink-0 flex-col border-l border-white/[0.08] font-mono text-xs font-semibold tabular-nums">
+                  <div
+                    className={`flex flex-1 items-center justify-center border-b border-white/[0.06] ${
+                      info.p1Win
+                        ? "bg-[#F97316] text-white"
+                        : "bg-white/[0.04] text-[#9CA3AF]"
+                    }`}
+                  >
+                    {m.score_p1 ?? "-"}
+                  </div>
+                  <div
+                    className={`flex flex-1 items-center justify-center ${
+                      info.p2Win
+                        ? "bg-[#F97316] text-white"
+                        : "bg-white/[0.04] text-[#9CA3AF]"
+                    }`}
+                  >
+                    {m.score_p2 ?? "-"}
+                  </div>
+                </div>
+              ) : canInlineEditScore ? (
+                <button
+                  type="button"
+                  onClick={() => onSelectReport(m.id)}
+                  title="Input Skor"
+                  aria-label="Input Skor"
+                  className="flex w-10 shrink-0 items-center justify-center border-l border-white/[0.08] text-[#9CA3AF] transition-colors hover:bg-white/[0.06] hover:text-white"
+                >
+                  <SquarePen className="h-4 w-4" />
+                </button>
+              ) : null}
+            </div>
 
             {/* Contextual Actions */}
             <MatchActions
@@ -784,14 +764,10 @@ function StageTree({
               myTeamIds={myTeamIds}
               onSelectReport={onSelectReport}
               onVerify={onVerify}
-              onEvaluate={onEvaluate}
               onConfirm={onConfirm}
               onReject={onReject}
-              onWalkover={onWalkover}
               onSelectCorrect={onSelectCorrect}
-              onReady={onReady}
               onEditMeta={onEditMeta}
-              onFlagMatch={onFlagMatch}
               onViewEvidence={onViewEvidence}
             />
           </div>
@@ -915,11 +891,6 @@ function StageTree({
                           onSelectTeam={onSelectTeam}
                         />
                         <div className="flex shrink-0 items-center gap-1.5 font-mono tabular-nums">
-                          {m.p1_ready && m.status === "pending" ? (
-                            <span className="rounded border border-[#34D399]/35 bg-[#34D399]/10 px-1 py-0.5 text-[9px] font-semibold text-[#A7F3D0]">
-                              RDY
-                            </span>
-                          ) : null}
                           {m.score_p1 != null ? <span>{m.score_p1}</span> : null}
                           {info.p1Win ? (
                             <span className="text-[10px] text-[#34D399]">WIN</span>
@@ -942,11 +913,6 @@ function StageTree({
                           onSelectTeam={onSelectTeam}
                         />
                         <div className="flex shrink-0 items-center gap-1.5 font-mono tabular-nums">
-                          {m.p2_ready && m.status === "pending" ? (
-                            <span className="rounded border border-[#34D399]/35 bg-[#34D399]/10 px-1 py-0.5 text-[9px] font-semibold text-[#A7F3D0]">
-                              RDY
-                            </span>
-                          ) : null}
                           {m.score_p2 != null ? <span>{m.score_p2}</span> : null}
                           {info.p2Win ? (
                             <span className="text-[10px] text-[#34D399]">WIN</span>
@@ -966,14 +932,10 @@ function StageTree({
                       myTeamIds={myTeamIds}
                       onSelectReport={onSelectReport}
                       onVerify={onVerify}
-                      onEvaluate={onEvaluate}
                       onConfirm={onConfirm}
                       onReject={onReject}
-                      onWalkover={onWalkover}
                       onSelectCorrect={onSelectCorrect}
-                      onReady={onReady}
                       onEditMeta={onEditMeta}
-                      onFlagMatch={onFlagMatch}
                       onViewEvidence={onViewEvidence}
                     />
                   </div>

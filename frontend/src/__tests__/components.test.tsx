@@ -83,7 +83,6 @@ describe("Komponen & Formatter Obsidian Precision", () => {
         isOrganizerOrAdmin={false}
         onSelectReport={() => {}}
         onVerify={() => {}}
-        onEvaluate={() => {}}
         matches={[
           {
             id: 1,
@@ -144,10 +143,8 @@ describe("Komponen & Formatter Obsidian Precision", () => {
         isOrganizerOrAdmin={true}
         onSelectReport={() => {}}
         onVerify={() => {}}
-        onEvaluate={() => {}}
         onConfirm={() => {}}
         onReject={() => {}}
-        onWalkover={() => {}}
         onSelectCorrect={() => {}}
         matches={[
           {
@@ -166,7 +163,7 @@ describe("Komponen & Formatter Obsidian Precision", () => {
     );
     expect(screen.getByRole("button", { name: "Verify" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Reject" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "WO" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "WO" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Koreksi" })).toBeInTheDocument();
 
     rerender(
@@ -179,8 +176,6 @@ describe("Komponen & Formatter Obsidian Precision", () => {
         canCorrectScore={false}
         onSelectReport={() => {}}
         onVerify={() => {}}
-        onEvaluate={() => {}}
-        onReady={() => {}}
         onEditMeta={() => {}}
         matches={[
           {
@@ -202,10 +197,10 @@ describe("Komponen & Formatter Obsidian Precision", () => {
       />
     );
     expect(screen.queryByText("3rd Place")).not.toBeInTheDocument();
-    expect(screen.getByText("RDY")).toBeInTheDocument();
-    expect(screen.getByText("990011")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Ready" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Lobby" })).toBeInTheDocument();
+    expect(screen.queryByText("RDY")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Ready" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Jadwal" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Input Skor" })).toBeInTheDocument();
 
     rerender(
       <BracketTree
@@ -215,7 +210,6 @@ describe("Komponen & Formatter Obsidian Precision", () => {
         isOrganizerOrAdmin={true}
         onSelectReport={() => {}}
         onVerify={() => {}}
-        onEvaluate={() => {}}
         onSelectBattleRoyale={onSelectBr}
         matches={[
           {
@@ -375,8 +369,6 @@ describe("Komponen & Formatter Obsidian Precision", () => {
         myTeamIds={[]}
         onSelectReport={() => {}}
         onVerify={() => {}}
-        onEvaluate={() => {}}
-        onReady={() => {}}
         onConfirm={() => {}}
         matches={[
           {
@@ -409,8 +401,6 @@ describe("Komponen & Formatter Obsidian Precision", () => {
         myTeamIds={[7]}
         onSelectReport={() => {}}
         onVerify={() => {}}
-        onEvaluate={() => {}}
-        onReady={() => {}}
         onConfirm={() => {}}
         matches={[
           {
@@ -441,7 +431,6 @@ describe("Komponen & Formatter Obsidian Precision", () => {
         isOrganizerOrAdmin={false}
         onSelectReport={() => {}}
         onVerify={() => {}}
-        onEvaluate={() => {}}
         onSelectTeam={onSelectTeam}
         matches={[
           {
@@ -472,7 +461,6 @@ describe("Komponen & Formatter Obsidian Precision", () => {
         isOrganizerOrAdmin={false}
         onSelectReport={() => {}}
         onVerify={() => {}}
-        onEvaluate={() => {}}
         onSelectTeam={onSelectTeam}
         matches={[
           {

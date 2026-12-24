@@ -6,7 +6,7 @@ import { ArrowRight, Lock, Plus, Search, Trash2, X } from "lucide-react";
 import { apiFetch, ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { formatShortDate, formatTournamentFormat, TOURNAMENT_FORMATS } from "@/lib/format";
-import type { GameOut, RegistrationFieldDef, TournamentOut } from "@/lib/types";
+import type { GameOut, RegistrationFieldDef, TournamentOut, UserHistoryOut } from "@/lib/types";
 import { GameBadge } from "@/components/GameBadge";
 import { SpotlightCard } from "@/components/SpotlightCard";
 import { StatusBadge } from "@/components/StatusBadge";
@@ -40,6 +40,7 @@ export default function TournamentsPage() {
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [joinedIds, setJoinedIds] = useState<Set<number>>(new Set());
 
   // Create form state (organizer/admin)
   const [showCreate, setShowCreate] = useState(false);
@@ -108,6 +109,26 @@ export default function TournamentsPage() {
   useEffect(() => {
     void loadTournaments();
   }, [loadTournaments]);
+
+  useEffect(() => {
+    if (!user?.id) {
+      setJoinedIds(new Set());
+      return;
+    }
+    let cancelled = false;
+    apiFetch<UserHistoryOut>(`/api/users/${user.id}/history`)
+      .then((hist) => {
+        if (!cancelled) {
+          setJoinedIds(new Set(hist.tournaments.map((t) => t.tournament_id)));
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setJoinedIds(new Set());
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.id]);
 
   function handleGameChange(newGameId: number) {
     setGameId(newGameId);
@@ -648,17 +669,25 @@ export default function TournamentsPage() {
         <div className="surface-panel p-8 text-center text-sm text-[#636A75]">
           Tidak ada turnamen pada filter ini.
         </div>
-      ) : (
+      ) : (() => {
+        const myTournaments = user
+          ? tournaments.filter((t) => t.organizer_id === user.id || joinedIds.has(t.id))
+          : [];
+        const myIdSet = new Set(myTournaments.map((t) => t.id));
+        const otherTournaments = myTournaments.length > 0
+          ? tournaments.filter((t) => !myIdSet.has(t.id))
+          : tournaments;
+        return (
         <div className="space-y-6">
-          {user && tournaments.some((t) => t.organizer_id === user.id) ? (
+          {myTournaments.length > 0 ? (
             <section className="space-y-2.5">
               <div className="flex items-center justify-between">
                 <h2 className="font-mono text-[11px] font-semibold uppercase tracking-wider text-[#FDE68A]">
-                  Turnamen Saya ({tournaments.filter((t) => t.organizer_id === user.id).length})
+                  Turnamen Saya ({myTournaments.length})
                 </h2>
               </div>
               <div className="space-y-2.5">
-                {sortByClosing(tournaments.filter((t) => t.organizer_id === user.id)).map((t) => {
+                {sortByClosing(myTournaments).map((t) => {
                   const gameName = gameMap.get(t.game_id) || `Game #${t.game_id}`;
                   return (
                     <SpotlightCard key={`mine-${t.id}`}>
@@ -704,14 +733,15 @@ export default function TournamentsPage() {
             </section>
           ) : null}
 
-          <section className="space-y-2.5">
-            {user && tournaments.some((t) => t.organizer_id === user.id) ? (
-              <h2 className="font-mono text-[11px] font-semibold uppercase tracking-wider text-[#9A9FA8]">
-                Semua Turnamen ({tournaments.length})
-              </h2>
-            ) : null}
-            <div className="space-y-2.5">
-              {sortByClosing(tournaments).map((t) => {
+          {otherTournaments.length > 0 ? (
+            <section className="space-y-2.5">
+              {myTournaments.length > 0 ? (
+                <h2 className="font-mono text-[11px] font-semibold uppercase tracking-wider text-[#9A9FA8]">
+                  Turnamen Lainnya ({otherTournaments.length})
+                </h2>
+              ) : null}
+              <div className="space-y-2.5">
+                {sortByClosing(otherTournaments).map((t) => {
                 const gameName = gameMap.get(t.game_id) || `Game #${t.game_id}`;
                 return (
                   <SpotlightCard key={t.id}>
@@ -755,9 +785,11 @@ export default function TournamentsPage() {
                 );
               })}
             </div>
-          </section>
+            </section>
+          ) : null}
         </div>
-      )}
+        );
+      })()}
     </div>
   );
 }

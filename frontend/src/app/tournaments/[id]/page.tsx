@@ -25,7 +25,6 @@ import { GameBadge } from "@/components/GameBadge";
 import { StatusBadge } from "@/components/StatusBadge";
 import { ConfirmDialog, type Confirmation } from "@/components/ConfirmDialog";
 import { ManagePanel } from "@/components/tournament/ManagePanel";
-import { MyMatches } from "@/components/tournament/MyMatches";
 import { TeamModal } from "@/components/TeamModal";
 import { Toast } from "@/components/Toast";
 
@@ -91,9 +90,6 @@ export default function TournamentDetailPage() {
   // Match meta (lobby_info & scheduled_at) form (E3)
   const [metaMatch, setMetaMatch] = useState<MatchOut | null>(null);
   const [metaScheduledAt, setMetaScheduledAt] = useState("");
-  const [metaRoomId, setMetaRoomId] = useState("");
-  const [metaPassword, setMetaPassword] = useState("");
-  const [metaServer, setMetaServer] = useState("");
 
   // Report / Correct score form
   const [reportMatchId, setReportMatchId] = useState<number | null>(null);
@@ -108,11 +104,6 @@ export default function TournamentDetailPage() {
   // Reject match report form
   const [rejectMatchId, setRejectMatchId] = useState<number | null>(null);
   const [rejectReason, setRejectReason] = useState("");
-
-  // Walkover form
-  const [walkoverMatch, setWalkoverMatch] = useState<MatchOut | null>(null);
-  const [walkoverWinnerId, setWalkoverWinnerId] = useState<number | "">("");
-  const [walkoverReason, setWalkoverReason] = useState("");
 
   // Battle Royale placements form
   const [brMatch, setBrMatch] = useState<MatchOut | null>(null);
@@ -148,8 +139,6 @@ export default function TournamentDetailPage() {
     return Array.from(ids);
   }, [user, myTeams, registrations]);
 
-  const [flagMatch, setFlagMatch] = useState<MatchOut | null>(null);
-  const [flagReason, setFlagReason] = useState("");
 
   const loadAll = useCallback(
     async (silent = false) => {
@@ -392,28 +381,21 @@ export default function TournamentDetailPage() {
     } else {
       setMetaScheduledAt("");
     }
-    setMetaRoomId(m.lobby_info?.room_id || "");
-    setMetaPassword(m.lobby_info?.password || "");
-    setMetaServer(m.lobby_info?.server || "");
   }
 
   async function handleSaveMeta(e: FormEvent) {
     e.preventDefault();
     if (!metaMatch) return;
-    const lobby: Record<string, string> = {};
-    if (metaRoomId.trim()) lobby.room_id = metaRoomId.trim();
-    if (metaPassword.trim()) lobby.password = metaPassword.trim();
-    if (metaServer.trim()) lobby.server = metaServer.trim();
     await runAction(async () => {
       await apiFetch(`/api/matches/${metaMatch.id}/meta`, {
         method: "PATCH",
         body: JSON.stringify({
           scheduled_at: metaScheduledAt ? new Date(metaScheduledAt).toISOString() : null,
-          lobby_info: Object.keys(lobby).length > 0 ? lobby : null,
+          lobby_info: null,
         }),
       });
       setMetaMatch(null);
-    }, `Jadwal / info lobby Match #${metaMatch.id} diperbarui.`);
+    }, `Jadwal Match #${metaMatch.id} diperbarui.`);
   }
 
   function handleCopyShareLink() {
@@ -426,33 +408,8 @@ export default function TournamentDetailPage() {
   function closeMatchForms() {
     setReportMatchId(null);
     setRejectMatchId(null);
-    setWalkoverMatch(null);
     setBrMatch(null);
     setMetaMatch(null);
-    setFlagMatch(null);
-  }
-
-  function openFlagMatchForm(m: MatchOut) {
-    closeMatchForms();
-    setFlagReason("");
-    setFlagMatch(m);
-  }
-
-  async function handleFlagMatchSubmit(e: FormEvent) {
-    e.preventDefault();
-    if (!flagMatch) return;
-    await runAction(async () => {
-      await apiFetch("/api/reports", {
-        method: "POST",
-        body: JSON.stringify({
-          target_type: "match",
-          target_id: flagMatch.id,
-          reason: flagReason.trim(),
-        }),
-      });
-      setFlagMatch(null);
-      setFlagReason("");
-    }, `Laporan untuk Match #${flagMatch.id} telah dikirim ke moderasi Admin.`);
   }
 
   function openReportForm(matchId: number) {
@@ -517,13 +474,6 @@ export default function TournamentDetailPage() {
     setRejectMatchId(matchId);
   }
 
-  function openWalkoverForm(m: MatchOut) {
-    closeMatchForms();
-    setWalkoverReason("");
-    setWalkoverWinnerId("");
-    setWalkoverMatch(m);
-  }
-
   function openBattleRoyaleForm(m: MatchOut) {
     closeMatchForms();
     const isTeam = detail?.game.participant_type === "team";
@@ -550,8 +500,12 @@ export default function TournamentDetailPage() {
     e.preventDefault();
     if (!reportMatchId) return;
     const isCorrection = scoreMode === "correct";
-    if (!isCorrection && evidenceImages.length === 0) {
+    if (!isCorrection && !isMatchOfficial && evidenceImages.length === 0) {
       setError("Wajib unggah minimal 1 gambar bukti sebelum mengirim laporan skor.");
+      return;
+    }
+    if (isMatchOfficial && !isCorrection && Number(scoreP1) === Number(scoreP2)) {
+      setError("Pilih salah satu pemenang terlebih dahulu.");
       return;
     }
     await runAction(
@@ -612,25 +566,6 @@ export default function TournamentDetailPage() {
     }, `Laporan Match #${rejectMatchId} ditolak dan dikembalikan ke pending.`);
   }
 
-  async function handleWalkoverSubmit(e: FormEvent) {
-    e.preventDefault();
-    if (!walkoverMatch || !walkoverWinnerId) return;
-    const isTeam = walkoverMatch.team1_id != null || walkoverMatch.team2_id != null;
-    await runAction(async () => {
-      await apiFetch(`/api/matches/${walkoverMatch.id}/walkover`, {
-        method: "POST",
-        body: JSON.stringify({
-          winner_id: isTeam ? null : Number(walkoverWinnerId),
-          winner_team_id: isTeam ? Number(walkoverWinnerId) : null,
-          reason: walkoverReason.trim(),
-        }),
-      });
-      setWalkoverMatch(null);
-      setWalkoverWinnerId("");
-      setWalkoverReason("");
-    }, `Walkover (WO) ditetapkan untuk Match #${walkoverMatch.id}.`);
-  }
-
   async function handleBattleRoyaleSubmit(e: FormEvent) {
     e.preventDefault();
     if (!brMatch) return;
@@ -657,19 +592,6 @@ export default function TournamentDetailPage() {
     );
   }
 
-  async function handleEvaluateMatch(matchId: number) {
-    setError(null);
-    setAiResult(null);
-    try {
-      const res = await apiFetch<EvaluationResult>(`/api/matches/${matchId}/evaluate`, {
-        method: "POST",
-      });
-      setAiResult(res);
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "AI Evaluator gagal dijalankan.");
-    }
-  }
-
   async function handleEvaluateRegistration(registrationId: number) {
     setError(null);
     setAiResult(null);
@@ -679,7 +601,6 @@ export default function TournamentDetailPage() {
         { method: "POST" }
       );
       setAiResult(res);
-      setActiveTab("bracket");
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "AI Evaluator gagal dijalankan.");
     }
@@ -747,45 +668,20 @@ export default function TournamentDetailPage() {
   // satu tombol utama sesuai status peserta
   let primary: { label: string; tab?: TabId; openRegister?: boolean; cancelRegister?: boolean } | null = null;
   if (isOfficial) {
-    primary = isCoOrganizerOrHigher ? { label: "Kelola turnamen", tab: "kelola" } : null;
+    primary = null;
   } else if (myRegistration?.team_id != null && !myTeams.some((t) => t.id === myRegistration.team_id)) {
     // anggota biasa: pendaftaran dilakukan kapten
-    primary = { label: detail.status === "ongoing" ? "Lihat match saya" : "Tim sudah terdaftar",
-      tab: detail.status === "ongoing" ? "bracket" : undefined };
+    primary = detail.status === "ongoing" ? null : { label: "Tim sudah terdaftar" };
   } else if (myRegistration) {
     if (approval === "pending") primary = { label: "Menunggu persetujuan" };
     else if (approval === "waitlisted") primary = { label: "Masuk daftar tunggu" };
     else if (approval === "rejected")
       primary = detail.status === "open" ? { label: "Daftar ulang", openRegister: true } : { label: "Pendaftaran ditolak" };
-    else if (detail.status === "ongoing") primary = { label: "Lihat match saya", tab: "bracket" };
+    else if (detail.status === "ongoing") primary = null;
     else if (detail.status === "open") primary = { label: "Batal Daftar", cancelRegister: true };
   } else if (detail.status === "open") {
     primary = { label: "Daftar", openRegister: true };
   }
-
-  const woOptions = walkoverMatch
-    ? walkoverMatch.team1_id != null || walkoverMatch.team2_id != null
-      ? [
-          {
-            id: walkoverMatch.team1_id,
-            label: walkoverMatch.team1_name || `Team #${walkoverMatch.team1_id}`,
-          },
-          {
-            id: walkoverMatch.team2_id,
-            label: walkoverMatch.team2_name || `Team #${walkoverMatch.team2_id}`,
-          },
-        ].filter((o): o is { id: number; label: string } => o.id != null)
-      : [
-          {
-            id: walkoverMatch.player1_id,
-            label: walkoverMatch.player1_name || `Player #${walkoverMatch.player1_id}`,
-          },
-          {
-            id: walkoverMatch.player2_id,
-            label: walkoverMatch.player2_name || `Player #${walkoverMatch.player2_id}`,
-          },
-        ].filter((o): o is { id: number; label: string } => o.id != null)
-    : [];
 
   return (
     <div className="space-y-6">
@@ -864,18 +760,6 @@ export default function TournamentDetailPage() {
                 <span>{detail.game.name}</span>
                 <span className="text-[#636A75]">·</span>
                 <span className="font-mono">{formatTournamentFormat(detail.format)}</span>
-                <span className="text-[#636A75]">·</span>
-                <span className="capitalize">
-                  {isTeamTournament
-                    ? `Tim (${detail.game.team_size}v${detail.game.team_size})`
-                    : "Individu"}
-                </span>
-                <span className="text-[#636A75]">·</span>
-                <span className="font-mono">
-                  {detail.format === "battle_royale_points"
-                    ? `${detail.total_rounds ?? 3} Ronde`
-                    : `BO${detail.game.default_best_of}`}
-                </span>
               </div>
               {detail.start_at || detail.registration_close_at ? (
                 <div className="flex flex-wrap items-center gap-3 pt-0.5 font-mono text-[11px] text-[#9A9FA8]">
@@ -1097,9 +981,6 @@ export default function TournamentDetailPage() {
       {/* Tab 1: Bracket & Match */}
       {activeTab === "bracket" ? (
         <div className="space-y-5">
-          {user ? (
-            <MyMatches matches={matches} userId={user.id} teamIds={myTeamIds} onReport={(m) => openReportForm(m.id)} />
-          ) : null}
           <BracketTree
             matches={matches}
             format={detail.format}
@@ -1113,14 +994,7 @@ export default function TournamentDetailPage() {
             myTeamIds={myTeamIds}
             onSelectReport={openReportForm}
             onSelectCorrect={openCorrectForm}
-            onReady={(id) =>
-              void runAction(
-                () => apiFetch(`/api/matches/${id}/ready`, { method: "POST" }),
-                `Status ready Match #${id} tercatat!`
-              )
-            }
             onEditMeta={openMetaForm}
-            onFlagMatch={user ? openFlagMatchForm : undefined}
             onConfirm={(id) =>
               void runAction(
                 () => apiFetch(`/api/matches/${id}/confirm`, { method: "POST" }),
@@ -1134,67 +1008,38 @@ export default function TournamentDetailPage() {
               )
             }
             onReject={openRejectForm}
-            onWalkover={openWalkoverForm}
-            onEvaluate={(id) => void handleEvaluateMatch(id)}
             onSelectBattleRoyale={openBattleRoyaleForm}
             onSelectTeam={(teamId) => setSelectedTeamModalId(teamId)}
             onViewEvidence={(m) => setEvidenceModalMatch(m)}
           />
 
-          {/* Report Match Violation Form */}
-          {flagMatch ? (
-            <form onSubmit={handleFlagMatchSubmit} className="card-elevated space-y-4">
-              <div className="flex items-center justify-between border-b border-white/[0.07] pb-3">
-                <h3 className="text-sm font-semibold text-[#F4F6F8]">
-                  Laporkan Match{" "}
-                  <span className="font-mono text-[#9A9FA8]">#{flagMatch.id}</span>
-                </h3>
-                <button
-                  type="button"
-                  onClick={() => setFlagMatch(null)}
-                  className="text-xs text-[#9A9FA8] hover:text-[#F4F6F8]"
-                >
-                  Tutup
-                </button>
-              </div>
-              <div>
-                <label className="mb-1 block text-xs text-[#9A9FA8]">
-                  Alasan Laporan (wajib 5-300 karakter)
-                </label>
-                <textarea
-                  rows={3}
-                  required
-                  minLength={5}
-                  maxLength={300}
-                  value={flagReason}
-                  onChange={(e) => setFlagReason(e.target.value)}
-                  className="input-field text-xs"
-                  placeholder="Jelaskan indikasi kecurangan, manipulasi skor, atau pelanggaran match..."
-                />
-              </div>
-              <button type="submit" className="btn-primary text-xs">
-                Kirim Laporan Match
-              </button>
-            </form>
-          ) : null}
-
-          {/* Match Meta (Schedule & Lobby Info) Form */}
+          {/* Match Meta (Schedule) Modal Popup */}
           {metaMatch ? (
-            <form onSubmit={handleSaveMeta} className="card-elevated space-y-4">
-              <div className="flex items-center justify-between border-b border-white/[0.07] pb-3">
-                <h3 className="text-sm font-semibold text-[#F4F6F8]">
-                  Atur Jadwal &amp; Lobby Match{" "}
-                  <span className="font-mono text-[#9A9FA8]">#{metaMatch.id}</span>
-                </h3>
-                <button
-                  type="button"
-                  onClick={() => setMetaMatch(null)}
-                  className="text-xs text-[#9A9FA8] hover:text-[#F4F6F8]"
-                >
-                  Tutup
-                </button>
-              </div>
-              <div className="grid gap-3 sm:grid-cols-2">
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label="Atur Jadwal & Lobby"
+              className="fixed inset-0 z-[80] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+              onMouseDown={(e) => e.target === e.currentTarget && setMetaMatch(null)}
+            >
+              <form
+                onSubmit={handleSaveMeta}
+                className="card-elevated relative max-h-[85vh] w-full max-w-xl space-y-4 overflow-y-auto"
+              >
+                <div className="flex items-center justify-between border-b border-white/[0.07] pb-3">
+                  <h3 className="text-sm font-semibold text-[#F4F6F8]">
+                    Atur Jadwal Match{" "}
+                    <span className="font-mono text-[#9A9FA8]">#{metaMatch.id}</span>
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => setMetaMatch(null)}
+                    aria-label="Tutup popup jadwal"
+                    className="rounded-md p-1 text-[#9A9FA8] transition-colors hover:bg-white/10 hover:text-white"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
                 <div>
                   <label className="mb-1 block text-xs text-[#9A9FA8]">Jadwal Pertandingan</label>
                   <input
@@ -1204,84 +1049,159 @@ export default function TournamentDetailPage() {
                     className="input-field font-mono text-xs"
                   />
                 </div>
-                <div>
-                  <label className="mb-1 block text-xs text-[#9A9FA8]">Server / Region</label>
-                  <input
-                    type="text"
-                    value={metaServer}
-                    onChange={(e) => setMetaServer(e.target.value)}
-                    placeholder="Mis. Singapore"
-                    className="input-field text-xs"
-                  />
+                <div className="flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setMetaMatch(null)}
+                    className="btn-secondary text-xs"
+                  >
+                    Batal
+                  </button>
+                  <button type="submit" className="btn-primary text-xs">
+                    Simpan Jadwal
+                  </button>
                 </div>
-                <div>
-                  <label className="mb-1 block text-xs text-[#9A9FA8]">Room ID</label>
-                  <input
-                    type="text"
-                    value={metaRoomId}
-                    onChange={(e) => setMetaRoomId(e.target.value)}
-                    placeholder="Mis. 992817"
-                    className="input-field font-mono text-xs"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs text-[#9A9FA8]">Password Lobby</label>
-                  <input
-                    type="text"
-                    value={metaPassword}
-                    onChange={(e) => setMetaPassword(e.target.value)}
-                    placeholder="Mis. bh2026"
-                    className="input-field font-mono text-xs"
-                  />
-                </div>
-              </div>
-              <button type="submit" className="btn-primary text-xs">
-                Simpan Jadwal &amp; Lobby
-              </button>
-            </form>
+              </form>
+            </div>
           ) : null}
 
-          {/* Report / Correct Score Form */}
-          {reportMatchId ? (
-            <form onSubmit={handleReportOrCorrect} className="card-elevated space-y-4">
-              <div className="flex items-center justify-between border-b border-white/[0.07] pb-3">
-                <h3 className="text-sm font-semibold text-[#F4F6F8]">
-                  {scoreMode === "correct" ? "Koreksi Skor Match" : "Laporkan Skor Match"}{" "}
-                  <span className="font-mono text-[#9A9FA8]">#{reportMatchId}</span>
-                </h3>
-                <button
-                  type="button"
-                  onClick={() => setReportMatchId(null)}
-                  className="text-xs text-[#9A9FA8] hover:text-[#F4F6F8]"
-                >
-                  Tutup
-                </button>
-              </div>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div>
-                  <label className="mb-1 block text-xs text-[#9A9FA8]">Skor P1 / T1</label>
-                  <input
-                    type="number"
-                    min={0}
-                    max={999}
-                    value={scoreP1}
-                    onChange={(e) => setScoreP1(Number(e.target.value))}
-                    className="input-field font-mono tabular-nums"
-                  />
+          {/* Report / Correct Score Modal Popup */}
+          {reportMatchId ? (() => {
+            const targetMatch = matches.find((m) => m.id === reportMatchId) ?? null;
+            const label1 =
+              targetMatch?.team1_name || targetMatch?.player1_name || "Tim 1";
+            const label2 =
+              targetMatch?.team2_name || targetMatch?.player2_name || "Tim 2";
+            const isOfficialQuickVerify = isMatchOfficial && scoreMode === "report";
+            const picked1 = scoreP1 > scoreP2;
+            const picked2 = scoreP2 > scoreP1;
+            return (
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label={
+                scoreMode === "correct"
+                  ? "Koreksi Skor Match"
+                  : isOfficialQuickVerify
+                    ? "Verifikasi Pemenang"
+                    : "Laporkan Skor Match"
+              }
+              className="fixed inset-0 z-[80] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+              onMouseDown={(e) => e.target === e.currentTarget && setReportMatchId(null)}
+            >
+              <form
+                onSubmit={handleReportOrCorrect}
+                className="card-elevated relative max-h-[85vh] w-full max-w-md space-y-4 overflow-y-auto"
+              >
+                <div className="flex items-center justify-between border-b border-white/[0.07] pb-3">
+                  <h3 className="text-sm font-semibold text-[#F4F6F8]">
+                    {scoreMode === "correct"
+                      ? "Koreksi Skor Match"
+                      : isOfficialQuickVerify
+                        ? "Pilih Pemenang Match"
+                        : "Laporkan Skor Match"}{" "}
+                    <span className="font-mono text-[#9A9FA8]">#{reportMatchId}</span>
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => setReportMatchId(null)}
+                    aria-label="Tutup popup skor"
+                    className="rounded-md p-1 text-[#9A9FA8] transition-colors hover:bg-white/10 hover:text-white"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
                 </div>
-                <div>
-                  <label className="mb-1 block text-xs text-[#9A9FA8]">Skor P2 / T2</label>
-                  <input
-                    type="number"
-                    min={0}
-                    max={999}
-                    value={scoreP2}
-                    onChange={(e) => setScoreP2(Number(e.target.value))}
-                    className="input-field font-mono tabular-nums"
-                  />
-                </div>
-              </div>
-              {scoreMode === "report" ? (
+                {isOfficialQuickVerify ? (
+                  <div className="space-y-4">
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <div>
+                        <label className="mb-1 block text-xs text-[#9A9FA8]">Skor {label1}</label>
+                        <input
+                          type="number"
+                          min={0}
+                          max={999}
+                          value={scoreP1}
+                          onChange={(e) => setScoreP1(Number(e.target.value))}
+                          className="input-field font-mono tabular-nums"
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-xs text-[#9A9FA8]">Skor {label2}</label>
+                        <input
+                          type="number"
+                          min={0}
+                          max={999}
+                          value={scoreP2}
+                          onChange={(e) => setScoreP2(Number(e.target.value))}
+                          className="input-field font-mono tabular-nums"
+                        />
+                      </div>
+                    </div>
+                    <div className="space-y-2 border-t border-white/[0.07] pt-3">
+                      <p className="text-xs text-[#9A9FA8]">
+                        Verifikasi Pemenang (pilih salah satu tim)
+                      </p>
+                      <div className="grid gap-2.5 sm:grid-cols-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (scoreP1 <= scoreP2) {
+                              setScoreP1(Math.max(scoreP1, scoreP2 + 1, 1));
+                            }
+                          }}
+                          className={`rounded-lg border px-4 py-3 text-center text-sm font-semibold transition-colors ${
+                            picked1
+                              ? "border-[#F97316] bg-[#F97316]/20 text-white"
+                              : "border-white/[0.12] bg-white/[0.03] text-[#E2E8F0] hover:border-white/[0.25] hover:bg-white/[0.06]"
+                          }`}
+                        >
+                          {label1}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (scoreP2 <= scoreP1) {
+                              setScoreP2(Math.max(scoreP2, scoreP1 + 1, 1));
+                            }
+                          }}
+                          className={`rounded-lg border px-4 py-3 text-center text-sm font-semibold transition-colors ${
+                            picked2
+                              ? "border-[#F97316] bg-[#F97316]/20 text-white"
+                              : "border-white/[0.12] bg-white/[0.03] text-[#E2E8F0] hover:border-white/[0.25] hover:bg-white/[0.06]"
+                          }`}
+                        >
+                          {label2}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div>
+                      <label className="mb-1 block text-xs text-[#9A9FA8]">Skor {label1}</label>
+                      <input
+                        type="number"
+                        min={0}
+                        max={999}
+                        value={scoreP1}
+                        onChange={(e) => setScoreP1(Number(e.target.value))}
+                        className="input-field font-mono tabular-nums"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs text-[#9A9FA8]">Skor {label2}</label>
+                      <input
+                        type="number"
+                        min={0}
+                        max={999}
+                        value={scoreP2}
+                        onChange={(e) => setScoreP2(Number(e.target.value))}
+                        className="input-field font-mono tabular-nums"
+                      />
+                    </div>
+                  </div>
+                )}
+              {scoreMode === "report" && !isOfficialQuickVerify ? (
                 <div className="space-y-2">
                   <label className="block text-xs text-[#9A9FA8]">
                     Bukti (wajib minimal 1 gambar, bisa lebih dari 1)
@@ -1354,15 +1274,34 @@ export default function TournamentDetailPage() {
                   />
                 </div>
               ) : null}
-              <button
-                type="submit"
-                disabled={scoreMode === "report" && evidenceImages.length === 0}
-                className="btn-primary text-xs disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                {scoreMode === "correct" ? "Simpan Koreksi Skor" : "Kirim Laporan Skor"}
-              </button>
-            </form>
-          ) : null}
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setReportMatchId(null)}
+                  className="btn-secondary text-xs"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={
+                    isOfficialQuickVerify
+                      ? scoreP1 === scoreP2
+                      : scoreMode === "report" && evidenceImages.length === 0
+                  }
+                  className="btn-primary text-xs disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {scoreMode === "correct"
+                    ? "Simpan Koreksi Skor"
+                    : isOfficialQuickVerify
+                      ? "Submit Score"
+                      : "Kirim Laporan Skor"}
+                </button>
+              </div>
+              </form>
+            </div>
+            );
+          })() : null}
 
           {/* Reject Report Form */}
           {rejectMatchId ? (
@@ -1396,62 +1335,6 @@ export default function TournamentDetailPage() {
               </div>
               <button type="submit" className="btn-crimson text-xs">
                 Tolak &amp; Kembalikan ke Pending
-              </button>
-            </form>
-          ) : null}
-
-          {/* Walkover (WO) Form */}
-          {walkoverMatch ? (
-            <form onSubmit={handleWalkoverSubmit} className="card-elevated space-y-4">
-              <div className="flex items-center justify-between border-b border-white/[0.07] pb-3">
-                <h3 className="text-sm font-semibold text-[#FDE68A]">
-                  Tetapkan Walkover (WO) Match <span className="font-mono">#{walkoverMatch.id}</span>
-                </h3>
-                <button
-                  type="button"
-                  onClick={() => setWalkoverMatch(null)}
-                  className="text-xs text-[#9A9FA8] hover:text-[#F4F6F8]"
-                >
-                  Tutup
-                </button>
-              </div>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div>
-                  <label className="mb-1 block text-xs text-[#9A9FA8]">Pemenang WO</label>
-                  <select
-                    required
-                    value={walkoverWinnerId}
-                    onChange={(e) =>
-                      setWalkoverWinnerId(e.target.value ? Number(e.target.value) : "")
-                    }
-                    className="input-field"
-                  >
-                    <option value="">-- Pilih Pemenang --</option>
-                    {woOptions.map((o) => (
-                      <option key={o.id} value={o.id}>
-                        {o.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs text-[#9A9FA8]">
-                    Alasan WO (wajib 5-300 karakter)
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    minLength={5}
-                    maxLength={300}
-                    value={walkoverReason}
-                    onChange={(e) => setWalkoverReason(e.target.value)}
-                    className="input-field"
-                    placeholder="Contoh: Lawan tidak hadir melebihi batas waktu"
-                  />
-                </div>
-              </div>
-              <button type="submit" className="btn-primary text-xs">
-                Konfirmasi Walkover (WO)
               </button>
             </form>
           ) : null}
@@ -1548,69 +1431,87 @@ export default function TournamentDetailPage() {
               </button>
             </form>
           ) : null}
+        </div>
+      ) : null}
 
-          {/* Structured AI Evaluator Result Card */}
-          {aiResult ? (
-            <div className="surface-panel space-y-4 p-5">
-              <div className="flex items-center justify-between border-b border-white/[0.07] pb-3">
-                <div className="flex items-center gap-2.5">
-                  <h3 className="font-mono text-xs font-semibold uppercase tracking-wider text-[#F4F6F8]">
-                    Hasil AI Evaluator
-                  </h3>
-                  <span className="badge font-mono text-[10px]">
-                    {aiResult.kind} #{aiResult.subject_id}
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setAiResult(null)}
-                  className="text-xs text-[#636A75] hover:text-[#F4F6F8]"
+      {/* AI Evaluator Result Modal Popup */}
+      {aiResult ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Hasil AI Evaluator"
+          className="fixed inset-0 z-[80] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+          onMouseDown={(e) => e.target === e.currentTarget && setAiResult(null)}
+        >
+          <div className="card-elevated relative w-full max-w-xl space-y-4">
+            <div className="flex items-center justify-between border-b border-white/[0.07] pb-3">
+              <div className="flex items-center gap-2.5">
+                <h3 className="font-mono text-xs font-semibold uppercase tracking-wider text-[#F4F6F8]">
+                  Hasil AI Evaluator
+                </h3>
+                <span className="badge font-mono text-[10px]">
+                  {aiResult.kind} #{aiResult.subject_id}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAiResult(null)}
+                aria-label="Tutup hasil AI Evaluator"
+                className="rounded-md p-1 text-[#9A9FA8] transition-colors hover:bg-white/10 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="grid gap-4 sm:grid-cols-4">
+              <div className="flex flex-col items-start justify-center rounded-md border border-white/[0.07] bg-[#07080A] px-4 py-3">
+                <span className="font-mono text-[10px] uppercase text-[#636A75]">Grade</span>
+                <span
+                  className={`mt-1 inline-flex rounded border px-2.5 py-0.5 font-mono text-lg font-bold ${
+                    GRADE_STYLE[aiResult.grade] || "border-white/[0.14] text-[#F4F6F8]"
+                  }`}
                 >
-                  Tutup
-                </button>
+                  {aiResult.grade}
+                </span>
               </div>
-              <div className="grid gap-4 sm:grid-cols-4">
-                <div className="flex flex-col items-start justify-center rounded-md border border-white/[0.07] bg-[#07080A] px-4 py-3">
-                  <span className="font-mono text-[10px] uppercase text-[#636A75]">Grade</span>
-                  <span
-                    className={`mt-1 inline-flex rounded border px-2.5 py-0.5 font-mono text-lg font-bold ${
-                      GRADE_STYLE[aiResult.grade] || "border-white/[0.14] text-[#F4F6F8]"
-                    }`}
-                  >
-                    {aiResult.grade}
+              <div className="rounded-md border border-white/[0.07] bg-[#07080A] px-4 py-3 sm:col-span-2">
+                <div className="flex items-center justify-between font-mono text-[10px] uppercase text-[#636A75]">
+                  <span>Similarity Score</span>
+                  <span className="text-[#F4F6F8]">
+                    {Math.round(aiResult.similarity_score * 100)}%
                   </span>
                 </div>
-                <div className="rounded-md border border-white/[0.07] bg-[#07080A] px-4 py-3 sm:col-span-2">
-                  <div className="flex items-center justify-between font-mono text-[10px] uppercase text-[#636A75]">
-                    <span>Similarity Score</span>
-                    <span className="text-[#F4F6F8]">
-                      {Math.round(aiResult.similarity_score * 100)}%
-                    </span>
-                  </div>
-                  <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-white/[0.06]">
-                    <div
-                      className="h-full rounded-full bg-[#34D399]"
-                      style={{
-                        width: `${Math.min(100, Math.max(0, Math.round(aiResult.similarity_score * 100)))}%`,
-                      }}
-                    />
-                  </div>
-                </div>
-                <div className="rounded-md border border-white/[0.07] bg-[#07080A] px-4 py-3 font-mono text-xs">
-                  <div className="text-[10px] uppercase text-[#636A75]">Sumber</div>
-                  <div className="mt-1 font-semibold text-[#F4F6F8]">
-                    {aiResult.source === "fallback" ? "Fallback Rule" : "AI Primary"}
-                  </div>
-                  <div className="mt-0.5 text-[10px] text-[#636A75]">
-                    {aiResult.attempts} percobaan
-                  </div>
+                <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-white/[0.06]">
+                  <div
+                    className="h-full rounded-full bg-[#34D399]"
+                    style={{
+                      width: `${Math.min(100, Math.max(0, Math.round(aiResult.similarity_score * 100)))}%`,
+                    }}
+                  />
                 </div>
               </div>
-              <div className="rounded-md border border-white/[0.07] bg-[#07080A] px-4 py-3 text-xs leading-relaxed text-[#D4D8DF]">
-                {aiResult.notes}
+              <div className="rounded-md border border-white/[0.07] bg-[#07080A] px-4 py-3 font-mono text-xs">
+                <div className="text-[10px] uppercase text-[#636A75]">Sumber</div>
+                <div className="mt-1 font-semibold text-[#F4F6F8]">
+                  {aiResult.source === "fallback" ? "Fallback Rule" : "AI Primary"}
+                </div>
+                <div className="mt-0.5 text-[10px] text-[#636A75]">
+                  {aiResult.attempts} percobaan
+                </div>
               </div>
             </div>
-          ) : null}
+            <div className="rounded-md border border-white/[0.07] bg-[#07080A] px-4 py-3 text-xs leading-relaxed text-[#D4D8DF]">
+              {aiResult.notes}
+            </div>
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => setAiResult(null)}
+                className="btn-secondary px-4 py-1.5 text-xs"
+              >
+                Tutup
+              </button>
+            </div>
+          </div>
         </div>
       ) : null}
 

@@ -82,14 +82,17 @@ class TournamentService:
             "Hanya organizer atau co-organizer turnamen ini yang boleh melakukan aksi tersebut"
         )
 
-    def _require_match_official(self, tournament: Tournament, actor_id: int) -> None:
+    def _is_match_official(self, tournament: Tournament, actor_id: int) -> bool:
         if tournament.organizer_id == actor_id:
-            return
+            return True
         staff = self.repo.get_staff(tournament.id, actor_id)
         if staff is not None and staff.staff_role in ("co_organizer", "referee"):
-            return
+            return True
         actor = self.repo.get_user(actor_id)
-        if actor is not None and actor.role == "admin":
+        return actor is not None and actor.role == "admin"
+
+    def _require_match_official(self, tournament: Tournament, actor_id: int) -> None:
+        if self._is_match_official(tournament, actor_id):
             return
         raise PermissionDeniedError(
             "Hanya organizer, co-organizer, atau wasit turnamen ini yang boleh melakukan aksi tersebut"
@@ -840,20 +843,55 @@ class TournamentService:
         if t.status != "ongoing":
             raise BusinessRuleError("Turnamen belum berjalan")
         is_team = self._is_team_tournament(t)
+        is_official = self._is_match_official(t, reporter_id)
+        is_bye_slot = (
+            (match.team1_id is None) != (match.team2_id is None)
+            if is_team
+            else (match.player1_id is None) != (match.player2_id is None)
+        )
         if is_team:
             if match.team1_id is None or match.team2_id is None:
-                raise BusinessRuleError("Lawan belum ditentukan")
+                if not (is_official and match.round_number == 1 and is_bye_slot):
+                    raise BusinessRuleError("Lawan belum ditentukan")
             reporter_side = self._match_side(True, match, reporter_id)
-            if reporter_side is None:
+            if reporter_side is None and not is_official:
                 raise PermissionDeniedError("Hanya anggota tim yang bertanding yang boleh melaporkan hasil")
         else:
             if match.player1_id is None or match.player2_id is None:
-                raise BusinessRuleError("Lawan belum ditentukan")
+                if not (is_official and match.round_number == 1 and is_bye_slot):
+                    raise BusinessRuleError("Lawan belum ditentukan")
             reporter_side = self._match_side(False, match, reporter_id)
-            if reporter_side is None:
+            if reporter_side is None and not is_official:
                 raise PermissionDeniedError("Hanya peserta pertandingan yang boleh melaporkan hasil")
 
+        if is_official and match.round_number == 1 and is_bye_slot:
+            sole_winner = (match.team1_id or match.team2_id) if is_team else (match.player1_id or match.player2_id)
+            result_details = {"evidence_urls": merged_urls} if merged_urls else None
+            result = self.repo.add(MatchResult(match_id=match.id, reported_by=reporter_id,
+                                               score_p1=score_p1, score_p2=score_p2,
+                                               evidence_url=primary_evidence,
+                                               details=result_details))
+            if is_team:
+                match.winner_team_id = sole_winner
+            else:
+                match.winner_id = sole_winner
+            match.status = "verified"
+            self._advance_winner(match, sole_winner, is_team=is_team)
+            self.repo.commit()
+            return result
+
         self._points_for(t, match, score_p1, score_p2)       # validasi skor lewat strategy
+
+        if reporter_side is None and is_official:
+            result_details = {"evidence_urls": merged_urls} if merged_urls else None
+            result = self.repo.add(MatchResult(match_id=match.id, reported_by=reporter_id,
+                                               score_p1=score_p1, score_p2=score_p2,
+                                               evidence_url=primary_evidence,
+                                               details=result_details))
+            match.status = "reported"
+            self.repo.commit()
+            self.verify_result(match.id, reporter_id)
+            return result
 
         if match.status == "reported":
             prev = self.repo.latest_result(match.id)
