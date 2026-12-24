@@ -183,7 +183,6 @@ def _start_playoff(repo, t, matches, is_team: bool) -> None:
 
 
 def after_verified(repo, t, match: Match, is_team: bool) -> None:
-    winner = winner_of(match, is_team)
     if t.format == "double_elimination":
         settle_byes(repo, t.id, is_team)
         return
