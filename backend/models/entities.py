@@ -141,7 +141,12 @@ class Tournament(Base):
     created_at = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     game = relationship("Game", back_populates="tournaments")
-    organizer = relationship("User")
+    organizer = relationship("User", lazy="selectin")
+
+    @property
+    def organizer_name(self) -> str | None:
+        return self.organizer.username if self.organizer else None
+
     registrations = relationship("Registration", back_populates="tournament", cascade="all, delete-orphan")
     matches = relationship("Match", back_populates="tournament", cascade="all, delete-orphan")
     staff = relationship("TournamentStaff", back_populates="tournament", cascade="all, delete-orphan")

@@ -192,6 +192,7 @@ class StatusChange(BaseModel):
 
 
 class TournamentOut(ORMModel):
+    organizer_name: str | None = None
     id: int
     name: str
     description: str | None = None

@@ -296,11 +296,11 @@ def seed_database(db: Session) -> dict[str, int]:
             },
         )
 
-    # 2. Akun Demo (admin, organizer, 10 player)
+    # 2. Akun Demo (admin + 11 user; user11 dipakai sebagai penyelenggara turnamen demo)
     admin = _get_or_create_user(db, "admin", "admin@battlehub.id", "admin", pw_hash)
-    org = _get_or_create_user(db, "organizer1", "organizer@battlehub.id", "user", pw_hash)
+    org = _get_or_create_user(db, "user11", "user11@battlehub.id", "user", pw_hash)
     players = [
-        _get_or_create_user(db, f"player{i}", f"player{i}@battlehub.id", "user", pw_hash)
+        _get_or_create_user(db, f"user{i}", f"user{i}@battlehub.id", "user", pw_hash)
         for i in range(1, 11)
     ]
 
@@ -310,7 +310,7 @@ def seed_database(db: Session) -> dict[str, int]:
         org,
         "BattleHub Official",
         "Penyelenggara turnamen esports kampus dan komunitas.",
-        "https://api.dicebear.com/9.x/identicon/svg?seed=organizer1",
+        "https://api.dicebear.com/9.x/identicon/svg?seed=user11",
         mlbb,
     )
     fav_cycle = [mlbb, valorant, tekken, pubg, eafc, mlbb]
@@ -318,7 +318,7 @@ def seed_database(db: Session) -> dict[str, int]:
         _ensure_profile(
             db,
             p,
-            f"Pro Player {idx + 1}",
+            f"User {idx + 1}",
             f"Pemain kompetitif #{idx + 1} di ekosistem BattleHub.",
             f"https://api.dicebear.com/9.x/identicon/svg?seed={p.username}",
             fav_cycle[idx],

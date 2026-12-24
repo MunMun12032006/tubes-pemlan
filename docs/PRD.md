@@ -65,7 +65,7 @@ Seluruh hak akses ditegakkan konsisten di Backend (`presentation/routes.py`, `pr
 - **Rate Limiting Auth:** *Sliding window rate limiter* (interface `IRateLimiter` siap ditukar Redis) pada `POST /api/auth/login` (maks **10 percobaan / 60 detik** per IP+email → `429`) dan `POST /api/auth/register` (maks **5 percobaan / 60 detik** per IP → `429`).
 - **Status Akun (`users.is_active`):** Login dan `get_current_user()` menolak akun nonaktif dengan `403 PermissionDeniedError`. Admin mengelola status akun melalui `PATCH /api/admin/users/{user_id}/status`.
 - **Handling Token Aman di Frontend:** `get_optional_current_user` mengembalikan `None` saat JWT kedaluwarsa sehingga rute publik tetap berjalan normal. `AuthProvider` hanya menghapus token dari `localStorage` pada respons `401` (bukan saat error jaringan/`503`), dan menyinkronkan logout melalui event `battlehub:unauthorized`.
-- **Guard Akun Demo Produksi:** Blok kredensial demo di `/auth/login` hanya ditampilkan bila `NODE_ENV !== "production"` atau `NEXT_PUBLIC_SHOW_DEMO_ACCOUNTS === "true"`.
+- **Halaman Login:** hanya form email & password (dengan tombol tampilkan password); tidak menampilkan kredensial demo.
 - **Architectural Trade-Off (JWT di `localStorage`):** Pada rilis v2.0 ini JWT disimpan di `localStorage` demi kesederhanaan arsitektur SPA Next.js terpisah dari API FastAPI lintas port. Risiko XSS dimitigasi dengan auto-escaping React (tanpa `dangerouslySetInnerHTML`), validasi skema URL ketat (`http://`/`https://`), dan sanitasi respons error. Migrasi ke `HttpOnly` Refresh Token Cookie dijadwalkan pada Roadmap v3.0.
 
 ### 6.2 Konfigurasi Multi-Game (`games`) & Akun Game (`user_game_accounts`)
@@ -276,7 +276,7 @@ Legenda status terhadap codebase aktual: **✅ Selesai & Terverifikasi**
 5. Isolasi namespace WebSocket (`tournament:{id}` publik vs `chat_tournament:{id}` privat).
 6. Redaksi privasi `token` UUID, `custom_answers`, dan `join_code` dari respons publik.
 7. Lock `SELECT ... FOR UPDATE` pada transaksi pendaftaran & approval di PostgreSQL.
-8. Sanitasi error `422`/`500` dan guard tampilan akun demo pada build produksi.
+8. Sanitasi error `422`/`500`; halaman login tidak menampilkan akun demo.
 9. CORS terbatas `CORS_ORIGINS`; kredensial di `.env` (masuk `.gitignore`).
 
 ---

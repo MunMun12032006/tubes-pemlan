@@ -139,14 +139,14 @@ def test_seeded_data_works_via_public_and_auth_api():
     with TestClient(app, raise_server_exceptions=False) as client:
         login_org = client.post(
             "/api/auth/login",
-            json={"email": "organizer@battlehub.id", "password": DEMO_PASSWORD},
+            json={"email": "user11@battlehub.id", "password": DEMO_PASSWORD},
         )
         assert login_org.status_code == 200
         assert "access_token" in login_org.json()
 
         login_p1 = client.post(
             "/api/auth/login",
-            json={"email": "player1@battlehub.id", "password": DEMO_PASSWORD},
+            json={"email": "user1@battlehub.id", "password": DEMO_PASSWORD},
         )
         assert login_p1.status_code == 200
 

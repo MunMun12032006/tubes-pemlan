@@ -595,6 +595,7 @@ export default function TournamentsPage() {
                       </div>
                       <div className="mt-0.5 truncate text-xs text-[#636A75]">
                         {gameName}
+                        {t.organizer_name ? ` · oleh ${t.organizer_name}` : ""}
                         {t.start_at ? ` · ${formatShortDate(t.start_at)}` : ""}
                         {t.description ? ` · ${t.description}` : ""}
                       </div>
