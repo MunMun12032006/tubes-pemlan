@@ -131,6 +131,6 @@ class EvaluationService:
         outcome = self.evaluate_resilient(EvaluationRequest("match_report", {
             "score_p1": result.score_p1, "score_p2": result.score_p2,
             "evidence_url": result.evidence_url,
-            "allow_draw": t.format == "round_robin"}))
+            "allow_draw": t.format == "round_robin" or match.bracket == "group"}))
         return EvaluationResult(**outcome.summary.model_dump(), kind="match_report",
                                 subject_id=match.id, source=outcome.source, attempts=outcome.attempts)

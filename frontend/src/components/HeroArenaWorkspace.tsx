@@ -16,14 +16,17 @@ interface HeroArenaWorkspaceProps {
   posts: PostOut[];
 }
 
-type FilterKey = "all" | "live" | "single_elimination" | "battle_royale_points" | "round_robin";
+type FilterKey = string;
 
 const FILTER_CHIPS: Array<{ key: FilterKey; label: string }> = [
   { key: "all", label: "Semua" },
   { key: "live", label: "Live Now" },
-  { key: "single_elimination", label: "Single Elimination" },
+  { key: "single_elimination", label: "Knockout Bracket" },
+  { key: "double_elimination", label: "Double-Elimination" },
+  { key: "swiss_system", label: "Swiss System" },
+  { key: "multistage", label: "Multistage" },
   { key: "battle_royale_points", label: "Battle Royale" },
-  { key: "round_robin", label: "Round Robin" },
+  { key: "round_robin", label: "Round-robin League" },
 ];
 
 function podiumRankStyle(rank: number): string {

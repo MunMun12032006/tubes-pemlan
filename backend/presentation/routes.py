@@ -952,8 +952,10 @@ def list_following(user_id: int,
 
 
 @router.get("/users/{user_id}/history", response_model=UserHistoryOut, tags=["Users"])
-def get_user_history(user_id: int, svc: TournamentService = Depends(get_tournament_service)):
-    return svc.get_user_history(user_id)
+def get_user_history(user_id: int,
+                     viewer: User | None = Depends(get_optional_current_user),
+                     svc: TournamentService = Depends(get_tournament_service)):
+    return svc.get_user_history(user_id, viewer)
 
 
 # ================= SOCIAL FEED =================

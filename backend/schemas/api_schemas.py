@@ -425,6 +425,8 @@ class MatchOut(ORMModel):
     p2_ready: bool = False
     is_third_place: bool = False
     br_standings: list[BattleRoyaleStanding] | None = None
+    bracket: str | None = None
+    group_no: int | None = None
 
 
 class MatchMetaUpdate(BaseModel):
@@ -570,7 +572,17 @@ class UserHistoryMatch(BaseModel):
     points: int | None = None
 
 
+class HostedTournament(BaseModel):
+    tournament_id: int
+    tournament_name: str
+    format: str
+    status: str
+    participants: int
+    start_at: datetime | None = None
+
+
 class UserHistoryOut(BaseModel):
+    hosted_tournaments: list[HostedTournament] = []
     user_id: int
     username: str
     tournaments: list[UserHistoryTournament]

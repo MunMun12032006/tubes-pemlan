@@ -1,4 +1,9 @@
 from business_logic.exceptions import InvalidInputError
+from business_logic.formats.advanced import (
+    DoubleEliminationFormat,
+    MultistageFormat,
+    SwissSystemFormat,
+)
 from business_logic.formats.base import ITournamentFormat, MatchPlan  # noqa: F401
 from business_logic.formats.implementations import (
     BattleRoyalePointsFormat,
@@ -9,7 +14,8 @@ from business_logic.formats.implementations import (
 # Format baru cukup didaftarkan di sini, logika lain tidak diubah (OCP)
 FORMAT_REGISTRY = {
     cls.name: cls
-    for cls in (SingleEliminationFormat, RoundRobinFormat, BattleRoyalePointsFormat)
+    for cls in (SingleEliminationFormat, RoundRobinFormat, BattleRoyalePointsFormat,
+                DoubleEliminationFormat, SwissSystemFormat, MultistageFormat)
 }
 
 
