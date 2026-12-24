@@ -442,6 +442,9 @@ class MatchOut(ORMModel):
     br_standings: list[BattleRoyaleStanding] | None = None
     bracket: str | None = None
     group_no: int | None = None
+    next_slot: int | None = None
+    loser_next_match_id: int | None = None
+    loser_slot: int | None = None
     evidence_url: str | None = None
     evidence_urls: list[str] | None = None
 
@@ -588,6 +591,10 @@ class LeaderboardRow(BaseModel):
     draws: int = 0
     losses: int = 0
     points: int
+    group_no: int | None = None
+    group_rank: int | None = None
+    group_points: int | None = None
+    buchholz: int | None = None
 
 
 class UserHistoryTournament(BaseModel):

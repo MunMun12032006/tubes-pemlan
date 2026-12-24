@@ -1391,7 +1391,7 @@ class TournamentService:
                                 "points": e.get("points", 0),
                             }
                         )
-            elif res is not None and not is_walkover:
+            elif res is not None and not is_walkover and m.status != "pending":  # laporan ditolak
                 score_p1 = res.score_p1
                 score_p2 = res.score_p2
 
@@ -1432,6 +1432,9 @@ class TournamentService:
                     "is_third_place": bool(getattr(m, "is_third_place", False)),
                     "br_standings": br_standings,
                     "bracket": m.bracket,
+                    "next_slot": m.next_slot,
+                    "loser_next_match_id": m.loser_next_match_id,
+                    "loser_slot": m.loser_slot,
                     "group_no": m.group_no,
                     "evidence_url": primary_ev,
                     "evidence_urls": ev_urls or None,
@@ -1544,6 +1547,8 @@ class TournamentService:
         placements = [e["placement"] for e in entries]
         if len(placements) != len(set(placements)):
             raise InvalidInputError("Placement tidak boleh ada yang sama")
+        if max(placements) > len(registered):
+            raise InvalidInputError(f"Placement maksimal {len(registered)} (jumlah peserta)")
 
         game = self.repo.get_game(t.game_id)
         strategy = self.scoring_resolver("battle_royale_points", game)
@@ -1587,6 +1592,8 @@ class TournamentService:
         placements = [e["placement"] for e in entries]
         if len(placements) != len(set(placements)):
             raise InvalidInputError("Placement tidak boleh ada yang sama")
+        if max(placements) > len(registered):
+            raise InvalidInputError(f"Placement maksimal {len(registered)} (jumlah peserta)")
 
         game = self.repo.get_game(t.game_id)
         strategy = self.scoring_resolver("battle_royale_points", game)
@@ -1636,6 +1643,7 @@ class TournamentService:
                 continue
             if m.bracket == "swiss" and sum(p is not None for p in progression.sides(m, is_team)) == 1:
                 r = row(progression.winner_of(m, is_team))  # bye Swiss = 1 poin
+                r["played"] += 1
                 r["wins"] += 1
                 r["points"] += 1
                 continue
@@ -1734,32 +1742,40 @@ class TournamentService:
                 ),
             )
         else:
-            # juara ditentukan bracket akhir; Swiss memakai Buchholz sebagai tie-break
-            podium: dict[int, int] = {}
-            finals = [m for m in matches if m.bracket in ("grand_final", "playoff")
-                      and m.next_match_id is None and m.status == "verified"
-                      and progression.winner_of(m, is_team) is not None]
-            all_done = all(m.status == "verified" for m in matches)
-            if finals and all_done:
-                last = max(finals, key=lambda m: m.round_number)
-                champion = progression.winner_of(last, is_team)
-                for pid in progression.sides(last, is_team):
-                    podium[pid] = 1 if pid == champion else 2
-                lower = [m for m in matches if m.bracket == "losers"]
-                if lower:
-                    lb_final = max(lower, key=lambda m: m.round_number)
-                    for pid in progression.sides(lb_final, is_team):
-                        if pid is not None:
-                            podium.setdefault(pid, 3)
+            # urutan ditentukan seberapa jauh bertahan di bracket; Swiss memakai Buchholz
+            podium = self._stage_placements(matches, is_team)
             buchholz: dict[int, int] = {}
             if t.format == "swiss_system":
                 points, opponents, _ = progression.swiss_table(matches, is_team)
                 buchholz = {p: sum(points[o] for o in opponents[p]) for p in points}
+            # Multistage: urutan per grup sama persis dengan penentu kelolosan.
+            group_order: dict[int, tuple[int, int]] = {}
+            if t.format == "multistage":
+                for group in progression.group_tables(self.repo, matches, is_team):
+                    for position, (pid, group_no, group_points) in enumerate(group, start=1):
+                        r = row(pid)
+                        r["group_no"], r["group_rank"], r["group_points"] = group_no, position, group_points
+                        group_order[pid] = (group_no, position)
+            if t.format == "swiss_system":
+                for pid, r in stats.items():
+                    r["buchholz"] = buchholz.get(pid, 0)
+            # Round Robin: poin sama diputuskan dari hasil pertemuan langsung.
+            head_to_head: dict[int, int] = {}
+            if t.format == "round_robin":
+                for m in matches:
+                    winner = progression.winner_of(m, is_team)
+                    if m.status != "verified" or winner is None:
+                        continue
+                    pair = progression.sides(m, is_team)
+                    if None not in pair and len({stats[p]["points"] for p in pair}) == 1:
+                        head_to_head[winner] = head_to_head.get(winner, 0) + 1
             rows = sorted(
                 stats.values(),
                 key=lambda r: (
                     podium.get(r["participant_id"], 99),
+                    group_order.get(r["participant_id"], (0, 0)),
                     -r["points"],
+                    -head_to_head.get(r["participant_id"], 0),
                     -buchholz.get(r["participant_id"], 0),
                     -r["wins"],
                     -tie_meta[r["participant_id"]]["score_diff"],
@@ -1768,13 +1784,30 @@ class TournamentService:
                     r["participant_id"],
                 ),
             )
+        # Tanpa perebutan juara 3, kedua semifinalis yang kalah sama-sama peringkat 3.
+        joint_third: set[int] = set()
+        has_third = any(m.is_third_place for m in matches)
+        if t.format in ("single_elimination", "multistage") and not has_third:
+            knockout = [m for m in matches if t.format == "single_elimination" or m.bracket == "playoff"]
+            final = next((m for m in knockout if m.next_match_id is None), None)
+            if final is not None and final.status == "verified":
+                for m in knockout:
+                    pair = progression.sides(m, is_team)
+                    if m.next_match_id == final.id and m.status == "verified" and None not in pair:
+                        winner = progression.winner_of(m, is_team)
+                        joint_third.update(p for p in pair if p != winner)
+                rows.sort(key=lambda r: 2.5 if r["participant_id"] in joint_third else
+                          {progression.winner_of(final, is_team): 1}.get(
+                              r["participant_id"],
+                              2 if r["participant_id"] in progression.sides(final, is_team) else 3))
+
         participant_ids = [r["participant_id"] for r in rows]
         if is_team:
             team_map = self.repo.get_teams_by_ids(participant_ids)
         else:
             user_map = self.repo.get_users_by_ids(participant_ids)
         for rank, r in enumerate(rows, start=1):
-            r["rank"] = rank
+            r["rank"] = 3 if r["participant_id"] in joint_third else rank
             pid = r["participant_id"]
             if is_team:
                 team = team_map.get(pid)
@@ -1793,6 +1826,40 @@ class TournamentService:
                 r["team_name"] = None
                 r["name"] = name
         return rows
+
+    @staticmethod
+    def _stage_placements(matches: list[Match], is_team: bool) -> dict[int, float]:
+        """Peringkat dari tahap gugur (makin kecil makin baik); poin hanya pemecah seri."""
+        place: dict[int, float] = {}
+        losers = [m for m in matches if m.bracket == "losers"]
+        playoff = [m for m in matches if m.bracket == "playoff"]
+        if losers:
+            depth = max(m.round_number for m in losers)
+            for m in matches:                       # peserta yang belum gugur di atas
+                for pid in progression.sides(m, is_team):
+                    if pid is not None:
+                        place[pid] = 2.5
+            for m in losers:
+                a, b = progression.sides(m, is_team)
+                if m.status == "verified" and a is not None and b is not None:
+                    loser = b if progression.winner_of(m, is_team) == a else a
+                    place[loser] = 3 + depth - m.round_number
+        elif playoff:
+            last = max(m.round_number for m in playoff)
+            for m in playoff:
+                for pid in progression.sides(m, is_team):
+                    if pid is not None:
+                        place[pid] = min(place.get(pid, 99), 3 + last - m.round_number)
+
+        finals = [m for m in matches if m.bracket in ("grand_final", "playoff")
+                  and m.next_match_id is None]
+        if finals and all(m.status == "verified" for m in matches):
+            decider = max(finals, key=lambda m: m.round_number)
+            champion = progression.winner_of(decider, is_team)
+            if champion is not None:
+                for pid in progression.sides(decider, is_team):
+                    place[pid] = 1 if pid == champion else 2
+        return place
 
     def get_user_history(self, user_id: int, viewer=None) -> dict:
         user = self.repo.get_user(user_id)
@@ -1865,6 +1932,8 @@ class TournamentService:
                 outcome = "win"
             else:
                 outcome = "loss"
+            if (t is None or t.format != "battle_royale_points") and m.player2_id == user_id:
+                score_p1, score_p2 = score_p2, score_p1
             matches.append(
                 {
                     "match_id": m.id,
@@ -1913,6 +1982,8 @@ class TournamentService:
                 outcome = "win"
             else:
                 outcome = "loss"
+            if (t is None or t.format != "battle_royale_points") and my_team_id == m.team2_id:
+                score_p1, score_p2 = score_p2, score_p1
             team = team_map.get(my_team_id) if my_team_id is not None else None
             matches.append(
                 {

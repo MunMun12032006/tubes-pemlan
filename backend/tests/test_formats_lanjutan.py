@@ -78,7 +78,10 @@ def test_turnamen_selesai_sampai_juara(fmt, n, second_wins):
     if fmt == "double_elimination":
         champion = board[0]["participant_id"]
         assert losses[champion] <= 1
-        assert all(v == 2 for p, v in losses.items() if p != champion)
+        second = board[1]["participant_id"]
+        assert losses[second] in (1, 2)  # grand final hanya sekali main
+        assert all(v == 2 for p, v in losses.items() if p not in (champion, second))
+        assert sum(m.bracket == "grand_final" for m in matches) == 1
     elif fmt == "swiss_system":
         assert max(m.round_number for m in matches) == (n - 1).bit_length()
     else:

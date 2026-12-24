@@ -122,6 +122,9 @@ export interface EvaluationResult {
 export interface MatchOut {
   bracket?: string | null;
   group_no?: number | null;
+  next_slot?: number | null;
+  loser_next_match_id?: number | null;
+  loser_slot?: number | null;
   id: number;
   tournament_id: number;
   round_number: number;
@@ -164,6 +167,10 @@ export interface LeaderboardRow {
   draws: number;
   losses: number;
   points: number;
+  group_no?: number | null;
+  group_rank?: number | null;
+  group_points?: number | null;
+  buchholz?: number | null;
 }
 
 export interface TeamMemberOut {
