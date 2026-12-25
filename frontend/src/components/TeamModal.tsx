@@ -1,8 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
-import { X } from "lucide-react";
+import { Search, X } from "lucide-react";
 import { apiFetch, ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { formatTournamentFormat } from "@/lib/format";
@@ -105,18 +106,32 @@ export function TeamModal({ id, invite, onClose }: { id: number; invite?: boolea
       <Toast type="error" message={error} onClose={setError} />
     </div>
   );
-  const frame = (children: React.ReactNode) => (
-    <div role="dialog" aria-modal="true" aria-label={team?.name ?? "Detail tim"} className="fixed inset-0 z-[80] flex items-center justify-center bg-black/75 p-3 backdrop-blur-sm" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      {toasts}
-      <ConfirmDialog value={confirm} onClose={() => setConfirm(null)} />
-      <div className="card relative flex max-h-[85vh] w-full max-w-2xl flex-col !p-0">
-        <button type="button" onClick={onClose} aria-label="Tutup" className="absolute right-3 top-3 rounded-md p-1.5 text-[#9A9FA8] hover:bg-white/10 hover:text-white">
-          <X className="h-5 w-5" />
-        </button>
-        {children}
+  const frame = (children: React.ReactNode) => {
+    const dialog = (
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={team?.name ?? "Detail tim"}
+        className="fixed inset-0 z-[80] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+        onMouseDown={(e) => e.target === e.currentTarget && onClose()}
+      >
+        {toasts}
+        <ConfirmDialog value={confirm} onClose={() => setConfirm(null)} />
+        <div className="card relative flex max-h-[82vh] w-full max-w-2xl flex-col overflow-hidden !p-0">
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Tutup"
+            className="absolute right-3 top-3 z-10 rounded-md p-1.5 text-[#9A9FA8] hover:bg-white/10 hover:text-white"
+          >
+            <X className="h-5 w-5" />
+          </button>
+          {children}
+        </div>
       </div>
-    </div>
-  );
+    );
+    return typeof document !== "undefined" ? createPortal(dialog, document.body) : dialog;
+  };
   if (!team) return frame(<p className="p-5 pr-12 text-sm text-[#9A9FA8]">{error ? "Tim tidak bisa dimuat." : "Memuat tim..."}</p>);
   const isMember = team.members.some((m) => m.user_id === user?.id);
   const size = team.member_count;
@@ -215,76 +230,141 @@ export function TeamModal({ id, invite, onClose }: { id: number; invite?: boolea
             </section>
           ) : null}
 
-          <ul className="card divide-y divide-white/[0.07]">
-            {team.members.map((m) => (
-              <li key={m.user_id} className="flex items-center justify-between gap-2 py-2 text-sm">
-                <span>
-                  {m.user_id === team.leader_id ? "👑 " : ""}<Link href={`/profile/${m.user_id}`} className="font-medium hover:underline">{m.username}</Link>
-                  <span className="ml-2 text-xs text-[#9A9FA8]">ID: {m.in_game_id ?? "belum diisi"}, {m.user_id === team.leader_id ? "Kapten" : "Anggota"}</span>
-                </span>
-                {isLeader && m.user_id !== team.leader_id ? (
-                  <details className="text-right">
-                    <summary aria-label={`Menu ${m.username}`} className="btn-secondary cursor-pointer list-none text-xs">⋯</summary>
-                    <div className="mt-2 space-y-2 text-xs">
-                      <button type="button" className="block" onClick={() => setConfirm({ title: `Jadikan ${m.username} kapten?`, body: "Kamu kehilangan hak kapten.", action: "Pindahkan jabatan", run: () => void act("/transfer-leader", "POST", `${m.username} sekarang kapten.`, { new_leader_id: m.user_id }) })}>Jadikan kapten</button>
-                      <button type="button" className="block text-[#FF858F]" onClick={() => setConfirm({ title: `Keluarkan ${m.username}?`, body: "Ia juga dihapus dari lineup turnamen yang belum dimulai.", action: "Keluarkan", run: () => void act(`/members/${m.user_id}`, "DELETE", `${m.username} dikeluarkan.`) })}>Keluarkan</button>
+          <div className="overflow-hidden rounded-xl border border-white/[0.08] bg-white/[0.02]">
+            <ul className="divide-y divide-white/[0.06]">
+              {team.members.map((m) => {
+                const isCap = m.user_id === team.leader_id;
+                return (
+                  <li key={m.user_id} className="flex items-center justify-between gap-3 px-4 py-3 text-sm">
+                    <div className="flex min-w-0 items-center gap-3">
+                      <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-semibold uppercase ${isCap ? "bg-[#FBBF24]/15 text-[#FDE68A]" : "bg-white/[0.07] text-[#F4F6F8]"}`}>
+                        {m.username[0]}
+                      </span>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <Link href={`/profile/${m.user_id}`} className="truncate font-semibold text-[#F4F6F8] hover:underline">
+                            {m.username}
+                          </Link>
+                          {isCap ? (
+                            <span className="shrink-0 rounded-full bg-[#FBBF24]/15 px-2 py-0.5 text-[10px] font-medium text-[#FDE68A]">
+                              Kapten
+                            </span>
+                          ) : null}
+                        </div>
+                        <div className="mt-0.5 truncate text-[11px] text-[#636A75]">
+                          {m.in_game_id ? `ID: ${m.in_game_id}` : "ID game belum diisi"}
+                        </div>
+                      </div>
                     </div>
-                  </details>
-                ) : null}
-              </li>
-            ))}
-            {team.guests.map((g) => (
-              <li key={`g${g.id}`} className="flex items-center justify-between gap-2 py-2 text-sm">
-                <span>{g.name}<span className="ml-2 text-xs text-[#9A9FA8]">ID: {g.in_game_id ?? "belum diisi"}, tanpa akun</span></span>
-                {isLeader ? <button type="button" className="text-xs text-[#FF858F]" onClick={() => setConfirm({ title: `Hapus ${g.name}?`, body: "Anggota tanpa akun ini dihapus dari tim.", action: "Hapus", run: () => void act(`/guests/${g.id}`, "DELETE", `${g.name} dihapus.`) })}>Hapus</button> : null}
-              </li>
-            ))}
-            {!full ? <li className="py-2 text-sm text-[#636A75]">{team.max_roster - size} slot kosong</li> : null}
-          </ul>
+                    {isLeader && !isCap ? (
+                      <details className="relative text-right">
+                        <summary aria-label={`Menu ${m.username}`} className="cursor-pointer list-none rounded-lg border border-white/[0.08] bg-white/[0.03] px-2 py-1 text-xs text-[#9A9FA8] hover:bg-white/[0.08] hover:text-white">⋯</summary>
+                        <div className="absolute right-0 top-full z-20 mt-1 w-40 rounded-xl border border-white/[0.12] bg-[#161922]/98 p-1 text-xs shadow-2xl backdrop-blur-xl">
+                          <button type="button" className="block w-full rounded-lg px-2.5 py-1.5 text-left text-[#E2E8F0] hover:bg-white/[0.08]" onClick={() => setConfirm({ title: `Jadikan ${m.username} kapten?`, body: "Kamu kehilangan hak kapten.", action: "Pindahkan jabatan", run: () => void act("/transfer-leader", "POST", `${m.username} sekarang kapten.`, { new_leader_id: m.user_id }) })}>Jadikan kapten</button>
+                          <button type="button" className="block w-full rounded-lg px-2.5 py-1.5 text-left text-[#FF858F] hover:bg-[#FF4655]/15" onClick={() => setConfirm({ title: `Keluarkan ${m.username}?`, body: "Ia juga dihapus dari lineup turnamen yang belum dimulai.", action: "Keluarkan", run: () => void act(`/members/${m.user_id}`, "DELETE", `${m.username} dikeluarkan.`) })}>Keluarkan</button>
+                        </div>
+                      </details>
+                    ) : null}
+                  </li>
+                );
+              })}
+              {team.guests.map((g) => (
+                <li key={`g${g.id}`} className="flex items-center justify-between gap-3 px-4 py-3 text-sm">
+                  <div className="flex min-w-0 items-center gap-3">
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/[0.05] text-xs font-semibold uppercase text-[#9A9FA8]">
+                      {g.name[0]}
+                    </span>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="truncate font-medium text-[#CBD2DC]">{g.name}</span>
+                        <span className="shrink-0 rounded-full bg-white/[0.06] px-2 py-0.5 text-[10px] text-[#9A9FA8]">Tamu</span>
+                      </div>
+                      <div className="mt-0.5 truncate text-[11px] text-[#636A75]">
+                        {g.in_game_id ? `ID: ${g.in_game_id}` : "Tanpa akun"}
+                      </div>
+                    </div>
+                  </div>
+                  {isLeader ? (
+                    <button type="button" className="rounded-lg px-2 py-1 text-xs text-[#FF858F] transition-colors hover:bg-[#FF4655]/10" onClick={() => setConfirm({ title: `Hapus ${g.name}?`, body: "Anggota tanpa akun ini dihapus dari tim.", action: "Hapus", run: () => void act(`/guests/${g.id}`, "DELETE", `${g.name} dihapus.`) })}>Hapus</button>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+            {!full ? (
+              <div className="border-t border-white/[0.06] bg-white/[0.015] px-4 py-2.5 text-xs text-[#636A75]">
+                {team.max_roster - size} slot tersisa
+              </div>
+            ) : null}
+          </div>
 
           {isLeader ? (
-            <section className="card space-y-3">
-              <h2 className="text-sm font-semibold">Undang anggota</h2>
-              <input disabled={full} autoComplete="off" autoFocus={invite} value={username} onChange={(e) => setUsername(e.target.value)} placeholder={full ? "Tim sudah penuh" : "Cari username pemain"} aria-label="Cari username pemain" className="input-field" />
+            <section className="space-y-3 rounded-xl border border-white/[0.08] bg-white/[0.02] p-4">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-xs font-semibold uppercase tracking-wider text-[#9A9FA8]">Undang anggota</h2>
+                {!full && team.invite_code ? (
+                  <button
+                    type="button"
+                    className="text-[11px] text-[#9A9FA8] transition-colors hover:text-[#F4F6F8]"
+                    onClick={() => void copy(`${window.location.origin}/teams?code=${team.invite_code}`, "Link disalin. Berlaku untuk satu orang.")}
+                  >
+                    Salin link undangan
+                  </button>
+                ) : null}
+              </div>
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#636A75]" />
+                <input
+                  disabled={full}
+                  autoComplete="off"
+                  autoFocus={invite}
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  placeholder={full ? "Tim sudah penuh" : "Cari username pemain..."}
+                  aria-label="Cari username pemain"
+                  className="input-field pl-9 text-xs"
+                />
+              </div>
               {username.trim() && !full ? (
-                <ul className="surface-panel max-h-52 divide-y divide-white/[0.07] overflow-y-auto">
+                <ul className="max-h-52 divide-y divide-white/[0.06] overflow-y-auto rounded-lg border border-white/[0.08] bg-[#0B0D14]/60">
                   {suggestions.map((p) => {
                     const invited = team.invitations.some((i) => i.user_id === p.user_id);
                     return (
-                      <li key={p.user_id} className="flex items-center justify-between gap-2 px-3 py-2 text-sm">
-                        <span className="flex items-center gap-2">
-                          <span className="flex h-8 w-8 items-center justify-center rounded-full border border-white/[0.14] text-xs font-semibold uppercase">{p.username[0]}</span>
-                          <Link href={`/profile/${p.user_id}`} className="hover:underline">{p.username}</Link>
+                      <li key={p.user_id} className="flex items-center justify-between gap-2 px-3 py-2 text-xs">
+                        <span className="flex min-w-0 items-center gap-2.5">
+                          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-white/[0.08] text-[11px] font-semibold uppercase text-[#F4F6F8]">{p.username[0]}</span>
+                          <Link href={`/profile/${p.user_id}`} className="truncate font-medium text-[#F4F6F8] hover:underline">{p.username}</Link>
                         </span>
-                        <button type="button" disabled={invited} className="btn-primary text-xs disabled:opacity-50" onClick={() => void act("/invitations", "POST", `Undangan terkirim ke ${p.username}.`, { username: p.username })}>
+                        <button
+                          type="button"
+                          disabled={invited}
+                          className="shrink-0 rounded-full border border-white/[0.2] bg-white/[0.08] px-3 py-1 text-[11px] font-medium text-[#F4F6F8] transition-colors hover:bg-white/[0.15] disabled:opacity-40"
+                          onClick={() => void act("/invitations", "POST", `Undangan terkirim ke ${p.username}.`, { username: p.username })}
+                        >
                           {invited ? "Diundang" : "Undang"}
                         </button>
                       </li>
                     );
                   })}
-                  {suggestions.length === 0 ? <li className="px-3 py-2 text-xs text-[#9A9FA8]">Tidak ada pemain yang cocok.</li> : null}
+                  {suggestions.length === 0 ? <li className="px-3 py-2.5 text-xs text-[#636A75]">Tidak ada pemain yang cocok.</li> : null}
                 </ul>
               ) : null}
               {team.invitations.length ? (
-                <div className="flex flex-wrap items-center gap-2 text-xs text-[#9A9FA8]">
-                  Menunggu:
+                <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[#9A9FA8]">
+                  <span>Menunggu:</span>
                   {team.invitations.map((p) => (
-                    <button key={p.user_id} type="button" aria-label={`Batalkan undangan ${p.username}`} className="badge hover:text-[#FF858F]" onClick={() => void act(`/invitations/${p.user_id}`, "DELETE", "Undangan dibatalkan.")}>{p.username} ✕</button>
+                    <button key={p.user_id} type="button" aria-label={`Batalkan undangan ${p.username}`} className="rounded-full border border-white/[0.1] bg-white/[0.04] px-2.5 py-0.5 text-[#CBD2DC] transition-colors hover:border-[#FF4655]/40 hover:text-[#FF858F]" onClick={() => void act(`/invitations/${p.user_id}`, "DELETE", "Undangan dibatalkan.")}>{p.username} ✕</button>
                   ))}
                 </div>
               ) : null}
               {!full ? (
                 <details className="text-xs">
-                  <summary className="cursor-pointer text-[#9A9FA8]">Cara lain</summary>
-                  <div className="mt-3 space-y-3">
-                    {team.invite_code ? (
-                      <button type="button" className="btn-secondary text-xs" onClick={() => void copy(`${window.location.origin}/teams?code=${team.invite_code}`, "Link disalin. Berlaku untuk satu orang.")}>Salin link undangan</button>
-                    ) : null}
-                    <form className="flex gap-2" onSubmit={async (e: FormEvent) => { e.preventDefault(); if (await act("/guests", "POST", "Pemain tanpa akun ditambahkan.", { name: guest.name, in_game_id: null })) setGuest({ name: "", in_game_id: "" }); }}>
-                      <input required minLength={2} maxLength={50} value={guest.name} onChange={(e) => setGuest({ ...guest, name: e.target.value })} placeholder="Nama pemain tanpa akun" aria-label="Nama pemain tanpa akun" className="input-field" />
-                      <button type="submit" className="btn-secondary text-xs">Tambah</button>
-                    </form>
-                  </div>
+                  <summary className="cursor-pointer list-none text-[11px] text-[#636A75] hover:text-[#9A9FA8]">
+                    + Tambah pemain tanpa akun
+                  </summary>
+                  <form className="mt-2.5 flex gap-2" onSubmit={async (e: FormEvent) => { e.preventDefault(); if (await act("/guests", "POST", "Pemain tanpa akun ditambahkan.", { name: guest.name, in_game_id: null })) setGuest({ name: "", in_game_id: "" }); }}>
+                    <input required minLength={2} maxLength={50} value={guest.name} onChange={(e) => setGuest({ ...guest, name: e.target.value })} placeholder="Nama pemain tanpa akun" aria-label="Nama pemain tanpa akun" className="input-field text-xs" />
+                    <button type="submit" className="shrink-0 rounded-lg border border-white/[0.14] bg-white/[0.05] px-3 py-1.5 text-xs font-medium text-[#CBD2DC] hover:bg-white/[0.1]">Tambah</button>
+                  </form>
                 </details>
               ) : null}
             </section>
@@ -378,17 +458,88 @@ export function TeamModal({ id, invite, onClose }: { id: number; invite?: boolea
       ) : null}
 
       {tab === "Member" && (isLeader || user?.role === "admin") ? (
-        <details className="space-y-4">
-          <summary className="cursor-pointer text-sm font-semibold">Pengaturan tim</summary>
-          {isLeader ? (
-            <form className="card max-w-md space-y-3" onSubmit={(e) => { e.preventDefault(); void act("", "PATCH", "Perubahan disimpan.", { ...edit, description: edit.description || null }); }}>
-              <input required minLength={3} maxLength={80} value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} aria-label="Nama tim" className="input-field" />
-              <input required minLength={2} maxLength={10} value={edit.tag} onChange={(e) => setEdit({ ...edit, tag: e.target.value })} aria-label="Tag tim" className="input-field" />
-              <input maxLength={500} value={edit.description} onChange={(e) => setEdit({ ...edit, description: e.target.value })} placeholder="Deskripsi" aria-label="Deskripsi" className="input-field" />
-              <button type="submit" className="btn-primary text-xs">Simpan perubahan</button>
-            </form>
-          ) : null}
-          <button type="button" className="btn-crimson px-3 py-1.5 text-xs" onClick={() => setConfirm({ title: `Bubarkan ${team.name}?`, body: "Tim dan rosternya dihapus permanen.", action: "Bubarkan tim", run: () => void disband() })}>Bubarkan tim</button>
+        <details className="group rounded-xl border border-white/[0.08] bg-white/[0.02]">
+          <summary className="flex cursor-pointer list-none items-center justify-between px-4 py-3 text-xs font-semibold text-[#CBD2DC] transition-colors hover:text-white">
+            <span>Pengaturan tim</span>
+            <span className="text-[10px] text-[#636A75] transition-transform group-open:rotate-180">▾</span>
+          </summary>
+          <div className="space-y-4 border-t border-white/[0.07] p-4">
+            {isLeader ? (
+              <form
+                className="space-y-3"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void act("", "PATCH", "Perubahan disimpan.", { ...edit, description: edit.description || null });
+                }}
+              >
+                <div className="grid gap-3 sm:grid-cols-[1fr_110px]">
+                  <label className="space-y-1">
+                    <span className="block text-[11px] font-medium text-[#9A9FA8]">Nama tim</span>
+                    <input
+                      required
+                      minLength={3}
+                      maxLength={80}
+                      value={edit.name}
+                      onChange={(e) => setEdit({ ...edit, name: e.target.value })}
+                      aria-label="Nama tim"
+                      className="input-field text-xs"
+                    />
+                  </label>
+                  <label className="space-y-1">
+                    <span className="block text-[11px] font-medium text-[#9A9FA8]">Tag</span>
+                    <input
+                      required
+                      minLength={2}
+                      maxLength={10}
+                      value={edit.tag}
+                      onChange={(e) => setEdit({ ...edit, tag: e.target.value })}
+                      aria-label="Tag tim"
+                      className="input-field font-mono text-xs uppercase"
+                    />
+                  </label>
+                </div>
+                <label className="block space-y-1">
+                  <span className="block text-[11px] font-medium text-[#9A9FA8]">Deskripsi</span>
+                  <input
+                    maxLength={500}
+                    value={edit.description}
+                    onChange={(e) => setEdit({ ...edit, description: e.target.value })}
+                    placeholder="Opsional"
+                    aria-label="Deskripsi"
+                    className="input-field text-xs"
+                  />
+                </label>
+                <div className="flex justify-end pt-1">
+                  <button
+                    type="submit"
+                    className="rounded-lg border border-white/[0.2] bg-white/[0.1] px-4 py-1.5 text-xs font-medium text-[#F4F6F8] transition-colors hover:border-white/[0.3] hover:bg-white/[0.16]"
+                  >
+                    Simpan perubahan
+                  </button>
+                </div>
+              </form>
+            ) : null}
+            <div className="flex items-center justify-between gap-3 border-t border-white/[0.06] pt-3">
+              <div>
+                <p className="text-xs font-medium text-[#CBD2DC]">Zona bahaya</p>
+                <p className="text-[11px] text-[#636A75]">Menghapus tim dan seluruh rosternya secara permanen.</p>
+              </div>
+              <button
+                type="button"
+                className="shrink-0 rounded-lg border border-[#FF4655]/35 bg-transparent px-3 py-1.5 text-xs font-medium text-[#FF858F] transition-colors hover:border-[#FF4655]/60 hover:bg-[#FF4655]/10"
+                onClick={() =>
+                  setConfirm({
+                    title: `Bubarkan ${team.name}?`,
+                    body: "Tim dan rosternya dihapus permanen.",
+                    action: "Bubarkan tim",
+                    run: () => void disband(),
+                  })
+                }
+              >
+                Bubarkan tim
+              </button>
+            </div>
+          </div>
         </details>
       ) : null}
       </div>

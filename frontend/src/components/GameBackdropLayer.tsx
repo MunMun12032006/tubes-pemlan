@@ -67,27 +67,22 @@ export function GameBackdropLayer() {
         }}
       />
 
-      {/* Ambient luminous atmospheric light fields */}
+      {/* Ambient luminous atmospheric light fields (pure radial-gradient for 60fps) */}
       <div
-        className="absolute -left-32 top-1/4 h-[520px] w-[520px] rounded-full blur-[150px]"
-        style={{ background: "rgba(255, 70, 85, 0.08)" }}
-      />
-      <div
-        className="absolute -right-28 top-1/4 h-[500px] w-[540px] rounded-full blur-[160px]"
-        style={{ background: "rgba(168, 85, 247, 0.075)" }}
-      />
-      <div
-        className="absolute bottom-[-160px] left-1/2 h-[520px] w-[820px] -translate-x-1/2 rounded-full blur-[170px]"
-        style={{ background: "rgba(6, 182, 212, 0.06)" }}
+        className="absolute inset-0"
+        style={{
+          background:
+            "radial-gradient(620px circle at 12% 32%, rgba(255, 70, 85, 0.09), transparent 65%), radial-gradient(600px circle at 88% 30%, rgba(168, 85, 247, 0.085), transparent 65%), radial-gradient(760px circle at 50% 95%, rgba(6, 182, 212, 0.07), transparent 65%)",
+        }}
       />
 
-      {/* Floating frosted-glass tournament game logo tiles along outer flanks */}
+      {/* Floating game logo tiles along outer flanks (no expensive backdrop-blur) */}
       {FLOATING_GAMES.map((g) => (
         <div
           key={g.alt}
-          className={`absolute items-center justify-center rounded-2xl border border-white/[0.1] bg-white/[0.025] p-3 opacity-25 blur-[0.5px] backdrop-blur-md ${g.className}`}
+          className={`absolute items-center justify-center rounded-2xl border border-white/[0.09] bg-white/[0.03] p-3 opacity-22 ${g.className}`}
           style={{
-            boxShadow: `inset 0 1px 0 rgba(255,255,255,0.14), 0 0 36px -8px ${g.glow}, 0 20px 40px -16px rgba(0,0,0,0.8)`,
+            boxShadow: `inset 0 1px 0 rgba(255,255,255,0.12), 0 16px 32px -14px rgba(0,0,0,0.7)`,
           }}
         >
           <img

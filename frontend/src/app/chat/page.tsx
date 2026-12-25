@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
-import { Archive, ArrowLeft, ImagePlus, Lock, Search, Send, Users, X } from "lucide-react";
+import { Archive, ArrowLeft, ImagePlus, Lock, Search, Send, X } from "lucide-react";
 import type { Socket } from "socket.io-client";
 import { apiFetch, ApiError, getPublicApiUrl } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
@@ -52,6 +52,7 @@ export default function ChatPage() {
   const joinedWsRoomRef = useRef<string | null>(null);
   const activeRoomIdRef = useRef<number | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
+  const contentInputRef = useRef<HTMLInputElement | null>(null);
   const typingTimerRef = useRef<Record<number, number>>({});
   const lastTypingEmitRef = useRef<number>(0);
 
@@ -72,6 +73,9 @@ export default function ChatPage() {
   const [highlightedMsgId, setHighlightedMsgId] = useState<number | null>(null);
 
   const [content, setContent] = useState("");
+  const [roomMembers, setRoomMembers] = useState<Array<{ user_id: number; username: string }>>([]);
+  const [mentionQuery, setMentionQuery] = useState("");
+  const [mentionRange, setMentionRange] = useState<{ start: number; end: number } | null>(null);
   const [selectedImage, setSelectedImage] = useState<{
     content_type: string;
     data_base64: string;
@@ -82,7 +86,92 @@ export default function ChatPage() {
 
   useEffect(() => {
     activeRoomIdRef.current = activeRoom?.id ?? null;
-  }, [activeRoom?.id]);
+    setMentionRange(null);
+    setMentionQuery("");
+    if (!activeRoom?.id || !user) {
+      setRoomMembers([]);
+      return;
+    }
+    let cancelled = false;
+    apiFetch<Array<{ user_id: number; username: string }>>(
+      `/api/chat/rooms/${activeRoom.id}/members`
+    )
+      .then((list) => {
+        if (!cancelled) setRoomMembers(list);
+      })
+      .catch(() => {
+        if (!cancelled) setRoomMembers([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeRoom?.id, user]);
+
+  function handleContentChange(value: string, cursor: number) {
+    setContent(value);
+    emitTyping();
+    const before = value.slice(0, cursor);
+    const match = before.match(/(?:^|\s)@([A-Za-z0-9_.-]*)$/);
+    if (match) {
+      const q = match[1];
+      setMentionQuery(q);
+      setMentionRange({ start: cursor - q.length - 1, end: cursor });
+    } else {
+      setMentionRange(null);
+      setMentionQuery("");
+    }
+  }
+
+  function insertMention(username: string) {
+    if (!mentionRange) return;
+    const before = content.slice(0, mentionRange.start);
+    const after = content.slice(mentionRange.end);
+    const next = `${before}@${username} ${after}`.slice(0, MAX_LENGTH);
+    setContent(next);
+    setMentionRange(null);
+    setMentionQuery("");
+    requestAnimationFrame(() => {
+      const el = contentInputRef.current;
+      if (el) {
+        const pos = Math.min(mentionRange.start + username.length + 2, next.length);
+        el.focus();
+        el.setSelectionRange(pos, pos);
+      }
+    });
+  }
+
+  const mentionCandidates = useMemo(() => {
+    if (!mentionRange) return [];
+    const q = mentionQuery.trim().toLowerCase();
+    return roomMembers
+      .filter((m) => m.user_id !== user?.id)
+      .filter((m) => !q || m.username.toLowerCase().includes(q))
+      .slice(0, 6);
+  }, [mentionRange, mentionQuery, roomMembers, user?.id]);
+
+  function renderMessageText(text: string) {
+    const memberMap = new Map(
+      roomMembers.map((m) => [m.username.toLowerCase(), m])
+    );
+    const parts = text.split(/(@[A-Za-z0-9_.-]+)/g);
+    return parts.map((part, idx) => {
+      if (part.startsWith("@")) {
+        const found = memberMap.get(part.slice(1).toLowerCase());
+        if (found) {
+          return (
+            <Link
+              key={idx}
+              href={`/profile/${found.user_id}`}
+              className="rounded bg-[#60A5FA]/15 px-1 font-medium text-[#93C5FD] hover:underline"
+            >
+              {part}
+            </Link>
+          );
+        }
+      }
+      return <span key={idx}>{part}</span>;
+    });
+  }
 
   const scrollToBottom = useCallback((behavior: ScrollBehavior = "smooth") => {
     window.requestAnimationFrame(() => {
@@ -449,10 +538,9 @@ export default function ChatPage() {
                     ))}
                     <span
                       title={`${onlineUsers} pengguna online`}
-                      className="ml-auto inline-flex items-center gap-1 rounded-full border border-[#34D399]/25 bg-[#34D399]/10 px-2 py-0.5 font-mono text-[10px] text-[#A7F3D0]"
+                      className="ml-auto inline-flex items-center gap-1.5 text-[11px] text-[#9A9FA8]"
                     >
                       <span className="h-1.5 w-1.5 rounded-full bg-[#34D399]" />
-                      <Users className="h-3 w-3" />
                       <span className="tabular-nums">{onlineUsers} online</span>
                     </span>
                   </div>
@@ -697,7 +785,9 @@ export default function ChatPage() {
                             />
                           ) : null}
                           {parsed.text ? (
-                            <p className="whitespace-pre-line break-words">{parsed.text}</p>
+                            <p className="whitespace-pre-line break-words">
+                              {renderMessageText(parsed.text)}
+                            </p>
                           ) : null}
                         </div>
                       </div>
@@ -756,14 +846,47 @@ export default function ChatPage() {
                     />
                   </label>
                   <div className="relative flex-1">
+                    {mentionRange && mentionCandidates.length > 0 ? (
+                      <div className="absolute bottom-full left-0 z-30 mb-2 w-64 overflow-hidden rounded-xl border border-white/[0.14] bg-[#161922]/98 p-1 shadow-2xl backdrop-blur-xl">
+                        <div className="px-2.5 py-1 font-mono text-[10px] uppercase tracking-wider text-[#636A75]">
+                          Tag {activeRoom.room_type === "team" ? "anggota tim" : "peserta"}
+                        </div>
+                        {mentionCandidates.map((m) => (
+                          <button
+                            key={m.user_id}
+                            type="button"
+                            onMouseDown={(e) => {
+                              e.preventDefault();
+                              insertMention(m.username);
+                            }}
+                            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs text-[#E2E8F0] transition-colors hover:bg-white/[0.08]"
+                          >
+                            <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-white/[0.1] text-[10px] font-semibold uppercase text-[#F4F6F8]">
+                              {m.username[0]}
+                            </span>
+                            <span className="truncate font-medium">@{m.username}</span>
+                          </button>
+                        ))}
+                      </div>
+                    ) : null}
                     <input
+                      ref={contentInputRef}
                       type="text"
                       maxLength={MAX_LENGTH}
                       disabled={activeRoom.is_read_only}
                       value={content}
-                      onChange={(e) => {
-                        setContent(e.target.value);
-                        emitTyping();
+                      onChange={(e) =>
+                        handleContentChange(
+                          e.target.value,
+                          e.target.selectionStart ?? e.target.value.length
+                        )
+                      }
+                      onKeyDown={(e) => {
+                        if (e.key === "Escape" && mentionRange) {
+                          e.preventDefault();
+                          setMentionRange(null);
+                          setMentionQuery("");
+                        }
                       }}
                       onPaste={(e) => {
                         if (activeRoom.is_read_only) return;

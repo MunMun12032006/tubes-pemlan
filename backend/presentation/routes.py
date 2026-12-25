@@ -780,6 +780,13 @@ def search_chat_messages(q: str = Query("", max_length=100),
     return svc.search_messages(user.id, q, limit)
 
 
+@router.get("/chat/rooms/{room_id}/members", tags=["Chat"])
+def get_room_members(room_id: int,
+                     user: User = Depends(get_current_user),
+                     svc: ChatService = Depends(get_chat_service)):
+    return svc.list_room_members(room_id, user.id)
+
+
 @router.get("/chat/rooms/{room_id}/messages", response_model=list[ChatMessageOut], tags=["Chat"])
 def get_room_messages(room_id: int,
                       limit: int = Query(50, ge=1, le=200),
@@ -1149,6 +1156,35 @@ def upload_post_image(
     return {"image_url": f"/uploads/posts/{filename}"}
 
 
+_ALLOWED_VIDEO_EXT: dict[str, str] = {
+    "video/mp4": ".mp4",
+    "video/webm": ".webm",
+    "video/quicktime": ".mov",
+}
+_MAX_VIDEO_BYTES = 30 * 1024 * 1024
+
+
+@router.post("/posts/video", status_code=201, tags=["Social"])
+async def upload_post_video(
+    request: Request,
+    user: User = Depends(get_current_user),
+):
+    content_type = (request.headers.get("content-type") or "").split(";", 1)[0].strip().lower()
+    ext = _ALLOWED_VIDEO_EXT.get(content_type)
+    if not ext:
+        raise InvalidInputError("Format video harus MP4, WEBM, atau MOV")
+    content = await request.body()
+    if not content:
+        raise InvalidInputError("File video kosong")
+    if len(content) > _MAX_VIDEO_BYTES:
+        raise InvalidInputError("Ukuran video maksimal 30 MB")
+    _POSTS_UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+    filename = f"v{user.id}_{uuid.uuid4().hex}{ext}"
+    (_POSTS_UPLOAD_DIR / filename).write_bytes(content)
+    _label(request, f"UPLOAD_POST_VIDEO user={user.id}")
+    return {"image_url": f"/uploads/posts/{filename}"}
+
+
 @router.post("/posts", response_model=PostOut, status_code=201, tags=["Social"])
 def create_post(body: PostCreate, request: Request,
                 user: User = Depends(get_current_user),
@@ -1194,6 +1230,13 @@ def add_comment(post_id: int, body: CommentCreate,
                 user: User = Depends(get_current_user),
                 svc: SocialService = Depends(get_social_service)):
     return svc.add_comment(post_id, user.id, body.content)
+
+
+@router.patch("/posts/{post_id}/comments/{comment_id}", response_model=CommentOut, tags=["Social"])
+def update_comment(post_id: int, comment_id: int, body: CommentCreate,
+                   user: User = Depends(get_current_user),
+                   svc: SocialService = Depends(get_social_service)):
+    return svc.update_comment(post_id, comment_id, user.id, body.content)
 
 
 @router.delete("/posts/{post_id}/comments/{comment_id}", status_code=204, tags=["Social"])

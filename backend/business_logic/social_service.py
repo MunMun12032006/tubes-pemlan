@@ -20,7 +20,8 @@ _POSTS_UPLOAD_DIR = Path(__file__).resolve().parent.parent / "uploads" / "posts"
 def _delete_local_post_image(image_url: str | None) -> None:
     if not image_url or not image_url.startswith("/uploads/posts/") or ".." in image_url:
         return
-    filename = image_url.removeprefix("/uploads/posts/")
+    clean_url = image_url.split("#", 1)[0].split("?", 1)[0]
+    filename = clean_url.removeprefix("/uploads/posts/")
     if not filename or "/" in filename or "\\" in filename:
         return
     (_POSTS_UPLOAD_DIR / filename).unlink(missing_ok=True)
@@ -324,6 +325,24 @@ class SocialService:
         self.social_repo.commit()
         if author_id != post.author_id:
             self.notifier.notify(post.author_id, f"{author.username} mengomentari post kamu")
+        return self._comment_to_dict(comment)
+
+    def update_comment(self, post_id: int, comment_id: int, actor_id: int, content: str) -> dict:
+        self._require_post(post_id)
+        comment = self.social_repo.get_comment(comment_id)
+        if comment is None or comment.post_id != post_id:
+            raise NotFoundError(f"Komentar {comment_id} tidak ditemukan")
+        actor = self._require_user(actor_id)
+        is_admin = actor.role == "admin"
+        if comment.author_id != actor_id and not is_admin:
+            raise PermissionDeniedError("Hanya pemilik komentar atau admin yang boleh mengedit komentar ini")
+        cleaned = (content or "").strip()
+        if not cleaned:
+            raise InvalidInputError("Komentar tidak boleh kosong")
+        if len(cleaned) > 500:
+            raise InvalidInputError("Komentar maksimal 500 karakter")
+        comment.content = cleaned
+        self.social_repo.commit()
         return self._comment_to_dict(comment)
 
     def delete_comment(self, post_id: int, comment_id: int, actor_id: int) -> bool:

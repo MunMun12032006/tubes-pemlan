@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { ArrowRight, Plus, Search } from "lucide-react";
+import { createPortal } from "react-dom";
+import { ArrowRight, Plus, Search, X } from "lucide-react";
 import { apiFetch, ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import type { GameOut, TeamOut } from "@/lib/types";
@@ -163,9 +164,27 @@ export function TeamsView({ initialTeamId }: { initialTeamId?: number }) {
       </div>
 
       {user && view === "others" ? (
-        <form className="flex max-w-md gap-2" onSubmit={(e) => void submit(e, () => apiFetch("/api/teams/join", { method: "POST", body: JSON.stringify({ invite_code: code.trim() }) }))}>
-          <input required minLength={4} maxLength={16} value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} placeholder="Kode undangan" aria-label="Kode undangan" className="input-field font-mono text-xs" />
-          <button type="submit" className="btn-secondary shrink-0 text-xs">Gabung dengan kode</button>
+        <form
+          className="flex flex-wrap items-center gap-2 text-xs"
+          onSubmit={(e) => void submit(e, () => apiFetch("/api/teams/join", { method: "POST", body: JSON.stringify({ invite_code: code.trim() }) }))}
+        >
+          <span className="text-[#636A75]">Punya kode undangan?</span>
+          <input
+            required
+            minLength={4}
+            maxLength={16}
+            value={code}
+            onChange={(e) => setCode(e.target.value.toUpperCase())}
+            placeholder="Masukkan kode"
+            aria-label="Kode undangan"
+            className="w-36 rounded-lg border border-white/[0.1] bg-white/[0.03] px-2.5 py-1 font-mono text-xs text-[#F4F6F8] placeholder-[#636A75] focus:border-white/[0.24] focus:outline-none"
+          />
+          <button
+            type="submit"
+            className="rounded-lg border border-white/[0.14] bg-white/[0.05] px-3 py-1 text-xs font-medium text-[#CBD2DC] transition-colors hover:border-white/[0.24] hover:bg-white/[0.1] hover:text-white"
+          >
+            Gabung
+          </button>
         </form>
       ) : null}
 
@@ -202,26 +221,135 @@ export function TeamsView({ initialTeamId }: { initialTeamId?: number }) {
         </div>
       )}
 
-      {creating ? (
-        <div role="dialog" aria-modal="true" aria-label="Buat tim" className="fixed inset-0 z-[90] flex items-center justify-center bg-black/70 p-4" onKeyDown={(e) => e.key === "Escape" && setCreating(false)}>
-          <form
-            className="card w-full max-w-md space-y-3"
-            onSubmit={(e) => void submit(e, () => apiFetch("/api/teams", { method: "POST", body: JSON.stringify({ ...form, game_id: form.game_id || teamGames[0]?.id, description: form.description || null }) }), true)}
+      {creating ? (() => {
+        const dialog = (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Buat tim"
+            className="fixed inset-0 z-[90] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+            onMouseDown={(e) => {
+              if (e.target === e.currentTarget) setCreating(false);
+            }}
+            onKeyDown={(e) => e.key === "Escape" && setCreating(false)}
           >
-            <h2 className="text-sm font-semibold">Buat tim</h2>
-            <select autoFocus aria-label="Game" value={form.game_id || teamGames[0]?.id || ""} onChange={(e) => setForm({ ...form, game_id: Number(e.target.value) })} className="input-field">
-              {teamGames.map((g) => <option key={g.id} value={g.id}>{g.name} ({g.team_size} pemain inti)</option>)}
-            </select>
-            <input required minLength={3} maxLength={80} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Nama tim" aria-label="Nama tim" className="input-field" />
-            <input required minLength={2} maxLength={10} value={form.tag} onChange={(e) => setForm({ ...form, tag: e.target.value })} placeholder="Tag, misalnya NVS" aria-label="Tag tim" className="input-field" />
-            <input maxLength={500} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} placeholder="Deskripsi (opsional)" aria-label="Deskripsi" className="input-field" />
-            <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => setCreating(false)} className="btn-secondary text-xs">Batal</button>
-              <button type="submit" className="btn-primary text-xs">Buat dan undang anggota</button>
-            </div>
-          </form>
-        </div>
-      ) : null}
+            <form
+              className="w-full max-w-md overflow-hidden rounded-2xl border border-white/[0.12] bg-[#12151C]/98 shadow-2xl backdrop-blur-xl"
+              onSubmit={(e) =>
+                void submit(
+                  e,
+                  () =>
+                    apiFetch("/api/teams", {
+                      method: "POST",
+                      body: JSON.stringify({
+                        ...form,
+                        game_id: form.game_id || teamGames[0]?.id,
+                        description: form.description || null,
+                      }),
+                    }),
+                  true
+                )
+              }
+            >
+              <div className="flex items-start justify-between gap-3 border-b border-white/[0.08] px-5 py-4">
+                <div>
+                  <h2 className="text-sm font-semibold text-[#F4F6F8]">Buat Tim</h2>
+                  <p className="mt-0.5 text-[11px] text-[#636A75]">
+                    Pilih game dan atur identitas tim kamu.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setCreating(false)}
+                  aria-label="Tutup"
+                  className="rounded-lg p-1 text-[#9A9FA8] transition-colors hover:bg-white/[0.08] hover:text-white"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <div className="space-y-3.5 px-5 py-4">
+                <label className="block space-y-1.5">
+                  <span className="text-[11px] font-medium text-[#9A9FA8]">Game</span>
+                  <select
+                    autoFocus
+                    aria-label="Game"
+                    value={form.game_id || teamGames[0]?.id || ""}
+                    onChange={(e) => setForm({ ...form, game_id: Number(e.target.value) })}
+                    className="input-field text-xs"
+                  >
+                    {teamGames.map((g) => (
+                      <option key={g.id} value={g.id}>
+                        {g.name} ({g.team_size} pemain inti)
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <div className="grid gap-3 sm:grid-cols-[1fr_110px]">
+                  <label className="block space-y-1.5">
+                    <span className="text-[11px] font-medium text-[#9A9FA8]">Nama tim</span>
+                    <input
+                      required
+                      minLength={3}
+                      maxLength={80}
+                      value={form.name}
+                      onChange={(e) => setForm({ ...form, name: e.target.value })}
+                      placeholder="Mis. Garuda Esports"
+                      aria-label="Nama tim"
+                      className="input-field text-xs"
+                    />
+                  </label>
+                  <label className="block space-y-1.5">
+                    <span className="text-[11px] font-medium text-[#9A9FA8]">Tag</span>
+                    <input
+                      required
+                      minLength={2}
+                      maxLength={10}
+                      value={form.tag}
+                      onChange={(e) => setForm({ ...form, tag: e.target.value })}
+                      placeholder="GRD"
+                      aria-label="Tag tim"
+                      className="input-field font-mono text-xs uppercase"
+                    />
+                  </label>
+                </div>
+
+                <label className="block space-y-1.5">
+                  <span className="text-[11px] font-medium text-[#9A9FA8]">
+                    Deskripsi <span className="text-[#636A75]">(opsional)</span>
+                  </span>
+                  <input
+                    maxLength={500}
+                    value={form.description}
+                    onChange={(e) => setForm({ ...form, description: e.target.value })}
+                    placeholder="Tentang tim kamu..."
+                    aria-label="Deskripsi"
+                    className="input-field text-xs"
+                  />
+                </label>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 border-t border-white/[0.08] bg-white/[0.015] px-5 py-3">
+                <button
+                  type="button"
+                  onClick={() => setCreating(false)}
+                  className="rounded-lg border border-white/[0.1] bg-transparent px-3.5 py-1.5 text-xs font-medium text-[#9A9FA8] transition-colors hover:bg-white/[0.06] hover:text-white"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  className="rounded-lg border border-white/[0.22] bg-white/[0.12] px-4 py-1.5 text-xs font-semibold text-white transition-colors hover:border-white/[0.32] hover:bg-white/[0.18]"
+                >
+                  Buat Tim
+                </button>
+              </div>
+            </form>
+          </div>
+        );
+        return typeof document !== "undefined" ? createPortal(dialog, document.body) : dialog;
+      })() : null}
 
       {open ? <TeamModal key={open.id} id={open.id} invite={open.invite} onClose={() => { setOpen(null); void load(); }} /> : null}
     </div>
