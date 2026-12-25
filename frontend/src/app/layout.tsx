@@ -27,17 +27,17 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <GameBackdropLayer />
         <AuthProvider>
           <Navbar />
-          <main className="relative z-10 mx-auto w-full max-w-[1360px] flex-1 px-4 pb-8 pt-10 sm:px-6 lg:px-8">
+          <main className="relative z-10 mx-auto w-full max-w-[1360px] flex-1 px-4 pb-8 pt-6 sm:px-6 lg:px-8">
             {children}
           </main>
-          <footer className="relative z-10 mt-12 border-t border-white/[0.1] bg-white/[0.02] backdrop-blur-xl">
-            <div className="mx-auto flex max-w-[1360px] flex-wrap items-center justify-between gap-2 px-4 py-5 font-mono text-[11px] text-[#9CA3AF] sm:px-6 lg:px-8">
-              <span className="inline-flex items-center gap-2">
+          <footer className="relative z-10 mt-12 border-t border-white/[0.08] bg-white/[0.015]">
+            <div className="mx-auto flex max-w-[1360px] flex-wrap items-center justify-between gap-4 px-4 py-5 text-xs text-[#8C94A2] sm:px-6 lg:px-8">
+              <div className="flex flex-wrap items-center gap-3">
                 <BattleHubLogo size="sm" />
-                <span className="text-white/25">·</span>
-                <span>Competitive Esports Platform</span>
-              </span>
-              <span>FastAPI · Socket.IO · Next.js</span>
+                <span className="text-white/20">·</span>
+                <span>Platform Turnamen &amp; Komunitas Esports</span>
+              </div>
+              <span className="text-[#636A75]">© 2026 BattleHub</span>
             </div>
           </footer>
         </AuthProvider>

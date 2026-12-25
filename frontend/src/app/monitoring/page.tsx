@@ -1,14 +1,16 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Socket } from "socket.io-client";
+import { Trash2 } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { createBattleHubSocket } from "@/lib/ws";
 
 interface EventItem {
   id: string;
   event: string;
-  payload: string;
+  raw: unknown;
+  summary: string;
   at: string;
 }
 
@@ -31,37 +33,87 @@ interface ServerPushStats {
   data?: ServerPushData;
 }
 
+type LogFilter = "all" | "system" | "tournament" | "chat";
+
 const EVENT_TAG_STYLE: Record<string, string> = {
   connect: "text-[#34D399]",
   disconnect: "text-[#FF858F]",
-  online_count: "text-[#F4F6F8]",
+  online_count: "text-[#93C5FD]",
   server_push: "text-[#FBBF24]",
   tournament_update: "text-[#FF858F]",
+  chat_message: "text-[#A7F3D0]",
+  notification: "text-[#C4B5FD]",
+  public_message: "text-[#FDE68A]",
   error_event: "text-[#FF4655]",
 };
 
+function formatUptime(seconds?: number): string {
+  if (!seconds || seconds < 0) return "-";
+  const d = Math.floor(seconds / 86400);
+  const h = Math.floor((seconds % 86400) / 3600);
+  const m = Math.floor((seconds % 3600) / 60);
+  const parts: string[] = [];
+  if (d > 0) parts.push(`${d}h`);
+  if (h > 0 || d > 0) parts.push(`${h}j`);
+  parts.push(`${m}m`);
+  return parts.join(" ");
+}
+
+function summarizeEvent(event: string, data: unknown): string {
+  if (typeof data === "string") return data;
+  if (!data || typeof data !== "object") return String(data ?? "");
+  const obj = data as Record<string, unknown>;
+  if (event === "server_push" && obj.data && typeof obj.data === "object") {
+    const d = obj.data as ServerPushData;
+    return `Online ${d.online ?? "-"} · Match live ${d.live_matches ?? "-"} · Turnamen aktif ${d.active_tournaments ?? "-"} · #${obj.sequence ?? 0}`;
+  }
+  if (event === "online_count") {
+    return `Koneksi aktif: ${obj.count ?? "-"} · Pengguna unik: ${obj.unique_users ?? "-"}`;
+  }
+  if (event === "connect") return `Tersambung ke server (${String(obj.id ?? "")})`;
+  if (event === "disconnect") return `Koneksi terputus (${String(obj.reason ?? "-")})`;
+  if (event === "chat_message") {
+    return `${String(obj.sender_username ?? "User")}: ${String(obj.content ?? "").slice(0, 80)}`;
+  }
+  if (event === "notification") return String(obj.message ?? "Notifikasi baru");
+  if (event === "error_event") return String(obj.error ?? "Terjadi error");
+  return JSON.stringify(data);
+}
+
+function matchesFilter(event: string, filter: LogFilter): boolean {
+  if (filter === "all") return true;
+  if (filter === "system") {
+    return ["connect", "disconnect", "online_count", "server_push", "error_event"].includes(event);
+  }
+  if (filter === "tournament") return ["tournament_update", "join_tournament"].includes(event);
+  return ["chat_message", "public_message", "join_chat_room", "notification"].includes(event);
+}
+
 export default function MonitoringPage() {
-  const { token } = useAuth();
+  const { token, user } = useAuth();
+  const isAdmin = user?.role === "admin";
   const socketRef = useRef<Socket | null>(null);
   const [connected, setConnected] = useState(false);
   const [onlineCount, setOnlineCount] = useState(0);
   const [uniqueUsers, setUniqueUsers] = useState<number | null>(null);
   const [serverPush, setServerPush] = useState<ServerPushStats | null>(null);
   const [events, setEvents] = useState<EventItem[]>([]);
-  const [publicMsg, setPublicMsg] = useState("");
-  const [roomInput, setRoomInput] = useState("tournament:1");
+  const [logFilter, setLogFilter] = useState<LogFilter>("all");
+  const [expandedId, setExpandedId] = useState<string | null>(null);
 
   const appendEvent = (event: string, data: unknown) => {
     const item: EventItem = {
       id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       event,
-      payload: typeof data === "string" ? data : JSON.stringify(data),
+      raw: data,
+      summary: summarizeEvent(event, data),
       at: new Date().toLocaleTimeString("id-ID"),
     };
     setEvents((prev) => [item, ...prev].slice(0, 50));
   };
 
   useEffect(() => {
+    if (!isAdmin) return;
     const socket = createBattleHubSocket(token);
     socketRef.current = socket;
 
@@ -96,255 +148,190 @@ export default function MonitoringPage() {
       socket.disconnect();
       socketRef.current = null;
     };
-  }, [token]);
+  }, [token, isAdmin]);
 
-  function handleSendPublic(e: FormEvent) {
-    e.preventDefault();
-    const text = publicMsg.trim();
-    if (!text || !socketRef.current) return;
-    socketRef.current.emit(
-      "public_message",
-      text,
-      (ack?: { ok?: boolean; error?: string }) => {
-        if (ack && !ack.ok) {
-          appendEvent("error_event", { event: "public_message", error: ack.error || "Ditolak" });
-        }
-      }
-    );
-    setPublicMsg("");
-  }
-
-  function handleJoinRoom() {
-    const raw = roomInput.trim();
-    if (!raw || !socketRef.current) return;
-    const match = /^(tournament|match|team):(\d+)$/.exec(raw);
-    if (!match) {
-      appendEvent("error_event", {
-        event: "room_control",
-        error: "Format harus tournament:<id>, match:<id>, atau team:<id>",
-      });
-      return;
-    }
-    const [, roomType, idStr] = match;
-    const targetId = Number(idStr);
-    if (roomType === "tournament") {
-      socketRef.current.emit(
-        "join_tournament",
-        targetId,
-        (ack?: { ok?: boolean; error?: string }) => {
-          appendEvent(ack?.ok ? "join_tournament" : "error_event", { room: raw, ack });
-        }
-      );
-      return;
-    }
-    socketRef.current.emit(
-      "join_chat_room",
-      { roomType, targetId },
-      (ack?: { ok?: boolean; wsRoom?: string; error?: string }) => {
-        appendEvent(ack?.ok ? "join_chat_room" : "error_event", { room: raw, ack });
-      }
+  if (!isAdmin) {
+    return (
+      <div className="mx-auto max-w-lg">
+        <div className="surface-panel p-8 text-center text-sm text-[#9A9FA8]">
+          Halaman monitoring ini hanya dapat diakses oleh Admin.
+        </div>
+      </div>
     );
   }
+
+  const filteredEvents = events.filter((ev) => matchesFilter(ev.event, logFilter));
 
   return (
-    <div className="space-y-6">
-      <div className="flex justify-end">
-        <span
-          className={`inline-flex items-center gap-2 rounded-full border px-3 py-1 font-mono text-xs font-medium ${
-            connected
-              ? "border-[#34D399]/30 bg-[#34D399]/10 text-[#A7F3D0]"
-              : "border-[#FF4655]/30 bg-[#FF4655]/10 text-[#FF858F]"
-          }`}
-        >
-          <span className="relative flex h-2 w-2">
-            <span
-              className={`absolute inline-flex h-full w-full animate-ping rounded-full opacity-75 ${
-                connected ? "bg-[#34D399]" : "bg-[#FF4655]"
-              }`}
-            />
-            <span
-              className={`relative inline-flex h-2 w-2 rounded-full ${
-                connected ? "bg-[#34D399]" : "bg-[#FF4655]"
-              }`}
-            />
-          </span>
-          {connected ? "Terhubung" : "Terputus"}
-        </span>
-      </div>
-
-      {/* 3-Col Hairline Glass KPI Strip */}
-      <div className="surface-panel grid divide-y divide-white/[0.08] overflow-hidden sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+    <div className="space-y-5">
+      {/* Top 4-Col KPI Strip */}
+      <div className="grid divide-y divide-white/[0.06] overflow-hidden rounded-2xl border border-white/[0.08] bg-white/[0.025] sm:grid-cols-2 sm:divide-y-0 lg:grid-cols-4 lg:divide-x">
         <div className="px-5 py-4">
-          <div className="font-mono text-[11px] uppercase tracking-wider text-[#636A75]">
-            Klien Online (Tab/Koneksi)
+          <div className="text-[11px] font-medium text-[#636A75]">Status Koneksi</div>
+          <div className="mt-1.5 flex items-center gap-2 text-sm font-semibold text-[#F4F6F8]">
+            <span className={`h-2 w-2 rounded-full ${connected ? "bg-[#34D399]" : "bg-[#FF4655]"}`} />
+            <span>{connected ? "Terhubung" : "Terputus"}</span>
           </div>
-          <div className="mt-1.5 font-mono text-3xl font-semibold tabular-nums text-[#F4F6F8]">
+          <div className="mt-0.5 text-[11px] text-[#636A75]">
+            {serverPush ? (serverPush.simulated ? "Fallback simulasi" : "Sumber Live DB") : "Menunggu sinkronisasi..."}
+          </div>
+        </div>
+        <div className="px-5 py-4">
+          <div className="text-[11px] font-medium text-[#636A75]">Koneksi Aktif</div>
+          <div className="mt-1 font-mono text-2xl font-semibold tabular-nums text-[#F4F6F8]">
             {onlineCount}
           </div>
         </div>
         <div className="px-5 py-4">
-          <div className="font-mono text-[11px] uppercase tracking-wider text-[#636A75]">
-            Unique Users
-          </div>
-          <div className="mt-1.5 font-mono text-3xl font-semibold tabular-nums text-[#F4F6F8]">
+          <div className="text-[11px] font-medium text-[#636A75]">Pengguna Unik</div>
+          <div className="mt-1 font-mono text-2xl font-semibold tabular-nums text-[#F4F6F8]">
             {uniqueUsers !== null ? uniqueUsers : "-"}
           </div>
         </div>
         <div className="px-5 py-4">
-          <div className="font-mono text-[11px] uppercase tracking-wider text-[#636A75]">
-            Sumber Server Push (5s)
-          </div>
-          <div
-            className={`mt-2 font-mono text-base font-medium ${
-              serverPush
-                ? serverPush.simulated
-                  ? "text-[#FBBF24]"
-                  : "text-[#34D399]"
-                : "text-[#636A75]"
-            }`}
-          >
-            {serverPush
-              ? serverPush.simulated
-                ? "Fallback Simulasi"
-                : "Live DB"
-              : "Menunggu push..."}
+          <div className="text-[11px] font-medium text-[#636A75]">Uptime Server</div>
+          <div className="mt-1 font-mono text-2xl font-semibold tabular-nums text-[#F4F6F8]">
+            {formatUptime(serverPush?.data?.uptime_seconds)}
           </div>
         </div>
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-12">
-        <div className="space-y-5 lg:col-span-5">
-          <div className="surface-panel space-y-3 p-5">
-            <h2 className="font-mono text-[11px] font-semibold uppercase tracking-wider text-[#9A9FA8]">
-              Latest server_push Payload
+      <div className="grid gap-5 lg:grid-cols-12">
+        {/* Left: Metrics & Controls */}
+        <div className="space-y-5 lg:col-span-4">
+          <section className="space-y-3 rounded-2xl border border-white/[0.08] bg-white/[0.025] p-5">
+            <h2 className="text-xs font-semibold uppercase tracking-wider text-[#9A9FA8]">
+              Metrik Platform
             </h2>
             {serverPush?.data ? (
-              <div className="grid grid-cols-2 gap-2 font-mono text-xs">
-                <div className="rounded-md border border-white/[0.06] bg-[#07080A] px-3 py-2">
-                  <div className="text-[10px] text-[#636A75]">ACTIVE TOURN</div>
-                  <div className="mt-0.5 text-sm font-semibold text-[#F4F6F8]">
-                    {serverPush.data.active_tournaments ?? "-"}
+              <>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] px-3.5 py-2.5">
+                    <div className="text-[11px] text-[#636A75]">Turnamen Aktif</div>
+                    <div className="mt-0.5 font-mono text-lg font-semibold tabular-nums text-[#F4F6F8]">
+                      {serverPush.data.active_tournaments ?? "-"}
+                    </div>
+                  </div>
+                  <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] px-3.5 py-2.5">
+                    <div className="text-[11px] text-[#636A75]">Match Live</div>
+                    <div className="mt-0.5 font-mono text-lg font-semibold tabular-nums text-[#F4F6F8]">
+                      {serverPush.data.live_matches ?? "-"}
+                    </div>
+                  </div>
+                  <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] px-3.5 py-2.5">
+                    <div className="text-[11px] text-[#636A75]">Pengguna</div>
+                    <div className="mt-0.5 font-mono text-lg font-semibold tabular-nums text-[#F4F6F8]">
+                      {serverPush.data.users ?? "-"}
+                    </div>
+                  </div>
+                  <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] px-3.5 py-2.5">
+                    <div className="text-[11px] text-[#636A75]">Registrasi</div>
+                    <div className="mt-0.5 font-mono text-lg font-semibold tabular-nums text-[#F4F6F8]">
+                      {serverPush.data.registrations ?? serverPush.data.registrations_today ?? "-"}
+                    </div>
                   </div>
                 </div>
-                <div className="rounded-md border border-white/[0.06] bg-[#07080A] px-3 py-2">
-                  <div className="text-[10px] text-[#636A75]">LIVE MATCHES</div>
-                  <div className="mt-0.5 text-sm font-semibold text-[#F4F6F8]">
-                    {serverPush.data.live_matches ?? "-"}
+                <div className="divide-y divide-white/[0.05] rounded-xl border border-white/[0.06] bg-white/[0.015] text-[11px] text-[#9A9FA8]">
+                  <div className="flex justify-between px-3.5 py-2">
+                    <span>Total turnamen</span>
+                    <span className="font-mono text-[#F4F6F8]">{serverPush.data.tournaments ?? "-"}</span>
+                  </div>
+                  <div className="flex justify-between px-3.5 py-2">
+                    <span>Update terakhir</span>
+                    <span className="font-mono text-[#F4F6F8]">
+                      {serverPush.timestamp
+                        ? new Date(serverPush.timestamp).toLocaleTimeString("id-ID")
+                        : "-"}
+                    </span>
+                  </div>
+                  <div className="flex justify-between px-3.5 py-2">
+                    <span>Urutan push</span>
+                    <span className="font-mono text-[#F4F6F8]">#{serverPush.sequence ?? 0}</span>
                   </div>
                 </div>
-                <div className="rounded-md border border-white/[0.06] bg-[#07080A] px-3 py-2">
-                  <div className="text-[10px] text-[#636A75]">USERS</div>
-                  <div className="mt-0.5 text-sm font-semibold text-[#F4F6F8]">
-                    {serverPush.data.users ?? "-"}
-                  </div>
-                </div>
-                <div className="rounded-md border border-white/[0.06] bg-[#07080A] px-3 py-2">
-                  <div className="text-[10px] text-[#636A75]">REGISTRATIONS</div>
-                  <div className="mt-0.5 text-sm font-semibold text-[#F4F6F8]">
-                    {serverPush.data.registrations ?? serverPush.data.registrations_today ?? "-"}
-                  </div>
-                </div>
-                <div className="col-span-2 flex items-center justify-between rounded-md border border-white/[0.06] bg-[#07080A] px-3 py-1.5 text-[11px] text-[#9A9FA8]">
-                  <span>Uptime</span>
-                  <span className="text-[#F4F6F8]">{serverPush.data.uptime_seconds ?? 0}s</span>
-                </div>
-              </div>
-            ) : null}
-            {serverPush ? (
-              <div className="space-y-1.5 rounded-md border border-white/[0.06] bg-[#07080A] p-3 font-mono text-[11px] text-[#9A9FA8]">
-                <div className="flex justify-between">
-                  <span>Timestamp</span>
-                  <span className="text-[#F4F6F8]">{serverPush.timestamp || "-"}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span>Sequence</span>
-                  <span className="text-[#F4F6F8]">#{serverPush.sequence ?? 0}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span>Total Turnamen</span>
-                  <span className="text-[#F4F6F8]">{serverPush.data?.tournaments ?? "-"}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span>Online / Unique</span>
-                  <span className="text-[#F4F6F8]">
-                    {serverPush.data?.online ?? "-"} / {serverPush.data?.unique_users ?? "-"}
-                  </span>
-                </div>
-                <div className="flex justify-between">
-                  <span>Mode</span>
-                  <span className={serverPush.simulated ? "text-[#FBBF24]" : "text-[#34D399]"}>
-                    {serverPush.simulated ? "Fallback Simulasi" : "Live DB"}
-                  </span>
-                </div>
-              </div>
+              </>
             ) : (
-              <div className="rounded-md border border-white/[0.06] bg-[#07080A] p-3 font-mono text-xs text-[#636A75]">
-                Belum ada payload server_push.
-              </div>
+              <p className="text-xs text-[#636A75]">Menunggu data dari server...</p>
             )}
-          </div>
+          </section>
+        </div>
 
-          <div className="surface-panel space-y-3 p-5">
-            <h2 className="font-mono text-[11px] font-semibold uppercase tracking-wider text-[#9A9FA8]">
-              Broadcast &amp; Room Control
-            </h2>
-            <form onSubmit={handleSendPublic} className="flex gap-2">
-              <input
-                type="text"
-                value={publicMsg}
-                onChange={(e) => setPublicMsg(e.target.value)}
-                placeholder="Kirim public_message..."
-                className="input-field font-mono text-xs"
-              />
-              <button type="submit" className="btn-primary shrink-0 text-xs">
-                Broadcast
-              </button>
-            </form>
-            <div className="flex gap-2">
-              <input
-                type="text"
-                value={roomInput}
-                onChange={(e) => setRoomInput(e.target.value)}
-                placeholder="tournament:1 / team:1 / match:1"
-                className="input-field font-mono text-xs"
-              />
-              <button
-                type="button"
-                onClick={handleJoinRoom}
-                className="btn-secondary shrink-0 text-xs"
-              >
-                Join Room
-              </button>
+        {/* Right: Clean Activity Stream */}
+        <section className="flex min-h-0 flex-col overflow-hidden rounded-2xl border border-white/[0.08] bg-white/[0.025] lg:col-span-8">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.07] px-4 py-3">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(
+                [
+                  ["all", "Semua"],
+                  ["system", "Sistem"],
+                  ["tournament", "Turnamen"],
+                  ["chat", "Chat"],
+                ] as const
+              ).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setLogFilter(key)}
+                  className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors ${
+                    logFilter === key
+                      ? "border-white/[0.22] bg-white/[0.1] text-[#F4F6F8]"
+                      : "border-white/[0.07] bg-white/[0.02] text-[#9A9FA8] hover:text-white"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <div className="flex items-center gap-3 text-[11px] text-[#636A75]">
+              <span className="font-mono">{filteredEvents.length} event</span>
+              {events.length > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => setEvents([])}
+                  title="Bersihkan log"
+                  className="inline-flex items-center gap-1 text-[#9A9FA8] transition-colors hover:text-[#FF858F]"
+                >
+                  <Trash2 className="h-3 w-3" />
+                  Bersihkan
+                </button>
+              ) : null}
             </div>
           </div>
-        </div>
-
-        {/* Terminal-Style Glass Event Log */}
-        <div className="surface-panel overflow-hidden lg:col-span-7">
-          <div className="flex items-center justify-between border-b border-white/[0.08] bg-white/[0.03] px-4 py-2.5">
-            <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-[#9A9FA8]">
-              Event Stream ({events.length})
-            </span>
-            <span className="font-mono text-[10px] text-[#636A75]">LIVE BUFFER · MAX 50</span>
-          </div>
-          <div className="max-h-[420px] divide-y divide-white/[0.05] overflow-auto font-mono text-xs">
-            {events.length === 0 ? (
-              <div className="p-6 text-[#636A75]">Menunggu event WebSocket masuk...</div>
+          <div className="max-h-[460px] divide-y divide-white/[0.05] overflow-y-auto text-xs">
+            {filteredEvents.length === 0 ? (
+              <div className="p-8 text-center text-xs text-[#636A75]">
+                Belum ada aktivitas pada filter ini.
+              </div>
             ) : (
-              events.map((ev) => (
-                <div key={ev.id} className="px-4 py-2.5 transition-colors hover:bg-white/[0.02]">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className={`font-semibold ${EVENT_TAG_STYLE[ev.event] || "text-[#9A9FA8]"}`}>
-                      {ev.event}
-                    </span>
-                    <span className="tabular-nums text-[11px] text-[#636A75]">{ev.at}</span>
-                  </div>
-                  <div className="mt-1 break-all text-[11px] text-[#9A9FA8]">{ev.payload}</div>
-                </div>
-              ))
+              filteredEvents.map((ev) => {
+                const isExpanded = expandedId === ev.id;
+                return (
+                  <button
+                    key={ev.id}
+                    type="button"
+                    onClick={() => setExpandedId((prev) => (prev === ev.id ? null : ev.id))}
+                    className="block w-full px-4 py-2.5 text-left transition-colors hover:bg-white/[0.03]"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className={`font-mono text-[11px] font-medium ${EVENT_TAG_STYLE[ev.event] || "text-[#9A9FA8]"}`}>
+                        {ev.event}
+                      </span>
+                      <span className="font-mono text-[11px] tabular-nums text-[#636A75]">
+                        {ev.at}
+                      </span>
+                    </div>
+                    <div className="mt-0.5 truncate text-[12px] text-[#CBD2DC]">{ev.summary}</div>
+                    {isExpanded ? (
+                      <pre className="mt-2 overflow-x-auto rounded-lg border border-white/[0.06] bg-[#07080A] p-2.5 font-mono text-[10px] text-[#9A9FA8]">
+                        {typeof ev.raw === "string" ? ev.raw : JSON.stringify(ev.raw, null, 2)}
+                      </pre>
+                    ) : null}
+                  </button>
+                );
+              })
             )}
           </div>
-        </div>
+        </section>
       </div>
     </div>
   );

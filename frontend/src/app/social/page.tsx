@@ -8,6 +8,7 @@ import { useAuth } from "@/lib/auth";
 import { ConfirmDialog, type Confirmation } from "@/components/ConfirmDialog";
 import { SocialVideoPlayer } from "@/components/SocialVideoPlayer";
 import { Toast } from "@/components/Toast";
+import { UserAvatar } from "@/components/UserAvatar";
 import type { GameOut, GlobalSearchOut, PostDetailOut, PostOut } from "@/lib/types";
 
 type PostTag = {
@@ -775,9 +776,7 @@ export default function SocialFeedPage() {
       {/* Facebook-style Trigger Bar (Blended) */}
       {user ? (
         <div className="flex items-center gap-3 rounded-2xl border border-white/[0.09] bg-white/[0.035] px-4 py-3 backdrop-blur-md">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-white/[0.12] bg-white/[0.07] text-sm font-semibold uppercase text-[#F4F6F8]">
-            {user.username[0]}
-          </div>
+          <UserAvatar username={user.username} avatarUrl={user.avatar_url} size="md" />
           <button
             type="button"
             onClick={() => setShowComposerModal(true)}
@@ -848,9 +847,7 @@ export default function SocialFeedPage() {
             </div>
 
             <div className="flex shrink-0 items-center gap-3 px-6 pt-4 pb-2">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-white/[0.12] bg-white/[0.08] text-sm font-semibold uppercase text-[#F4F6F8]">
-                {user.username[0]}
-              </div>
+              <UserAvatar username={user.username} avatarUrl={user.avatar_url} size="lg" />
               <div>
                 <div className="text-sm font-semibold text-[#F4F6F8]">@{user.username}</div>
                 <select
@@ -1200,39 +1197,48 @@ export default function SocialFeedPage() {
                   }`}
               >
                 <div className="flex items-center justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm">
-                      <Link
-                        href={`/profile/${p.author_id}`}
-                        className="font-semibold text-[#F4F6F8] hover:underline"
-                      >
-                        @{p.author_username}
-                      </Link>
-                      {formatPostTime(p.created_at) ? (
-                        <span
-                          title={
-                            p.created_at
-                              ? new Date(p.created_at).toLocaleString("id-ID", {
-                                weekday: "long",
-                                day: "2-digit",
-                                month: "long",
-                                year: "numeric",
-                                hour: "2-digit",
-                                minute: "2-digit",
-                              })
-                              : undefined
-                          }
-                          className="text-xs text-[#636A75]"
+                  <div className="flex min-w-0 items-center gap-3">
+                    <Link href={`/profile/${p.author_id}`} className="shrink-0">
+                      <UserAvatar
+                        username={p.author_username}
+                        avatarUrl={p.author_avatar_url}
+                        size="md"
+                      />
+                    </Link>
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm">
+                        <Link
+                          href={`/profile/${p.author_id}`}
+                          className="font-semibold text-[#F4F6F8] hover:underline"
                         >
-                          · {formatPostTime(p.created_at)}
-                        </span>
+                          @{p.author_username}
+                        </Link>
+                        {formatPostTime(p.created_at) ? (
+                          <span
+                            title={
+                              p.created_at
+                                ? new Date(p.created_at).toLocaleString("id-ID", {
+                                  weekday: "long",
+                                  day: "2-digit",
+                                  month: "long",
+                                  year: "numeric",
+                                  hour: "2-digit",
+                                  minute: "2-digit",
+                                })
+                                : undefined
+                            }
+                            className="text-xs text-[#636A75]"
+                          >
+                            · {formatPostTime(p.created_at)}
+                          </span>
+                        ) : null}
+                      </div>
+                      {p.game_name ? (
+                        <div className="mt-0.5 text-[11px] text-[#636A75]">
+                          {p.game_name}
+                        </div>
                       ) : null}
                     </div>
-                    {p.game_name ? (
-                      <div className="mt-0.5 text-[11px] text-[#636A75]">
-                        {p.game_name}
-                      </div>
-                    ) : null}
                   </div>
                   <div className="relative">
                     <button
@@ -1422,9 +1428,14 @@ export default function SocialFeedPage() {
                             <div className="flex items-center justify-between gap-2">
                               <Link
                                 href={`/profile/${c.author_id}`}
-                                className="font-semibold text-[#F4F6F8] hover:underline"
+                                className="inline-flex items-center gap-2 font-semibold text-[#F4F6F8] hover:underline"
                               >
-                                @{c.author_username}
+                                <UserAvatar
+                                  username={c.author_username}
+                                  avatarUrl={c.author_avatar_url}
+                                  size="xs"
+                                />
+                                <span>@{c.author_username}</span>
                               </Link>
                               <div className="flex items-center gap-2">
                                 {user && user.id !== c.author_id ? (

@@ -68,10 +68,12 @@ class SocialService:
             likes_count = self.social_repo.count_likes(post.id)
         if comments_count is None:
             comments_count = self.social_repo.count_comments(post.id)
+        author_prof = self.social_repo.get_profile(post.author_id)
         return {
             "id": post.id,
             "author_id": post.author_id,
             "author_username": post.author.username,
+            "author_avatar_url": author_prof.avatar_url if author_prof is not None else None,
             "game_id": post.game_id,
             "game_name": post.game.name if post.game is not None else None,
             "content": post.content,
@@ -82,13 +84,14 @@ class SocialService:
             "created_at": post.created_at,
         }
 
-    @staticmethod
-    def _comment_to_dict(comment: PostComment) -> dict:
+    def _comment_to_dict(self, comment: PostComment) -> dict:
+        author_prof = self.social_repo.get_profile(comment.author_id)
         return {
             "id": comment.id,
             "post_id": comment.post_id,
             "author_id": comment.author_id,
             "author_username": comment.author.username,
+            "author_avatar_url": author_prof.avatar_url if author_prof is not None else None,
             "content": comment.content,
             "created_at": comment.created_at,
         }

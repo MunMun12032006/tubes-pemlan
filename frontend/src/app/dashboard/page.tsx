@@ -51,8 +51,8 @@ export default function DashboardPage() {
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const isAllowed = Boolean(user);
   const isAdmin = user?.role === "admin";
+  const isAllowed = isAdmin;
 
   const loadReports = useCallback(async () => {
     if (!isAdmin) return;
@@ -149,8 +149,10 @@ export default function DashboardPage() {
 
   if (!isAllowed) {
     return (
-      <div className="surface-panel p-6 text-sm text-[#FDE68A]">
-        Halaman Dashboard &amp; Audit Log hanya untuk pengguna yang sudah masuk.
+      <div className="mx-auto max-w-lg">
+        <div className="surface-panel p-8 text-center text-sm text-[#9A9FA8]">
+          Halaman Dashboard &amp; Audit Log hanya dapat diakses oleh Admin.
+        </div>
       </div>
     );
   }

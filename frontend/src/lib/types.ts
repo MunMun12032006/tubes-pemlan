@@ -4,6 +4,7 @@ export interface UserOut {
   email: string;
   role: "admin" | "user" | string;
   is_active?: boolean;
+  avatar_url?: string | null;
 }
 
 export interface TokenResponse {
@@ -178,6 +179,7 @@ export interface TeamMemberOut {
   username: string;
   role: string;
   joined_at?: string | null;
+  avatar_url?: string | null;
 }
 
 export interface TeamOut {
@@ -315,6 +317,7 @@ export interface ChatMessageOut {
   team_id?: number | null;
   sender_id: number;
   sender_username: string;
+  sender_avatar_url?: string | null;
   content: string;
   created_at?: string | null;
 }
@@ -404,6 +407,7 @@ export interface PostOut {
   id: number;
   author_id: number;
   author_username: string;
+  author_avatar_url?: string | null;
   game_id?: number | null;
   game_name?: string | null;
   content: string;
@@ -419,6 +423,7 @@ export interface CommentOut {
   post_id: number;
   author_id: number;
   author_username: string;
+  author_avatar_url?: string | null;
   content: string;
   created_at?: string | null;
 }

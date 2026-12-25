@@ -43,6 +43,7 @@ class UserOut(ORMModel):
     email: str
     role: str
     is_active: bool = True
+    avatar_url: str | None = None
 
 
 class ChangePasswordRequest(BaseModel):
@@ -309,6 +310,7 @@ class TeamMemberOut(BaseModel):
     role: str
     joined_at: datetime | None = None
     in_game_id: str | None = None
+    avatar_url: str | None = None
 
 
 class TeamUpdate(BaseModel):
@@ -708,6 +710,7 @@ class ChatMessageOut(BaseModel):
     team_id: int | None = None
     sender_id: int
     sender_username: str
+    sender_avatar_url: str | None = None
     content: str
     created_at: datetime | None = None
 
@@ -866,6 +869,7 @@ class CommentOut(BaseModel):
     post_id: int
     author_id: int
     author_username: str
+    author_avatar_url: str | None = None
     content: str
     created_at: datetime | None = None
 
@@ -874,6 +878,7 @@ class PostOut(BaseModel):
     id: int
     author_id: int
     author_username: str
+    author_avatar_url: str | None = None
     game_id: int | None = None
     game_name: str | None = None
     content: str

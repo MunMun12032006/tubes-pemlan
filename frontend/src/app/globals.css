@@ -97,24 +97,26 @@ h1, h2, h3, h4 {
     0 20px 44px -14px rgba(0, 0, 0, 0.78);
 }
 
-.btn-primary {
-  @apply inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-lg border border-white/[0.24] bg-white/[0.12] px-4 py-2 text-sm font-medium text-[#F4F6F8] transition-colors duration-150 hover:border-white/[0.36] hover:bg-white/[0.2] disabled:cursor-not-allowed disabled:opacity-45;
-}
+@layer components {
+  .btn-primary {
+    @apply inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-lg border border-white/[0.24] bg-white/[0.12] px-4 py-2 text-sm font-medium text-[#F4F6F8] transition-colors duration-150 hover:border-white/[0.36] hover:bg-white/[0.2] disabled:cursor-not-allowed disabled:opacity-45;
+  }
 
-.btn-secondary {
-  @apply inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-lg border border-white/[0.12] bg-white/[0.04] px-4 py-2 text-sm font-medium text-[#CBD2DC] transition-colors duration-150 hover:border-white/[0.22] hover:bg-white/[0.09] hover:text-white disabled:cursor-not-allowed disabled:opacity-45;
-}
+  .btn-secondary {
+    @apply inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-lg border border-white/[0.12] bg-white/[0.04] px-4 py-2 text-sm font-medium text-[#CBD2DC] transition-colors duration-150 hover:border-white/[0.22] hover:bg-white/[0.09] hover:text-white disabled:cursor-not-allowed disabled:opacity-45;
+  }
 
-.btn-crimson {
-  @apply inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-lg border border-[#FF4655]/35 bg-[#FF4655]/10 px-4 py-2 text-sm font-medium text-[#FF858F] transition-colors duration-150 hover:border-[#FF4655]/55 hover:bg-[#FF4655]/20 hover:text-[#FFB3BA] disabled:cursor-not-allowed disabled:opacity-45;
-}
+  .btn-crimson {
+    @apply inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-lg border border-[#FF4655]/35 bg-[#FF4655]/10 px-4 py-2 text-sm font-medium text-[#FF858F] transition-colors duration-150 hover:border-[#FF4655]/55 hover:bg-[#FF4655]/20 hover:text-[#FFB3BA] disabled:cursor-not-allowed disabled:opacity-45;
+  }
 
-.input-field {
-  @apply w-full rounded-lg border border-white/[0.12] bg-white/[0.04] px-3 py-2 text-sm text-[#F4F6F8] placeholder-[#6F7785] transition-colors focus:border-white/30 focus:bg-white/[0.07] focus:outline-none;
-}
+  .input-field {
+    @apply w-full rounded-lg border border-white/[0.12] bg-white/[0.04] px-3 py-2 text-sm text-[#F4F6F8] placeholder-[#6F7785] transition-colors focus:border-white/30 focus:bg-white/[0.07] focus:outline-none;
+  }
 
-.badge {
-  @apply inline-flex items-center gap-1.5 whitespace-nowrap rounded-md border border-white/[0.12] bg-white/[0.05] px-2 py-0.5 font-mono text-[11px] font-medium text-[#CBD2DC];
+  .badge {
+    @apply inline-flex items-center gap-1.5 whitespace-nowrap rounded-md border border-white/[0.12] bg-white/[0.05] px-2 py-0.5 font-mono text-[11px] font-medium text-[#CBD2DC];
+  }
 }
 
 @keyframes floatSlow {

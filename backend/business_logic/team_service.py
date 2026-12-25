@@ -8,7 +8,8 @@ from business_logic.exceptions import (
     PermissionDeniedError,
 )
 from business_logic.notifier import INotifier
-from models import Team, TeamGuestMember, TeamInvitation, TeamJoinRequest, TeamMember
+from sqlalchemy import select
+from models import Team, TeamGuestMember, TeamInvitation, TeamJoinRequest, TeamMember, UserProfile
 
 ACTIVE_TOURNAMENT_STATUSES = ("open", "ongoing")
 REJECT_COOLDOWN = timedelta(hours=24)
@@ -160,8 +161,35 @@ class TeamService:
             include_invite_code=can_see_invite_code,
         )
         in_game = self.team_repo.in_game_ids([m.user_id for m in member_rows], team.game_id)
+        all_uids = {m.user_id for m in member_rows}
+        join_req_rows = (
+            self.team_repo.list_pending_join_requests(team.id)
+            if viewer_id is not None and viewer_id == team.leader_id
+            else []
+        )
+        inv_rows = (
+            self.team_repo.list_invitations(team_id=team.id)
+            if viewer_id is not None and viewer_id == team.leader_id
+            else []
+        )
+        all_uids |= {r.user_id for r in join_req_rows} | {i.user_id for i in inv_rows}
+        avatar_map: dict[int, str | None] = {}
+        if all_uids:
+            avatar_map = {
+                uid: url
+                for uid, url in self.team_repo.db.execute(
+                    select(UserProfile.user_id, UserProfile.avatar_url).where(
+                        UserProfile.user_id.in_(all_uids)
+                    )
+                ).all()
+            }
         summary["members"] = [
-            {**self._member_to_dict(m), "in_game_id": in_game.get(m.user_id)} for m in member_rows
+            {
+                **self._member_to_dict(m),
+                "in_game_id": in_game.get(m.user_id),
+                "avatar_url": avatar_map.get(m.user_id),
+            }
+            for m in member_rows
         ]
         summary["invitations"] = []
         summary["my_invitation"] = False
@@ -181,12 +209,20 @@ class TeamService:
             summary["my_invitation"] = invite is not None and invite.status == "pending"
             if viewer_id == team.leader_id:
                 summary["join_requests"] = [
-                    {"user_id": r.user_id, "username": r.user.username}
-                    for r in self.team_repo.list_pending_join_requests(team.id)
+                    {
+                        "user_id": r.user_id,
+                        "username": r.user.username,
+                        "avatar_url": avatar_map.get(r.user_id),
+                    }
+                    for r in join_req_rows
                 ]
                 summary["invitations"] = [
-                    {"user_id": i.user_id, "username": i.user.username}
-                    for i in self.team_repo.list_invitations(team_id=team.id)
+                    {
+                        "user_id": i.user_id,
+                        "username": i.user.username,
+                        "avatar_url": avatar_map.get(i.user_id),
+                    }
+                    for i in inv_rows
                 ]
         return summary
 

@@ -8,6 +8,7 @@ import { apiFetch, ApiError, getPublicApiUrl } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { createBattleHubSocket } from "@/lib/ws";
 import { Toast } from "@/components/Toast";
+import { UserAvatar } from "@/components/UserAvatar";
 import type { ChatMessageOut, ChatRoomOut } from "@/lib/types";
 
 const MAX_LENGTH = 500;
@@ -73,7 +74,7 @@ export default function ChatPage() {
   const [highlightedMsgId, setHighlightedMsgId] = useState<number | null>(null);
 
   const [content, setContent] = useState("");
-  const [roomMembers, setRoomMembers] = useState<Array<{ user_id: number; username: string }>>([]);
+  const [roomMembers, setRoomMembers] = useState<Array<{ user_id: number; username: string; avatar_url?: string | null }>>([]);
   const [mentionQuery, setMentionQuery] = useState("");
   const [mentionRange, setMentionRange] = useState<{ start: number; end: number } | null>(null);
   const [selectedImage, setSelectedImage] = useState<{
@@ -93,7 +94,7 @@ export default function ChatPage() {
       return;
     }
     let cancelled = false;
-    apiFetch<Array<{ user_id: number; username: string }>>(
+    apiFetch<Array<{ user_id: number; username: string; avatar_url?: string | null }>>(
       `/api/chat/rooms/${activeRoom.id}/members`
     )
       .then((list) => {
@@ -756,39 +757,50 @@ export default function ChatPage() {
                     return (
                       <div
                         key={m.id}
-                        className={`flex flex-col ${isMe ? "items-end" : "items-start"}`}
+                        className={`flex items-start gap-2.5 ${isMe ? "justify-end" : "justify-start"}`}
                       >
-                        <div className="mb-1 flex items-center gap-2 font-mono text-[10px] text-[#636A75]">
-                          <span>{m.sender_username}</span>
-                          <span>
-                            {m.created_at
-                              ? new Date(m.created_at).toLocaleTimeString("id-ID", {
-                                hour: "2-digit",
-                                minute: "2-digit",
-                              })
-                              : ""}
-                          </span>
-                        </div>
-                        <div
-                          className={`max-w-[78%] space-y-2 rounded-2xl border px-3.5 py-2 text-sm ${isMe
-                            ? "border-white/[0.15] bg-white/[0.1] text-[#F4F6F8]"
-                            : "border-white/[0.08] bg-white/[0.04] text-[#D4D8DF]"
-                            }`}
-                        >
-                          {parsed.imageUrl ? (
-                            /* eslint-disable-next-line @next/next/no-img-element */
-                            <img
-                              src={parsed.imageUrl}
-                              alt="Gambar chat"
-                              onClick={() => setLightboxImage(parsed.imageUrl)}
-                              className="max-h-64 w-auto max-w-full cursor-zoom-in rounded-lg object-contain"
+                        {!isMe ? (
+                          <Link href={`/profile/${m.sender_id}`} className="mt-1 shrink-0">
+                            <UserAvatar
+                              username={m.sender_username}
+                              avatarUrl={m.sender_avatar_url}
+                              size="sm"
                             />
-                          ) : null}
-                          {parsed.text ? (
-                            <p className="whitespace-pre-line break-words">
-                              {renderMessageText(parsed.text)}
-                            </p>
-                          ) : null}
+                          </Link>
+                        ) : null}
+                        <div className={`flex min-w-0 max-w-[78%] flex-col ${isMe ? "items-end" : "items-start"}`}>
+                          <div className="mb-1 flex items-center gap-2 font-mono text-[10px] text-[#636A75]">
+                            <span>{m.sender_username}</span>
+                            <span>
+                              {m.created_at
+                                ? new Date(m.created_at).toLocaleTimeString("id-ID", {
+                                  hour: "2-digit",
+                                  minute: "2-digit",
+                                })
+                                : ""}
+                            </span>
+                          </div>
+                          <div
+                            className={`space-y-2 rounded-2xl border px-3.5 py-2 text-sm ${isMe
+                              ? "border-white/[0.15] bg-white/[0.1] text-[#F4F6F8]"
+                              : "border-white/[0.08] bg-white/[0.04] text-[#D4D8DF]"
+                              }`}
+                          >
+                            {parsed.imageUrl ? (
+                              /* eslint-disable-next-line @next/next/no-img-element */
+                              <img
+                                src={parsed.imageUrl}
+                                alt="Gambar chat"
+                                onClick={() => setLightboxImage(parsed.imageUrl)}
+                                className="max-h-64 w-auto max-w-full cursor-zoom-in rounded-lg object-contain"
+                              />
+                            ) : null}
+                            {parsed.text ? (
+                              <p className="whitespace-pre-line break-words">
+                                {renderMessageText(parsed.text)}
+                              </p>
+                            ) : null}
+                          </div>
                         </div>
                       </div>
                     );
@@ -861,9 +873,11 @@ export default function ChatPage() {
                             }}
                             className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs text-[#E2E8F0] transition-colors hover:bg-white/[0.08]"
                           >
-                            <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-white/[0.1] text-[10px] font-semibold uppercase text-[#F4F6F8]">
-                              {m.username[0]}
-                            </span>
+                            <UserAvatar
+                              username={m.username}
+                              avatarUrl={m.avatar_url}
+                              size="xs"
+                            />
                             <span className="truncate font-medium">@{m.username}</span>
                           </button>
                         ))}

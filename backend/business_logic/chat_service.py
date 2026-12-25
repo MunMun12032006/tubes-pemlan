@@ -5,7 +5,8 @@ from business_logic.exceptions import (
     PermissionDeniedError,
     RateLimitError,
 )
-from models import ChatMessage, ChatRoom
+from sqlalchemy import select
+from models import ChatMessage, ChatRoom, UserProfile
 from retry_fallback.event_log import utc_now_iso
 
 MAX_LENGTH = 500
@@ -173,8 +174,24 @@ class ChatService:
             return f"chat_tournament:{room.tournament_id}"
         return f"team:{room.team_id}"
 
+    def _avatar_map(self, user_ids: set[int]) -> dict[int, str | None]:
+        if not user_ids:
+            return {}
+        return {
+            uid: url
+            for uid, url in self.chat_repo.db.execute(
+                select(UserProfile.user_id, UserProfile.avatar_url).where(
+                    UserProfile.user_id.in_(user_ids)
+                )
+            ).all()
+        }
+
     @staticmethod
-    def _message_to_dict(message: ChatMessage, room: ChatRoom) -> dict:
+    def _message_to_dict(
+        message: ChatMessage,
+        room: ChatRoom,
+        sender_avatar_url: str | None = None,
+    ) -> dict:
         return {
             "id": message.id,
             "room_id": room.id,
@@ -184,6 +201,7 @@ class ChatService:
             "team_id": room.team_id,
             "sender_id": message.sender_id,
             "sender_username": message.sender.username,
+            "sender_avatar_url": sender_avatar_url,
             "content": message.content,
             "created_at": message.created_at,
         }
@@ -296,11 +314,16 @@ class ChatService:
                 for s in self.repo.list_staff(tournament.id):
                     member_ids.add(s.user_id)
 
+        avatars = self._avatar_map(member_ids)
         members: list[dict] = []
         for mid in member_ids:
             u = self.repo.get_user(mid)
             if u is not None:
-                members.append({"user_id": u.id, "username": u.username})
+                members.append({
+                    "user_id": u.id,
+                    "username": u.username,
+                    "avatar_url": avatars.get(u.id),
+                })
         members.sort(key=lambda m: m["username"].lower())
         return members
 
@@ -309,9 +332,11 @@ class ChatService:
         if room is None:
             raise NotFoundError(f"Chat room {room_id} tidak ditemukan")
         self._check_room_access(room, user_id)
+        rows = self.chat_repo.list_for_room(room.id, limit, offset)
+        avatars = self._avatar_map({m.sender_id for m in rows})
         return [
-            self._message_to_dict(m, room)
-            for m in self.chat_repo.list_for_room(room.id, limit, offset)
+            self._message_to_dict(m, room, avatars.get(m.sender_id))
+            for m in rows
         ]
 
     def send_room_message(self, room_id: int, user_id: int, content: str) -> dict:
@@ -342,7 +367,8 @@ class ChatService:
             ChatMessage(room_id=room.id, sender_id=user_id, content=content)
         )
         self.chat_repo.commit()
-        data = self._message_to_dict(message, room)
+        sender_avatar = self._avatar_map({user_id}).get(user_id)
+        data = self._message_to_dict(message, room, sender_avatar)
         if self.publisher is not None:
             payload = {
                 **data,

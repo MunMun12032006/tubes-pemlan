@@ -10,6 +10,7 @@ import { formatTournamentFormat } from "@/lib/format";
 import type { GameOut, TeamDetailOut, TeamHistoryOut } from "@/lib/types";
 import { StatusBadge } from "@/components/StatusBadge";
 import { Toast } from "@/components/Toast";
+import { UserAvatar } from "@/components/UserAvatar";
 import { ConfirmDialog, type Confirmation } from "@/components/ConfirmDialog";
 
 const OUTCOME: Record<string, string> = { win: "Menang", loss: "Kalah", draw: "Seri", played: "Selesai", pending: "Belum selesai" };
@@ -237,9 +238,16 @@ export function TeamModal({ id, invite, onClose }: { id: number; invite?: boolea
                 return (
                   <li key={m.user_id} className="flex items-center justify-between gap-3 px-4 py-3 text-sm">
                     <div className="flex min-w-0 items-center gap-3">
-                      <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-semibold uppercase ${isCap ? "bg-[#FBBF24]/15 text-[#FDE68A]" : "bg-white/[0.07] text-[#F4F6F8]"}`}>
-                        {m.username[0]}
-                      </span>
+                      <UserAvatar
+                        username={m.username}
+                        avatarUrl={m.avatar_url}
+                        size="md"
+                        fallbackClassName={
+                          isCap
+                            ? "bg-[#FBBF24]/15 text-[#FDE68A]"
+                            : "bg-white/[0.07] text-[#F4F6F8]"
+                        }
+                      />
                       <div className="min-w-0">
                         <div className="flex items-center gap-2">
                           <Link href={`/profile/${m.user_id}`} className="truncate font-semibold text-[#F4F6F8] hover:underline">

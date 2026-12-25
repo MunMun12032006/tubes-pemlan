@@ -108,8 +108,17 @@ def login(body: LoginRequest, request: Request,
 
 
 @router.get("/auth/me", response_model=UserOut, tags=["Auth"])
-def me(user: User = Depends(get_current_user)):
-    return user
+def me(user: User = Depends(get_current_user),
+       svc: SocialService = Depends(get_social_service)):
+    prof = svc.social_repo.get_profile(user.id)
+    return {
+        "id": user.id,
+        "username": user.username,
+        "email": user.email,
+        "role": user.role,
+        "is_active": user.is_active,
+        "avatar_url": prof.avatar_url if prof is not None else None,
+    }
 
 
 @router.post("/auth/change-password", response_model=MessageOut, tags=["Auth"])
@@ -472,6 +481,7 @@ _ALLOWED_IMAGE_EXT = {
 _MAX_EVIDENCE_BYTES = 5 * 1024 * 1024
 _EVIDENCE_DIR = Path(__file__).resolve().parent.parent / "uploads" / "evidence"
 _POSTS_UPLOAD_DIR = Path(__file__).resolve().parent.parent / "uploads" / "posts"
+_AVATARS_UPLOAD_DIR = Path(__file__).resolve().parent.parent / "uploads" / "avatars"
 _CHAT_UPLOAD_DIR = Path(__file__).resolve().parent.parent / "uploads" / "chat"
 
 
@@ -1051,6 +1061,30 @@ def upsert_my_game_account(game_id: int, body: UserGameAccountUpsert,
                            user: User = Depends(get_current_user),
                            svc: SocialService = Depends(get_social_service)):
     return svc.upsert_game_account(user.id, game_id, body.in_game_id, server_id=body.server_id)
+
+
+@router.post("/users/me/avatar", status_code=200, tags=["Social"])
+async def upload_my_avatar(
+    request: Request,
+    user: User = Depends(get_current_user),
+    svc: SocialService = Depends(get_social_service),
+):
+    content_type = (request.headers.get("content-type") or "").split(";", 1)[0].strip().lower()
+    ext = _ALLOWED_IMAGE_EXT.get(content_type)
+    if not ext:
+        raise InvalidInputError("Format foto harus PNG, JPG, WEBP, atau GIF")
+    content = await request.body()
+    if not content:
+        raise InvalidInputError("File gambar kosong")
+    if len(content) > _MAX_EVIDENCE_BYTES:
+        raise InvalidInputError("Ukuran foto maksimal 5 MB")
+    _AVATARS_UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+    filename = f"a{user.id}_{uuid.uuid4().hex}{ext}"
+    (_AVATARS_UPLOAD_DIR / filename).write_bytes(content)
+    avatar_url = f"/uploads/avatars/{filename}"
+    svc.update_my_profile(user.id, {"avatar_url": avatar_url})
+    _label(request, f"UPLOAD_AVATAR user={user.id}")
+    return {"avatar_url": avatar_url}
 
 
 @router.get("/users/{user_id}/game-accounts", response_model=list[UserGameAccountOut],

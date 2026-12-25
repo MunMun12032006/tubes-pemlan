@@ -9,13 +9,13 @@ import { useAuth } from "@/lib/auth";
 import { createBattleHubSocket } from "@/lib/ws";
 import type { GlobalSearchOut, NotificationOut } from "@/lib/types";
 import { BattleHubLogo } from "@/components/BattleHubLogo";
+import { UserAvatar } from "@/components/UserAvatar";
 
 const PRIMARY_LINKS = [
   { href: "/tournaments", label: "Turnamen" },
   { href: "/teams", label: "Tim" },
   { href: "/social", label: "Social" },
   { href: "/chat", label: "Chat" },
-  { href: "/monitoring", label: "Live WS", liveDot: true },
 ];
 
 export function Navbar() {
@@ -85,9 +85,15 @@ export function Navbar() {
     };
   }, [user, token, loadUnreadCount]);
 
-  const desktopLinks = user
-    ? [...PRIMARY_LINKS, { href: "/dashboard", label: "Dashboard" }]
-    : PRIMARY_LINKS;
+  const desktopLinks: Array<{ href: string; label: string; liveDot?: boolean }> = [
+    ...PRIMARY_LINKS,
+    ...(user?.role === "admin"
+      ? [
+        { href: "/monitoring", label: "Live WS", liveDot: true },
+        { href: "/dashboard", label: "Dashboard" },
+      ]
+      : []),
+  ];
 
   const isActive = (href: string) =>
     pathname === href || pathname.startsWith(`${href}/`);
@@ -95,7 +101,7 @@ export function Navbar() {
   return (
     <header className="pointer-events-none sticky top-3 z-50 px-4 sm:px-6 lg:px-8">
       <div
-        className="pointer-events-auto mx-auto flex h-[52px] max-w-[1180px] items-center justify-between gap-3 rounded-full border border-white/[0.15] bg-[#0B0D14]/65 px-3 pl-4 backdrop-blur-2xl backdrop-saturate-150"
+        className="pointer-events-auto relative mx-auto flex h-[52px] max-w-[1180px] items-center justify-between gap-3 rounded-full border border-white/[0.15] bg-[#0B0D14]/65 px-3 pl-4 backdrop-blur-2xl backdrop-saturate-150"
         style={{
           boxShadow:
             "inset 0 1px 0 rgba(255,255,255,0.24), 0 16px 40px -12px rgba(0,0,0,0.75)",
@@ -107,18 +113,22 @@ export function Navbar() {
         </Link>
 
         {/* Center Links */}
-        <nav aria-label="Navigasi utama" className="hidden items-center gap-0.5 md:flex">
+        <nav
+          aria-label="Navigasi utama"
+          className={`hidden items-center md:absolute md:left-1/2 md:flex md:-translate-x-1/2 ${desktopLinks.length <= 4 ? "gap-2" : "gap-1"
+            }`}
+        >
           {desktopLinks.map((item) => {
             const active = isActive(item.href);
             return (
               <Link
                 key={item.href}
                 href={item.href}
-                className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1.5 text-[13px] font-medium transition-colors duration-150 ${
-                  active
+                className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full py-1.5 text-[13px] font-medium transition-colors duration-150 ${desktopLinks.length <= 4 ? "px-4" : "px-3"
+                  } ${active
                     ? "bg-white/[0.14] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.25)]"
                     : "text-[#CBD2DC] hover:bg-white/[0.07] hover:text-white"
-                }`}
+                  }`}
               >
                 {item.liveDot ? (
                   <span className="relative flex h-1.5 w-1.5">
@@ -143,33 +153,6 @@ export function Navbar() {
           >
             <Search className="h-3.5 w-3.5" />
           </button>
-          <div
-            className="hidden items-center overflow-hidden rounded-full border border-white/[0.14] bg-white/[0.05] font-mono text-[11px] text-[#CBD2DC] lg:inline-flex"
-            style={{ boxShadow: "inset 0 1px 0 rgba(255,255,255,0.16)" }}
-          >
-            <Link
-              href="/ssr"
-              className={`whitespace-nowrap px-2.5 py-1 transition-colors ${
-                isActive("/ssr")
-                  ? "bg-white/[0.14] text-white"
-                  : "hover:bg-white/[0.06] hover:text-white"
-              }`}
-            >
-              SSR
-            </Link>
-            <span className="h-3.5 w-px bg-white/[0.12]" aria-hidden="true" />
-            <Link
-              href="/csr"
-              className={`whitespace-nowrap px-2.5 py-1 transition-colors ${
-                isActive("/csr")
-                  ? "bg-white/[0.14] text-white"
-                  : "hover:bg-white/[0.06] hover:text-white"
-              }`}
-            >
-              CSR
-            </Link>
-          </div>
-
           {user ? (
             <div className="hidden items-center gap-1.5 md:flex">
               <Link
@@ -187,10 +170,10 @@ export function Navbar() {
               </Link>
               <Link
                 href={`/profile/${user.id}`}
-                className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-full border border-white/[0.14] bg-white/[0.05] px-3 text-xs font-medium text-white transition-colors hover:border-white/[0.24]"
+                className="inline-flex h-8 items-center gap-2 whitespace-nowrap rounded-full border border-white/[0.14] bg-white/[0.05] pl-1.5 pr-3 text-xs font-medium text-white transition-colors hover:border-white/[0.24]"
                 title="Profil Saya"
               >
-                <User className="h-3.5 w-3.5 text-[#CBD2DC]" />
+                <UserAvatar username={user.username} avatarUrl={user.avatar_url} size="xs" />
                 <span>{user.username}</span>
               </Link>
               <button
@@ -257,8 +240,8 @@ export function Navbar() {
           ) : searchResults ? (
             <div className="mt-2 max-h-72 space-y-2.5 overflow-y-auto px-1 text-xs">
               {searchResults.tournaments.length === 0 &&
-              searchResults.teams.length === 0 &&
-              searchResults.users.length === 0 ? (
+                searchResults.teams.length === 0 &&
+                searchResults.users.length === 0 ? (
                 <p className="py-2 text-center text-[#636A75]">Tidak ada hasil ditemukan.</p>
               ) : null}
               {searchResults.tournaments.length > 0 ? (
@@ -329,11 +312,10 @@ export function Navbar() {
                 key={item.href}
                 href={item.href}
                 onClick={() => setMobileOpen(false)}
-                className={`flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium ${
-                  isActive(item.href)
-                    ? "bg-white/[0.1] text-white"
-                    : "text-[#CBD2DC] hover:bg-white/[0.05] hover:text-white"
-                }`}
+                className={`flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium ${isActive(item.href)
+                  ? "bg-white/[0.1] text-white"
+                  : "text-[#CBD2DC] hover:bg-white/[0.05] hover:text-white"
+                  }`}
               >
                 {item.liveDot ? (
                   <span className="h-1.5 w-1.5 rounded-full bg-[#FF4655]" />
@@ -341,23 +323,6 @@ export function Navbar() {
                 {item.label}
               </Link>
             ))}
-            <div className="my-2 h-px bg-white/[0.08]" />
-            <div className="flex gap-2 px-1">
-              <Link
-                href="/ssr"
-                onClick={() => setMobileOpen(false)}
-                className="btn-secondary flex-1 py-1.5 font-mono text-xs"
-              >
-                SSR
-              </Link>
-              <Link
-                href="/csr"
-                onClick={() => setMobileOpen(false)}
-                className="btn-secondary flex-1 py-1.5 font-mono text-xs"
-              >
-                CSR
-              </Link>
-            </div>
             <div className="my-2 h-px bg-white/[0.08]" />
             {user ? (
               <div className="flex flex-col gap-1">
