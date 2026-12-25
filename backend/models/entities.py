@@ -66,6 +66,7 @@ class Team(Base):
     game_id: Mapped[int] = mapped_column(ForeignKey("games.id"))
     leader_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
     description: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    logo_url: Mapped[str | None] = mapped_column(String(255), nullable=True)
     invite_code: Mapped[str] = mapped_column(
         String(16), unique=True, nullable=False, default=_generate_invite_code
     )

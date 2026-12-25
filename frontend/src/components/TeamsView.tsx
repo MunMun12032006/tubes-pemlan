@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import { ArrowRight, Plus, Search, X } from "lucide-react";
-import { apiFetch, ApiError } from "@/lib/api";
+import { apiFetch, ApiError, getPublicApiUrl } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import type { GameOut, TeamOut } from "@/lib/types";
 import { Toast } from "@/components/Toast";
@@ -203,8 +203,18 @@ export function TeamsView({ initialTeamId }: { initialTeamId?: number }) {
                 onClick={() => setOpen({ id: t.id })}
                 className="group flex items-center gap-3.5 rounded-xl border border-white/[0.08] bg-white/[0.025] p-3.5 text-left transition-colors hover:border-white/[0.18] hover:bg-white/[0.045]"
               >
-                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-white/[0.07] font-mono text-[11px] font-bold uppercase text-[#F4F6F8] transition-colors group-hover:bg-white/[0.11]">
-                  {t.tag}
+                <span className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-white/[0.07] font-mono text-[11px] font-bold uppercase text-[#F4F6F8] transition-colors group-hover:bg-white/[0.11]">
+                  {t.logo_url ? (
+                    /* eslint-disable-next-line @next/next/no-img-element */
+                    <img
+                      src={t.logo_url.startsWith("/uploads/") ? `${getPublicApiUrl()}${t.logo_url}` : t.logo_url}
+                      alt={t.name}
+                      loading="lazy"
+                      className="h-full w-full object-cover"
+                    />
+                  ) : (
+                    t.tag
+                  )}
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm font-semibold text-[#F4F6F8]">{t.name}</span>

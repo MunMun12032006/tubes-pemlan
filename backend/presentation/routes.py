@@ -482,6 +482,7 @@ _MAX_EVIDENCE_BYTES = 5 * 1024 * 1024
 _EVIDENCE_DIR = Path(__file__).resolve().parent.parent / "uploads" / "evidence"
 _POSTS_UPLOAD_DIR = Path(__file__).resolve().parent.parent / "uploads" / "posts"
 _AVATARS_UPLOAD_DIR = Path(__file__).resolve().parent.parent / "uploads" / "avatars"
+_TEAM_LOGOS_UPLOAD_DIR = Path(__file__).resolve().parent.parent / "uploads" / "teams"
 _CHAT_UPLOAD_DIR = Path(__file__).resolve().parent.parent / "uploads" / "chat"
 
 
@@ -969,6 +970,31 @@ def cancel_join_request(team_id: int, request: Request,
     svc.cancel_join_request(team_id, user.id)
     _label(request, f"CANCEL_JOIN_TEAM team={team_id}")
     return Response(status_code=204)
+
+
+@router.post("/teams/{team_id}/logo", status_code=200, tags=["Teams"])
+async def upload_team_logo(
+    team_id: int,
+    request: Request,
+    user: User = Depends(get_current_user),
+    svc: TeamService = Depends(get_team_service),
+):
+    content_type = (request.headers.get("content-type") or "").split(";", 1)[0].strip().lower()
+    ext = _ALLOWED_IMAGE_EXT.get(content_type)
+    if not ext:
+        raise InvalidInputError("Format logo harus PNG, JPG, WEBP, atau GIF")
+    content = await request.body()
+    if not content:
+        raise InvalidInputError("File gambar kosong")
+    if len(content) > _MAX_EVIDENCE_BYTES:
+        raise InvalidInputError("Ukuran logo maksimal 5 MB")
+    _TEAM_LOGOS_UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+    filename = f"t{team_id}_{uuid.uuid4().hex}{ext}"
+    (_TEAM_LOGOS_UPLOAD_DIR / filename).write_bytes(content)
+    logo_url = f"/uploads/teams/{filename}"
+    svc.update_logo(team_id, user.id, logo_url)
+    _label(request, f"UPLOAD_TEAM_LOGO team={team_id}")
+    return {"logo_url": logo_url}
 
 
 @router.patch("/teams/{team_id}", response_model=TeamDetailOut, tags=["Teams"])

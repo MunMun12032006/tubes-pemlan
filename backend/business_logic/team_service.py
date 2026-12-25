@@ -64,6 +64,7 @@ class TeamService:
             "game_id": team.game_id,
             "leader_id": team.leader_id,
             "description": team.description,
+            "logo_url": team.logo_url,
             "invite_code": team.invite_code if include_invite_code else None,
             "member_count": (
                 member_count if member_count is not None else self.team_repo.count_members(team.id)
@@ -234,6 +235,16 @@ class TeamService:
             "in_game_id": guest.in_game_id,
             "joined_at": guest.joined_at,
         }
+
+    def update_logo(self, team_id: int, actor_id: int, logo_url: str | None) -> dict:
+        team = self._get_team(team_id)
+        actor = self.user_repo.get_by_id(actor_id)
+        is_admin = actor is not None and actor.role == "admin"
+        if team.leader_id != actor_id and not is_admin:
+            raise PermissionDeniedError("Hanya kapten tim atau admin yang boleh mengganti logo tim")
+        team.logo_url = logo_url
+        self.team_repo.commit()
+        return self.get_team_detail(team.id, viewer_id=actor_id)
 
     def _check_active_roster_limit(self, team: Team) -> None:
         # Nama method dipertahankan agar seluruh jalur tambah anggota tetap kompatibel.

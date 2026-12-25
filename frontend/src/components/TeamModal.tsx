@@ -3,8 +3,8 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
-import { Search, X } from "lucide-react";
-import { apiFetch, ApiError } from "@/lib/api";
+import { Pencil, Search, X } from "lucide-react";
+import { apiFetch, ApiError, getPublicApiUrl } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { formatTournamentFormat } from "@/lib/format";
 import type { GameOut, TeamDetailOut, TeamHistoryOut } from "@/lib/types";
@@ -25,6 +25,7 @@ export function TeamModal({ id, invite, onClose }: { id: number; invite?: boolea
   const [confirm, setConfirm] = useState<Confirmation | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [uploadingLogo, setUploadingLogo] = useState(false);
   const [username, setUsername] = useState("");
   const [suggestions, setSuggestions] = useState<{ user_id: number; username: string }[]>([]);
   const [guest, setGuest] = useState({ name: "", in_game_id: "" });
@@ -92,6 +93,34 @@ export function TeamModal({ id, invite, onClose }: { id: number; invite?: boolea
     }
   }
 
+  async function handleLogoUpload(file: File | null) {
+    if (!file || uploadingLogo) return;
+    if (!file.type.startsWith("image/")) {
+      setError("Format logo harus PNG, JPG, WEBP, atau GIF.");
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setError("Ukuran logo maksimal 5 MB.");
+      return;
+    }
+    setUploadingLogo(true);
+    setError(null);
+    setMessage(null);
+    try {
+      await apiFetch<{ logo_url: string }>(`/api/teams/${id}/logo`, {
+        method: "POST",
+        headers: { "Content-Type": file.type },
+        body: file,
+      });
+      setMessage("Logo tim berhasil diperbarui.");
+      await load();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Gagal mengunggah logo tim.");
+    } finally {
+      setUploadingLogo(false);
+    }
+  }
+
   async function copy(text: string, success: string) {
     try {
       await navigator.clipboard.writeText(text);
@@ -150,23 +179,59 @@ export function TeamModal({ id, invite, onClose }: { id: number; invite?: boolea
   return frame(
     <>
       <header className="flex shrink-0 flex-wrap items-start justify-between gap-4 border-b border-white/[0.07] px-6 pb-4 pr-14 pt-6">
-        <div className="min-w-0 space-y-1.5">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="rounded border border-white/[0.12] bg-white/[0.05] px-2 py-0.5 font-mono text-[11px] font-semibold tracking-wider text-[#CBD2DC]">
-              {team.tag}
-            </span>
-            <h1 className="text-xl font-semibold tracking-tight text-[#F4F6F8]">{team.name}</h1>
+        <div className="flex min-w-0 items-start gap-4">
+          <div className="relative shrink-0">
+            <div className="flex h-14 w-14 items-center justify-center overflow-hidden rounded-2xl border border-white/[0.12] bg-white/[0.06] font-mono text-xs font-bold uppercase text-[#F4F6F8]">
+              {team.logo_url ? (
+                /* eslint-disable-next-line @next/next/no-img-element */
+                <img
+                  src={team.logo_url.startsWith("/uploads/") ? `${getPublicApiUrl()}${team.logo_url}` : team.logo_url}
+                  alt={team.name}
+                  className="h-full w-full object-cover"
+                />
+              ) : (
+                team.tag
+              )}
+            </div>
+            {isLeader || user?.role === "admin" ? (
+              <label
+                title="Ganti logo tim"
+                aria-label="Ganti logo tim"
+                className={`absolute -bottom-1 -right-1 inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-full border border-white/[0.2] bg-[#161922] text-[#F4F6F8] shadow-md transition-colors hover:bg-[#232836] ${
+                  uploadingLogo ? "pointer-events-none opacity-60" : ""
+                }`}
+              >
+                <Pencil className="h-3 w-3" />
+                <input
+                  type="file"
+                  accept="image/*"
+                  className="sr-only"
+                  onChange={(e) => {
+                    void handleLogoUpload(e.target.files?.[0] ?? null);
+                    e.target.value = "";
+                  }}
+                />
+              </label>
+            ) : null}
           </div>
-          <p className="text-xs text-[#636A75]">
-            {games.find((g) => g.id === team.game_id)?.name}
-            <span className="mx-1.5">·</span>
-            <span className="font-mono tabular-nums text-[#9A9FA8]">
-              {size}/{team.max_roster} anggota{full ? " (penuh)" : ""}
-            </span>
-          </p>
-          {team.description ? (
-            <p className="pt-0.5 text-sm leading-relaxed text-[#9A9FA8]">{team.description}</p>
-          ) : null}
+          <div className="min-w-0 space-y-1.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="rounded border border-white/[0.12] bg-white/[0.05] px-2 py-0.5 font-mono text-[11px] font-semibold tracking-wider text-[#CBD2DC]">
+                {team.tag}
+              </span>
+              <h1 className="text-xl font-semibold tracking-tight text-[#F4F6F8]">{team.name}</h1>
+            </div>
+            <p className="text-xs text-[#636A75]">
+              {games.find((g) => g.id === team.game_id)?.name}
+              <span className="mx-1.5">·</span>
+              <span className="font-mono tabular-nums text-[#9A9FA8]">
+                {size}/{team.max_roster} anggota{full ? " (penuh)" : ""}
+              </span>
+            </p>
+            {team.description ? (
+              <p className="pt-0.5 text-sm leading-relaxed text-[#9A9FA8]">{team.description}</p>
+            ) : null}
+          </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {!user || isMember ? null : team.my_invitation ? (

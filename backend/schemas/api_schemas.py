@@ -343,6 +343,7 @@ class TeamOut(BaseModel):
     game_id: int
     leader_id: int
     description: str | None = None
+    logo_url: str | None = None
     invite_code: str | None = None
     member_count: int = 0
     created_at: datetime | None = None
