@@ -34,7 +34,7 @@ from schemas.api_schemas import (
     GameCreate, GameOut, GlobalSearchOut, LeaderboardRow, LikeOut, LoginRequest,
     MatchEvidenceUploadOut, MatchEvidenceUploadRequest, MatchMetaUpdate,
     MatchOut, MatchRejectRequest, MatchWalkoverRequest, MessageOut, NotificationOut,
-    NotificationReadAllOut, PostCreate, PostDetailOut, PostOut, ProfileUpdate, RegisterRequest,
+    NotificationReadAllOut, PostCreate, PostDetailOut, PostImageUploadRequest, PostOut, ProfileUpdate, RegisterRequest,
     RegistrationOut, RegistrationRejectRequest, ReportOut, ResultCreate, ResultOut,
     ScoreCorrectionRequest, SearchUserOut, StatusChange, TokenResponse,
     TournamentAnnouncementCreate, TournamentAnnouncementOut,
@@ -471,6 +471,7 @@ _ALLOWED_IMAGE_EXT = {
 }
 _MAX_EVIDENCE_BYTES = 5 * 1024 * 1024
 _EVIDENCE_DIR = Path(__file__).resolve().parent.parent / "uploads" / "evidence"
+_POSTS_UPLOAD_DIR = Path(__file__).resolve().parent.parent / "uploads" / "posts"
 
 
 @router.post("/matches/{match_id}/evidence", response_model=MatchEvidenceUploadOut, status_code=201, tags=["Matches"])
@@ -1081,6 +1082,34 @@ def list_posts(game_id: int | None = Query(default=None, gt=0),
     )
 
 
+@router.post("/posts/image", status_code=201, tags=["Social"])
+def upload_post_image(
+    body: PostImageUploadRequest,
+    request: Request,
+    user: User = Depends(get_current_user),
+):
+    content_type = body.content_type.strip().lower()
+    raw_b64 = body.data_base64.strip()
+    ext = _ALLOWED_IMAGE_EXT.get(content_type)
+    if not ext:
+        raise InvalidInputError("Format file harus berupa gambar (PNG, JPG, WEBP, atau GIF)")
+    if "," in raw_b64 and raw_b64.startswith("data:"):
+        raw_b64 = raw_b64.split(",", 1)[1]
+    try:
+        content = base64.b64decode(raw_b64, validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise InvalidInputError("Data gambar tidak valid") from exc
+    if not content:
+        raise InvalidInputError("File gambar kosong")
+    if len(content) > _MAX_EVIDENCE_BYTES:
+        raise InvalidInputError("Ukuran gambar maksimal 5 MB")
+    _POSTS_UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+    filename = f"p{user.id}_{uuid.uuid4().hex}{ext}"
+    (_POSTS_UPLOAD_DIR / filename).write_bytes(content)
+    _label(request, f"UPLOAD_POST_IMAGE user={user.id}")
+    return {"image_url": f"/uploads/posts/{filename}"}
+
+
 @router.post("/posts", response_model=PostOut, status_code=201, tags=["Social"])
 def create_post(body: PostCreate, request: Request,
                 user: User = Depends(get_current_user),
@@ -1095,6 +1124,17 @@ def get_post_detail(post_id: int,
                     viewer: User | None = Depends(get_optional_current_user),
                     svc: SocialService = Depends(get_social_service)):
     return svc.get_post_detail(post_id, viewer_id=viewer.id if viewer else None)
+
+
+@router.patch("/posts/{post_id}", response_model=PostOut, tags=["Social"])
+def update_post(post_id: int, body: PostCreate, request: Request,
+                user: User = Depends(get_current_user),
+                svc: SocialService = Depends(get_social_service)):
+    result = svc.update_post(
+        post_id, user.id, body.content, game_id=body.game_id, image_url=body.image_url
+    )
+    _label(request, f"UPDATE_POST post={post_id}")
+    return result
 
 
 @router.delete("/posts/{post_id}", status_code=204, tags=["Social"])

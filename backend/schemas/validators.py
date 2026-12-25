@@ -28,3 +28,17 @@ def validate_evidence_url(value: str | None) -> str | None:
     if cleaned.startswith("/uploads/evidence/") and ".." not in cleaned:
         return cleaned
     return validate_safe_url(cleaned)
+
+
+def validate_post_image_url(value: str | None) -> str | None:
+    """Izinkan URL http(s) aman atau path lokal hasil upload /uploads/posts/."""
+    if value is None:
+        return None
+    cleaned = value.strip()
+    if not cleaned:
+        return None
+    if any(ch.isspace() for ch in cleaned):
+        raise ValueError("Path atau URL gambar tidak valid")
+    if cleaned.startswith("/uploads/posts/") and ".." not in cleaned:
+        return cleaned
+    return validate_safe_url(cleaned)

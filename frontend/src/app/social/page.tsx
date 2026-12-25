@@ -1,14 +1,112 @@
 "use client";
 
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
-import { Flag, Heart, MessageCircle, Search, Trash2 } from "lucide-react";
-import { apiFetch, ApiError } from "@/lib/api";
+import { Camera, Flag, Heart, ImagePlus, MessageCircle, MoreHorizontal, Pencil, Search, Share2, Trash2, Trophy, User, Users, X } from "lucide-react";
+import { apiFetch, ApiError, getPublicApiUrl } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { ConfirmDialog, type Confirmation } from "@/components/ConfirmDialog";
+import { Toast } from "@/components/Toast";
 import type { GameOut, GlobalSearchOut, PostDetailOut, PostOut } from "@/lib/types";
 
-function isSafeHttpUrl(url?: string | null): url is string {
-  return Boolean(url && /^https?:\/\//i.test(url.trim()));
+type PostTag = {
+  kind: "user" | "team" | "tournament";
+  id: number;
+  label: string;
+};
+
+const TAG_TOKEN_RE = /\[\[(user|team|tournament):(\d+):([^\]]+)\]\]/g;
+
+function parsePostContent(raw: string): { text: string; tags: PostTag[] } {
+  const tags: PostTag[] = [];
+  const text = raw
+    .replace(TAG_TOKEN_RE, (_m, kind: PostTag["kind"], id: string, label: string) => {
+      tags.push({ kind, id: Number(id), label });
+      return "";
+    })
+    .trim();
+  return { text, tags };
+}
+
+function serializePostTags(tags: PostTag[]): string {
+  if (tags.length === 0) return "";
+  return "\n" + tags.map((t) => `[[${t.kind}:${t.id}:${t.label}]]`).join(" ");
+}
+
+function tagHref(tag: PostTag): string {
+  if (tag.kind === "user") return `/profile/${tag.id}`;
+  if (tag.kind === "team") return `/teams/${tag.id}`;
+  return `/tournaments/${tag.id}`;
+}
+
+function getCaretCoords(el: HTMLTextAreaElement, position: number): { top: number; left: number } {
+  const mirror = document.createElement("div");
+  const style = window.getComputedStyle(el);
+  const props = [
+    "boxSizing",
+    "width",
+    "paddingTop",
+    "paddingRight",
+    "paddingBottom",
+    "paddingLeft",
+    "borderTopWidth",
+    "borderRightWidth",
+    "borderBottomWidth",
+    "borderLeftWidth",
+    "fontFamily",
+    "fontSize",
+    "fontWeight",
+    "letterSpacing",
+    "lineHeight",
+    "wordWrap",
+    "overflowWrap",
+  ] as const;
+  mirror.style.position = "fixed";
+  mirror.style.visibility = "hidden";
+  mirror.style.whiteSpace = "pre-wrap";
+  mirror.style.top = "-9999px";
+  mirror.style.left = "-9999px";
+  for (const p of props) {
+    mirror.style[p] = style[p];
+  }
+  mirror.textContent = el.value.slice(0, position);
+  const marker = document.createElement("span");
+  marker.textContent = el.value.slice(position) || ".";
+  mirror.appendChild(marker);
+  document.body.appendChild(mirror);
+  const top = marker.offsetTop - el.scrollTop;
+  const left = marker.offsetLeft - el.scrollLeft;
+  document.body.removeChild(mirror);
+  return { top, left };
+}
+
+function formatPostTime(iso?: string | null): string | null {
+  if (!iso) return null;
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return null;
+  const diffSec = Math.floor((Date.now() - date.getTime()) / 1000);
+  if (diffSec < 60) return "Baru saja";
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin} mnt lalu`;
+  const diffHour = Math.floor(diffMin / 60);
+  if (diffHour < 24) return `${diffHour} jam lalu`;
+  const diffDay = Math.floor(diffHour / 24);
+  if (diffDay < 7) return `${diffDay} hari lalu`;
+  return date.toLocaleDateString("id-ID", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  });
+}
+
+function resolvePostImageUrl(url?: string | null): string | null {
+  if (!url) return null;
+  const cleaned = url.trim();
+  if (/^https?:\/\//i.test(cleaned)) return cleaned;
+  if (cleaned.startsWith("/uploads/posts/") && !cleaned.includes("..")) {
+    return `${getPublicApiUrl()}${cleaned}`;
+  }
+  return null;
 }
 
 export default function SocialFeedPage() {
@@ -18,8 +116,38 @@ export default function SocialFeedPage() {
   const [gameFilter, setGameFilter] = useState<string>("all");
   const [content, setContent] = useState("");
   const [postGameId, setPostGameId] = useState<string>("");
-  const [imageUrl, setImageUrl] = useState("");
+  const [selectedImage, setSelectedImage] = useState<{
+    filename: string;
+    content_type: string;
+    data_base64: string;
+  } | null>(null);
+  const [publishing, setPublishing] = useState(false);
+  const [showComposerModal, setShowComposerModal] = useState(false);
+  const [showCameraModal, setShowCameraModal] = useState(false);
+  const [cameraError, setCameraError] = useState<string | null>(null);
+  const [tagQuery, setTagQuery] = useState("");
+  const [tagRange, setTagRange] = useState<{ start: number; end: number } | null>(null);
+  const [caretPos, setCaretPos] = useState<{ top: number; left: number }>({ top: 44, left: 16 });
+  const [tagResults, setTagResults] = useState<GlobalSearchOut | null>(null);
+  const [selectedTags, setSelectedTags] = useState<PostTag[]>([]);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
   const [brokenImages, setBrokenImages] = useState<Record<number, boolean>>({});
+  const [lightboxImage, setLightboxImage] = useState<string | null>(null);
+  const [openMenuPostId, setOpenMenuPostId] = useState<number | null>(null);
+  const [editingPost, setEditingPost] = useState<{
+    id: number;
+    text: string;
+    gameId: string;
+    tags: PostTag[];
+    imageUrl: string | null;
+  } | null>(null);
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [confirm, setConfirm] = useState<Confirmation | null>(null);
+  const [hasMore, setHasMore] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [highlightedPostId, setHighlightedPostId] = useState<number | null>(null);
   const [activePost, setActivePost] = useState<PostDetailOut | null>(null);
   const [commentText, setCommentText] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
@@ -37,12 +165,13 @@ export default function SocialFeedPage() {
   const loadFeed = useCallback(async () => {
     setError(null);
     try {
-      const qs = gameFilter !== "all" ? `?game_id=${gameFilter}&limit=20` : "?limit=20";
+      const qs = gameFilter !== "all" ? `?game_id=${gameFilter}&limit=20&offset=0` : "?limit=20&offset=0";
       const [pList, gList] = await Promise.all([
         apiFetch<PostOut[]>(`/api/posts${qs}`),
         apiFetch<GameOut[]>("/api/games", { token: null }),
       ]);
       setPosts(pList);
+      setHasMore(pList.length === 20);
       setGames(gList);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Gagal memuat feed sosial.");
@@ -52,6 +181,39 @@ export default function SocialFeedPage() {
   useEffect(() => {
     void loadFeed();
   }, [loadFeed]);
+
+  useEffect(() => {
+    if (posts.length === 0 || typeof window === "undefined") return;
+    const match = window.location.hash.match(/^#post-(\d+)$/);
+    if (!match) return;
+    const targetId = Number(match[1]);
+    const el = document.getElementById(`post-${targetId}`);
+    if (!el) return;
+    el.scrollIntoView({ behavior: "smooth", block: "center" });
+    setHighlightedPostId(targetId);
+    const timer = window.setTimeout(() => setHighlightedPostId(null), 2200);
+    return () => window.clearTimeout(timer);
+  }, [posts.length]);
+
+  async function handleLoadMore() {
+    if (loadingMore || !hasMore) return;
+    setLoadingMore(true);
+    try {
+      const base = gameFilter !== "all" ? `game_id=${gameFilter}&` : "";
+      const more = await apiFetch<PostOut[]>(
+        `/api/posts?${base}limit=20&offset=${posts.length}`
+      );
+      setPosts((prev) => {
+        const seen = new Set(prev.map((p) => p.id));
+        return [...prev, ...more.filter((p) => !seen.has(p.id))];
+      });
+      setHasMore(more.length === 20);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Gagal memuat postingan lainnya.");
+    } finally {
+      setLoadingMore(false);
+    }
+  }
 
   useEffect(() => {
     const term = searchQuery.trim();
@@ -72,6 +234,171 @@ export default function SocialFeedPage() {
     }, 250);
     return () => window.clearTimeout(timer);
   }, [searchQuery]);
+
+  useEffect(() => {
+    if (!tagRange) {
+      setTagResults(null);
+      return;
+    }
+    const term = tagQuery.trim();
+    if (!term) {
+      setTagResults(null);
+      return;
+    }
+    let stale = false;
+    const timer = window.setTimeout(async () => {
+      try {
+        const res = await apiFetch<GlobalSearchOut>(
+          `/api/search?q=${encodeURIComponent(term)}`,
+          { token: null }
+        );
+        if (!stale) setTagResults(res);
+      } catch {
+        if (!stale) setTagResults(null);
+      }
+    }, 200);
+    return () => {
+      stale = true;
+      window.clearTimeout(timer);
+    };
+  }, [tagRange, tagQuery]);
+
+  function handleContentChange(nextValue: string, cursorPos: number) {
+    setContent(nextValue);
+    const beforeCursor = nextValue.slice(0, cursorPos);
+    const match = beforeCursor.match(/(?:^|\s)@([^\s@]{0,32})$/);
+    if (match) {
+      const start = cursorPos - match[1].length - 1;
+      setTagRange({ start, end: cursorPos });
+      setTagQuery(match[1]);
+      if (textareaRef.current) {
+        setCaretPos(getCaretCoords(textareaRef.current, start));
+      }
+    } else {
+      setTagRange(null);
+      setTagQuery("");
+      setTagResults(null);
+    }
+  }
+
+  function addTag(tag: PostTag) {
+    const insertText = `@${tag.label} `;
+    if (tagRange) {
+      const before = content.slice(0, tagRange.start);
+      const after = content.slice(tagRange.end);
+      const next = `${before}${insertText}${after}`;
+      setContent(next);
+      window.requestAnimationFrame(() => {
+        const el = textareaRef.current;
+        if (el) {
+          const pos = before.length + insertText.length;
+          el.focus();
+          el.setSelectionRange(pos, pos);
+        }
+      });
+    }
+    setSelectedTags((prev) =>
+      prev.some((t) => t.kind === tag.kind && t.id === tag.id) ? prev : [...prev, tag]
+    );
+    setTagRange(null);
+    setTagQuery("");
+    setTagResults(null);
+  }
+
+  function removeTag(tag: PostTag) {
+    setSelectedTags((prev) => prev.filter((t) => !(t.kind === tag.kind && t.id === tag.id)));
+  }
+
+  const stopCamera = useCallback(() => {
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((track) => track.stop());
+      streamRef.current = null;
+    }
+    if (videoRef.current) {
+      videoRef.current.srcObject = null;
+    }
+  }, []);
+
+  const closeCamera = useCallback(() => {
+    stopCamera();
+    setShowCameraModal(false);
+    setCameraError(null);
+  }, [stopCamera]);
+
+  const openCamera = useCallback(async () => {
+    setCameraError(null);
+    if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
+      setError("Browser tidak mendukung akses kamera.");
+      return;
+    }
+    setShowCameraModal(true);
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: "environment" },
+        audio: false,
+      });
+      streamRef.current = stream;
+      if (videoRef.current) {
+        videoRef.current.srcObject = stream;
+      }
+    } catch {
+      setCameraError("Kamera tidak dapat diakses. Izinkan akses kamera di browser.");
+    }
+  }, []);
+
+  useEffect(() => {
+    if (showCameraModal && streamRef.current && videoRef.current) {
+      videoRef.current.srcObject = streamRef.current;
+    }
+  }, [showCameraModal]);
+
+  useEffect(() => {
+    return () => stopCamera();
+  }, [stopCamera]);
+
+  function capturePhoto() {
+    const video = videoRef.current;
+    if (!video || !video.videoWidth || !video.videoHeight) return;
+    const canvas = document.createElement("canvas");
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    const dataUrl = canvas.toDataURL("image/jpeg", 0.9);
+    setSelectedImage({
+      filename: `camera-${Date.now()}.jpg`,
+      content_type: "image/jpeg",
+      data_base64: dataUrl,
+    });
+    closeCamera();
+    setShowComposerModal(true);
+  }
+
+  function handleSelectImage(file: File | null) {
+    if (!file) return;
+    if (!file.type.startsWith("image/")) {
+      setError("File harus berupa gambar (PNG, JPG, WEBP, atau GIF).");
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setError("Ukuran gambar maksimal 5 MB.");
+      return;
+    }
+    setError(null);
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") {
+        setSelectedImage({
+          filename: file.name,
+          content_type: file.type,
+          data_base64: reader.result,
+        });
+      }
+    };
+    reader.onerror = () => setError("Gagal membaca file gambar.");
+    reader.readAsDataURL(file);
+  }
 
   async function handleSubmitReport(e: FormEvent) {
     e.preventDefault();
@@ -97,21 +424,44 @@ export default function SocialFeedPage() {
 
   async function handleCreatePost(e: FormEvent) {
     e.preventDefault();
+    if (!content.trim() || publishing) return;
     setError(null);
+    setPublishing(true);
     try {
+      let uploadedImageUrl: string | null = null;
+      if (selectedImage) {
+        const up = await apiFetch<{ image_url: string }>("/api/posts/image", {
+          method: "POST",
+          body: JSON.stringify({
+            content_type: selectedImage.content_type,
+            data_base64: selectedImage.data_base64,
+          }),
+        });
+        uploadedImageUrl = up.image_url;
+      }
+      const tagSuffix = serializePostTags(selectedTags);
+      const maxTextLen = Math.max(0, 1000 - tagSuffix.length);
       await apiFetch("/api/posts", {
         method: "POST",
         body: JSON.stringify({
-          content,
+          content: `${content.trim().slice(0, maxTextLen)}${tagSuffix}`,
           game_id: postGameId ? Number(postGameId) : null,
-          image_url: imageUrl || null,
+          image_url: uploadedImageUrl,
         }),
       });
       setContent("");
-      setImageUrl("");
+      setPostGameId("");
+      setSelectedImage(null);
+      setSelectedTags([]);
+      setTagRange(null);
+      setTagQuery("");
+      setTagResults(null);
+      setShowComposerModal(false);
       await loadFeed();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Gagal membuat postingan.");
+    } finally {
+      setPublishing(false);
     }
   }
 
@@ -127,13 +477,23 @@ export default function SocialFeedPage() {
     }
   }
 
-  async function openComments(postId: number) {
+  async function toggleComments(postId: number) {
+    if (activePost?.id === postId) {
+      setActivePost(null);
+      return;
+    }
     try {
       const detail = await apiFetch<PostDetailOut>(`/api/posts/${postId}`);
       setActivePost(detail);
+      setCommentText("");
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Gagal memuat komentar.");
     }
+  }
+
+  async function refreshComments(postId: number) {
+    const detail = await apiFetch<PostDetailOut>(`/api/posts/${postId}`);
+    setActivePost(detail);
   }
 
   async function handleAddComment(e: FormEvent) {
@@ -145,10 +505,70 @@ export default function SocialFeedPage() {
         body: JSON.stringify({ content: commentText.trim() }),
       });
       setCommentText("");
-      await openComments(activePost.id);
-      await loadFeed();
+      await Promise.all([refreshComments(activePost.id), loadFeed()]);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Gagal menambah komentar.");
+    }
+  }
+
+  async function handleSharePost(postId: number) {
+    setOpenMenuPostId(null);
+    const url = `${window.location.origin}/social#post-${postId}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      setNotice("Link postingan berhasil disalin.");
+    } catch {
+      setError("Gagal menyalin link postingan.");
+    }
+  }
+
+  function openEditPost(p: PostOut) {
+    const parsed = parsePostContent(p.content);
+    setOpenMenuPostId(null);
+    setEditingPost({
+      id: p.id,
+      text: parsed.text,
+      gameId: p.game_id != null ? String(p.game_id) : "",
+      tags: parsed.tags,
+      imageUrl: p.image_url ?? null,
+    });
+  }
+
+  async function handleSaveEdit(e: FormEvent) {
+    e.preventDefault();
+    if (!editingPost || !editingPost.text.trim() || savingEdit) return;
+    setError(null);
+    setSavingEdit(true);
+    try {
+      const tagSuffix = serializePostTags(editingPost.tags);
+      const maxTextLen = Math.max(0, 1000 - tagSuffix.length);
+      await apiFetch(`/api/posts/${editingPost.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          content: `${editingPost.text.trim().slice(0, maxTextLen)}${tagSuffix}`,
+          game_id: editingPost.gameId ? Number(editingPost.gameId) : null,
+          image_url: editingPost.imageUrl,
+        }),
+      });
+      setEditingPost(null);
+      setNotice("Postingan berhasil diperbarui.");
+      await loadFeed();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Gagal memperbarui postingan.");
+    } finally {
+      setSavingEdit(false);
+    }
+  }
+
+  async function handleDeletePost(postId: number) {
+    setError(null);
+    try {
+      await apiFetch(`/api/posts/${postId}`, { method: "DELETE" });
+      if (activePost?.id === postId) setActivePost(null);
+      setNotice("Postingan berhasil dihapus.");
+      await loadFeed();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Gagal menghapus postingan.");
     }
   }
 
@@ -156,16 +576,24 @@ export default function SocialFeedPage() {
     setError(null);
     try {
       await apiFetch(`/api/posts/${postId}/comments/${commentId}`, { method: "DELETE" });
-      await openComments(postId);
-      await loadFeed();
+      await Promise.all([refreshComments(postId), loadFeed()]);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Gagal menghapus komentar.");
     }
   }
 
+  const filteredPosts = posts.filter((p) => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      p.content.toLowerCase().includes(q) ||
+      p.author_username.toLowerCase().includes(q)
+    );
+  });
+
   return (
-    <div className="space-y-6">
-      <div className="border-b border-white/[0.07] pb-5">
+    <div className="space-y-5">
+      <div className="border-b border-white/[0.07] pb-4">
         <div className="font-mono text-[11px] uppercase tracking-[0.14em] text-[#636A75]">
           Community Stream
         </div>
@@ -177,17 +605,32 @@ export default function SocialFeedPage() {
         </p>
       </div>
 
-      {/* Search & Game Pill Filter */}
-      <div className="space-y-3">
-        <div className="relative max-w-md">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#636A75]" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Cari postingan atau username pemain..."
-            className="input-field pl-9 text-xs"
-          />
+      {/* Compact Single-Row Search & Game Dropdown */}
+      <div className="space-y-2.5">
+        <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
+          <div className="relative flex-1">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#636A75]" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Cari postingan atau username pemain..."
+              className="input-field pl-9 text-xs"
+            />
+          </div>
+          <select
+            aria-label="Filter game"
+            value={gameFilter}
+            onChange={(e) => setGameFilter(e.target.value)}
+            className="input-field text-xs sm:w-56"
+          >
+            <option value="all">Semua Game</option>
+            {games.map((g) => (
+              <option key={g.id} value={String(g.id)}>
+                {g.name}
+              </option>
+            ))}
+          </select>
         </div>
         {userMatches.length > 0 ? (
           <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -203,51 +646,12 @@ export default function SocialFeedPage() {
             ))}
           </div>
         ) : null}
-        <div className="flex flex-wrap items-center gap-1.5">
-        <button
-          type="button"
-          onClick={() => setGameFilter("all")}
-          className={`rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
-            gameFilter === "all"
-              ? "border-white/[0.2] bg-white/[0.1] text-[#F4F6F8]"
-              : "border-white/[0.07] bg-white/[0.02] text-[#9A9FA8] hover:text-[#F4F6F8]"
-          }`}
-        >
-          Semua Game
-        </button>
-        {games.map((g) => {
-          const active = gameFilter === String(g.id);
-          return (
-            <button
-              key={g.id}
-              type="button"
-              onClick={() => setGameFilter(String(g.id))}
-              className={`rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
-                active
-                  ? "border-white/[0.2] bg-white/[0.1] text-[#F4F6F8]"
-                  : "border-white/[0.07] bg-white/[0.02] text-[#9A9FA8] hover:text-[#F4F6F8]"
-              }`}
-            >
-              {g.name}
-            </button>
-          );
-        })}
-        </div>
       </div>
 
-      {notice ? (
-        <div className="rounded-md border border-[#34D399]/30 bg-[#34D399]/[0.08] px-4 py-3 text-sm text-[#A7F3D0]">
-          {notice}
-        </div>
-      ) : null}
-      {error ? (
-        <div
-          role="alert"
-          className="rounded-md border border-[#FF4655]/40 bg-[#FF4655]/10 px-4 py-3 text-sm text-[#FF858F]"
-        >
-          {error}
-        </div>
-      ) : null}
+      <div className="pointer-events-none fixed right-4 top-20 z-[100] flex w-[min(22rem,calc(100vw-2rem))] flex-col gap-2">
+        <Toast type="success" message={notice} onClose={setNotice} />
+        <Toast type="error" message={error} onClose={setError} />
+      </div>
 
       {reportTarget ? (
         <form onSubmit={handleSubmitReport} className="card space-y-2.5">
@@ -279,229 +683,749 @@ export default function SocialFeedPage() {
         </form>
       ) : null}
 
-      <div className="grid gap-6 lg:grid-cols-12">
-        <div className="space-y-4 lg:col-span-8">
-          {user ? (
-            <form onSubmit={handleCreatePost} className="card space-y-3">
-              <textarea
-                required
-                rows={2}
-                value={content}
-                onChange={(e) => setContent(e.target.value)}
-                placeholder="Bagikan momen turnamen atau cari scrim..."
-                className="input-field"
+      {/* Facebook-style Trigger Bar (Blended) */}
+      {user ? (
+        <div className="flex items-center gap-3 rounded-2xl border border-white/[0.09] bg-white/[0.035] px-4 py-3 backdrop-blur-md">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-white/[0.12] bg-white/[0.07] text-sm font-semibold uppercase text-[#F4F6F8]">
+            {user.username[0]}
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowComposerModal(true)}
+            className="flex-1 rounded-full border border-white/[0.07] bg-white/[0.04] px-4 py-2 text-left text-sm text-[#9A9FA8] transition-colors hover:border-white/[0.14] hover:bg-white/[0.07] hover:text-[#CBD2DC]"
+          >
+            Apa yang ingin kamu bagikan?
+          </button>
+          <div className="flex shrink-0 items-center gap-1">
+            <label
+              title="Unggah Gambar"
+              aria-label="Unggah Gambar"
+              className="inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-full text-[#34D399] transition-colors hover:bg-white/[0.07]"
+            >
+              <ImagePlus className="h-5 w-5" />
+
+              <input
+                type="file"
+                accept="image/*"
+                className="sr-only"
+                onChange={(e) => {
+                  const file = e.target.files?.[0] ?? null;
+                  if (file) {
+                    handleSelectImage(file);
+                    setShowComposerModal(true);
+                  }
+                  e.target.value = "";
+                }}
               />
-              <div className="grid gap-2.5 sm:grid-cols-2">
+            </label>
+            <button
+              type="button"
+              onClick={() => void openCamera()}
+              title="Buka Kamera"
+              aria-label="Buka Kamera"
+              className="inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-full text-[#FF5E6C] transition-colors hover:bg-white/[0.07]"
+            >
+              <Camera className="h-5 w-5" />
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      {/* Create Post Modal Popup */}
+      {user && showComposerModal ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Buat Postingan"
+          className="fixed inset-0 z-[80] flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setShowComposerModal(false);
+          }}
+        >
+          <form
+            onSubmit={handleCreatePost}
+            className="relative flex max-h-[86vh] w-full max-w-xl flex-col overflow-visible rounded-2xl border border-white/[0.12] bg-[#12151C]/95 shadow-2xl backdrop-blur-xl"
+          >
+            <div className="relative flex shrink-0 items-center justify-center border-b border-white/[0.08] px-6 py-4">
+              <h2 className="text-lg font-semibold text-[#F4F6F8]">Buat Postingan</h2>
+              <button
+                type="button"
+                onClick={() => setShowComposerModal(false)}
+                aria-label="Tutup popup postingan"
+                className="absolute right-4 rounded-full bg-white/[0.06] p-2 text-[#9A9FA8] transition-colors hover:bg-white/[0.12] hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="flex shrink-0 items-center gap-3 px-6 pt-4 pb-2">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-white/[0.12] bg-white/[0.08] text-sm font-semibold uppercase text-[#F4F6F8]">
+                {user.username[0]}
+              </div>
+              <div>
+                <div className="text-sm font-semibold text-[#F4F6F8]">@{user.username}</div>
                 <select
+                  aria-label="Pilih game postingan"
                   value={postGameId}
                   onChange={(e) => setPostGameId(e.target.value)}
-                  className="input-field"
+                  className="mt-1 rounded-md border border-white/[0.1] bg-white/[0.05] px-2.5 py-0.5 text-xs text-[#CBD2DC] focus:border-white/[0.22] focus:outline-none"
                 >
-                  <option value="">Umum (tanpa game spesifik)</option>
+                  <option value="" className="bg-[#12151C]">Umum</option>
                   {games.map((g) => (
-                    <option key={g.id} value={String(g.id)}>
+                    <option key={g.id} value={String(g.id)} className="bg-[#12151C]">
                       {g.name}
                     </option>
                   ))}
                 </select>
-                <input
-                  type="url"
-                  value={imageUrl}
-                  onChange={(e) => setImageUrl(e.target.value)}
-                  placeholder="Image URL opsional (https://...)"
-                  className="input-field"
+              </div>
+            </div>
+
+            <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-6 py-2">
+            <div className="relative">
+              <textarea
+                ref={textareaRef}
+                required
+                autoFocus
+                rows={selectedImage ? 2 : 5}
+                value={content}
+                onChange={(e) => handleContentChange(e.target.value, e.target.selectionStart ?? e.target.value.length)}
+                onPaste={(e) => {
+                  const items = Array.from(e.clipboardData?.items ?? []);
+                  const imgItem = items.find((item) => item.type.startsWith("image/"));
+                  const file = imgItem?.getAsFile() ?? null;
+                  if (file) {
+                    e.preventDefault();
+                    handleSelectImage(file);
+                  }
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape" && tagRange) {
+                    e.stopPropagation();
+                    setTagRange(null);
+                    setTagQuery("");
+                    setTagResults(null);
+                  }
+                }}
+                placeholder="Apa yang ingin kamu bagikan?"
+                className="w-full resize-none bg-transparent py-1 text-base leading-relaxed text-[#F4F6F8] placeholder-[#636A75] focus:outline-none"
+              />
+
+              {/* @ Mention Floating Dropdown Directly Under @ Caret */}
+              {tagRange && tagQuery.trim() && tagResults ? (
+                <div
+                  style={{
+                    top: `${caretPos.top + 28}px`,
+                    left: `${Math.min(caretPos.left, 320)}px`,
+                  }}
+                  className="absolute z-30 max-h-60 w-72 space-y-2 overflow-y-auto rounded-xl border border-white/[0.14] bg-[#161922]/98 p-2 text-xs shadow-2xl backdrop-blur-xl"
+                >
+                {tagResults.users.length > 0 ? (
+                  <div>
+                    <div className="mb-1 px-2 font-mono text-[10px] uppercase text-[#636A75]">Pengguna</div>
+                    <div className="space-y-0.5">
+                      {tagResults.users.map((u) => (
+                        <button
+                          key={`u-${u.user_id}`}
+                          type="button"
+                          onClick={() => addTag({ kind: "user", id: u.user_id, label: u.username })}
+                          className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[#E2E8F0] hover:bg-white/[0.08]"
+                        >
+                          <User className="h-3.5 w-3.5 text-[#60A5FA]" />
+                          <span>@{u.username}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ) : null}
+                {tagResults.teams.length > 0 ? (
+                  <div>
+                    <div className="mb-1 px-2 font-mono text-[10px] uppercase text-[#636A75]">Tim</div>
+                    <div className="space-y-0.5">
+                      {tagResults.teams.map((t) => (
+                        <button
+                          key={`t-${t.id}`}
+                          type="button"
+                          onClick={() => addTag({ kind: "team", id: t.id, label: t.name })}
+                          className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[#E2E8F0] hover:bg-white/[0.08]"
+                        >
+                          <Users className="h-3.5 w-3.5 text-[#34D399]" />
+                          <span>{t.name}</span>
+                          <span className="font-mono text-[10px] text-[#636A75]">[{t.tag}]</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ) : null}
+                {tagResults.tournaments.length > 0 ? (
+                  <div>
+                    <div className="mb-1 px-2 font-mono text-[10px] uppercase text-[#636A75]">Turnamen</div>
+                    <div className="space-y-0.5">
+                      {tagResults.tournaments.map((t) => (
+                        <button
+                          key={`tr-${t.id}`}
+                          type="button"
+                          onClick={() => addTag({ kind: "tournament", id: t.id, label: t.name })}
+                          className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[#E2E8F0] hover:bg-white/[0.08]"
+                        >
+                          <Trophy className="h-3.5 w-3.5 text-[#FBBF24]" />
+                          <span>{t.name}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ) : null}
+                {tagResults.users.length === 0 &&
+                tagResults.teams.length === 0 &&
+                tagResults.tournaments.length === 0 ? (
+                  <p className="py-1.5 text-center text-[#636A75]">Tidak ada hasil cocok.</p>
+                ) : null}
+              </div>
+              ) : null}
+            </div>
+
+            {/* Image Preview */}
+            {selectedImage ? (
+              <div className="relative overflow-hidden rounded-xl border border-white/[0.1] bg-white/[0.03]">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={selectedImage.data_base64}
+                  alt="Pratinjau gambar postingan"
+                  className="max-h-64 w-full object-contain"
+                />
+                <button
+                  type="button"
+                  onClick={() => setSelectedImage(null)}
+                  aria-label="Hapus gambar"
+                  className="absolute right-2 top-2 inline-flex h-7 w-7 items-center justify-center rounded-full bg-black/75 text-white transition-colors hover:bg-black"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            ) : null}
+
+            {/* Selected Tags Preview */}
+            {selectedTags.length > 0 ? (
+              <div className="flex flex-wrap gap-1.5">
+                {selectedTags.map((tag) => (
+                  <span
+                    key={`${tag.kind}-${tag.id}`}
+                    className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs ${
+                      tag.kind === "user"
+                        ? "border-[#60A5FA]/35 bg-[#60A5FA]/10 text-[#BFDBFE]"
+                        : tag.kind === "team"
+                          ? "border-[#34D399]/35 bg-[#34D399]/10 text-[#A7F3D0]"
+                          : "border-[#FBBF24]/35 bg-[#FBBF24]/10 text-[#FDE68A]"
+                    }`}
+                  >
+                    {tag.kind === "user" ? (
+                      <User className="h-3 w-3" />
+                    ) : tag.kind === "team" ? (
+                      <Users className="h-3 w-3" />
+                    ) : (
+                      <Trophy className="h-3 w-3" />
+                    )}
+                    <span>{tag.kind === "user" ? `@${tag.label}` : tag.label}</span>
+                    <button
+                      type="button"
+                      onClick={() => removeTag(tag)}
+                      aria-label={`Hapus tag ${tag.label}`}
+                      className="ml-0.5 opacity-75 hover:opacity-100"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            ) : null}
+
+            </div>
+
+            <div className="flex shrink-0 items-center justify-between gap-2 border-t border-white/[0.08] px-6 py-4">
+              <div className="flex items-center gap-1.5">
+                <label className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-white/[0.1] bg-white/[0.04] px-3 text-xs text-[#CBD2DC] transition-colors hover:bg-white/[0.08]">
+                  <ImagePlus className="h-4 w-4 text-[#34D399]" />
+                  <span>{selectedImage ? "Ganti Foto" : "Foto"}</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="sr-only"
+                    onChange={(e) => {
+                      handleSelectImage(e.target.files?.[0] ?? null);
+                      e.target.value = "";
+                    }}
+                  />
+                </label>
+                <button
+                  type="button"
+                  onClick={() => void openCamera()}
+                  title="Buka Kamera"
+                  aria-label="Buka Kamera"
+                  className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border border-white/[0.1] bg-white/[0.04] text-[#FF5E6C] transition-colors hover:bg-white/[0.08]"
+                >
+                  <Camera className="h-4 w-4" />
+                </button>
+              </div>
+              <button
+                type="submit"
+                disabled={publishing || !content.trim()}
+                className="btn-primary h-8 px-5 text-xs disabled:opacity-50"
+              >
+                {publishing ? "Memposting..." : "Publikasikan"}
+              </button>
+            </div>
+          </form>
+        </div>
+      ) : null}
+
+      {/* Live Camera Capture Modal */}
+      {showCameraModal ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Kamera"
+          className="fixed inset-0 z-[90] flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) closeCamera();
+          }}
+        >
+          <div className="relative w-full max-w-lg space-y-4 rounded-2xl border border-white/[0.12] bg-[#12151C]/95 p-5 shadow-2xl backdrop-blur-xl">
+            <div className="flex items-center justify-between border-b border-white/[0.08] pb-3">
+              <h2 className="text-base font-semibold text-[#F4F6F8]">Ambil Foto</h2>
+              <button
+                type="button"
+                onClick={closeCamera}
+                aria-label="Tutup kamera"
+                className="rounded-full p-1.5 text-[#9A9FA8] transition-colors hover:bg-white/[0.08] hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {cameraError ? (
+              <p className="rounded-lg border border-[#FF4655]/40 bg-[#FF4655]/10 px-3 py-2.5 text-xs text-[#FF858F]">
+                {cameraError}
+              </p>
+            ) : (
+              <div className="overflow-hidden rounded-xl border border-white/[0.1] bg-black">
+                <video
+                  ref={videoRef}
+                  autoPlay
+                  playsInline
+                  muted
+                  className="aspect-video w-full object-cover"
                 />
               </div>
-              <button type="submit" className="btn-primary text-xs">
-                Publikasikan
-              </button>
-            </form>
-          ) : null}
-
-          <div className="surface-panel divide-y divide-white/[0.08] overflow-hidden">
-            {posts.length === 0 ? (
-              <div className="p-8 text-center text-sm text-[#636A75]">
-                Belum ada postingan pada filter ini.
-              </div>
-            ) : (
-              posts
-                .filter((p) => {
-                  const q = searchQuery.trim().toLowerCase();
-                  if (!q) return true;
-                  return (
-                    p.content.toLowerCase().includes(q) ||
-                    p.author_username.toLowerCase().includes(q)
-                  );
-                })
-                .map((p) => (
-                <article
-                  key={p.id}
-                  className="space-y-3 p-5 transition-colors hover:bg-white/[0.015]"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2.5 text-sm">
-                      <Link
-                        href={`/profile/${p.author_id}`}
-                        className="font-semibold text-[#F4F6F8] hover:underline"
-                      >
-                        @{p.author_username}
-                      </Link>
-                      {p.game_name ? <span className="badge">{p.game_name}</span> : null}
-                    </div>
-                    {user && (user.id === p.author_id || isAdmin) ? (
-                      <button
-                        type="button"
-                        aria-label="Hapus postingan"
-                        onClick={() =>
-                          apiFetch(`/api/posts/${p.id}`, { method: "DELETE" })
-                            .then(() => {
-                              if (activePost?.id === p.id) setActivePost(null);
-                              return loadFeed();
-                            })
-                            .catch((err) => setError(err.message))
-                        }
-                        className="text-[#636A75] transition-colors hover:text-[#FF4655]"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    ) : null}
-                  </div>
-                  <p className="text-sm leading-relaxed text-[#D4D8DF]">{p.content}</p>
-                  {isSafeHttpUrl(p.image_url) ? (
-                    brokenImages[p.id] ? (
-                      <div className="rounded-md border border-white/[0.08] bg-[#07080A] px-3 py-4 text-center font-mono text-[11px] text-[#636A75]">
-                        Gambar tidak dapat dimuat
-                      </div>
-                    ) : (
-                      /* eslint-disable-next-line @next/next/no-img-element */
-                      <img
-                        src={p.image_url}
-                        alt={`Lampiran dari @${p.author_username}`}
-                        loading="lazy"
-                        onError={() =>
-                          setBrokenImages((prev) => ({ ...prev, [p.id]: true }))
-                        }
-                        className="max-h-96 w-full rounded-md border border-white/[0.08] bg-[#07080A] object-cover"
-                      />
-                    )
-                  ) : null}
-                  <div className="flex items-center gap-5 font-mono text-xs text-[#636A75]">
-                    <button
-                      type="button"
-                      onClick={() => void handleToggleLike(p)}
-                      className={`inline-flex items-center gap-1.5 transition-colors ${
-                        p.liked_by_me ? "text-[#FF4655]" : "hover:text-[#F4F6F8]"
-                      }`}
-                    >
-                      <Heart className="h-3.5 w-3.5" />
-                      <span className="tabular-nums">{p.likes_count}</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void openComments(p.id)}
-                      className="inline-flex items-center gap-1.5 transition-colors hover:text-[#F4F6F8]"
-                    >
-                      <MessageCircle className="h-3.5 w-3.5" />
-                      <span className="tabular-nums">{p.comments_count}</span>
-                    </button>
-                    {user && user.id !== p.author_id ? (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setReportTarget({ type: "post", id: p.id });
-                          setReportReason("");
-                        }}
-                        className="ml-auto inline-flex items-center gap-1 text-[11px] transition-colors hover:text-[#FF858F]"
-                      >
-                        <Flag className="h-3 w-3" />
-                        Laporkan
-                      </button>
-                    ) : null}
-                  </div>
-                </article>
-              ))
             )}
+
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={closeCamera} className="btn-secondary text-xs">
+                Batal
+              </button>
+              {!cameraError ? (
+                <button type="button" onClick={capturePhoto} className="btn-primary text-xs">
+                  <Camera className="h-3.5 w-3.5" />
+                  Jepret Foto
+                </button>
+              ) : null}
+            </div>
           </div>
         </div>
+      ) : null}
 
-        <aside className="lg:col-span-4">
-          <div className="card space-y-3 lg:sticky lg:top-20">
-            <h2 className="font-mono text-[11px] font-semibold uppercase tracking-wider text-[#636A75]">
-              Komentar
-            </h2>
-            {activePost ? (
-              <>
-                <div className="border-b border-white/[0.06] pb-2 text-xs text-[#9A9FA8]">
-                  Post oleh <span className="text-[#F4F6F8]">@{activePost.author_username}</span>
-                </div>
-                <div className="max-h-72 space-y-2 overflow-auto">
-                  {activePost.comments.length === 0 ? (
-                    <p className="text-xs text-[#636A75]">Belum ada komentar.</p>
-                  ) : (
-                    activePost.comments.map((c) => (
-                      <div
-                        key={c.id}
-                        className="rounded-md border border-white/[0.06] bg-[#07080A] p-2.5 text-xs"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-semibold text-[#F4F6F8]">
-                            @{c.author_username}
-                          </span>
-                          <div className="flex items-center gap-2">
-                            {user && user.id !== c.author_id ? (
-                              <button
-                                type="button"
-                                aria-label="Laporkan komentar"
-                                onClick={() => {
-                                  setReportTarget({ type: "comment", id: c.id });
-                                  setReportReason("");
-                                }}
-                                className="text-[#636A75] transition-colors hover:text-[#FF858F]"
-                              >
-                                <Flag className="h-3 w-3" />
-                              </button>
-                            ) : null}
-                            {user && (user.id === c.author_id || isAdmin) ? (
-                              <button
-                                type="button"
-                                aria-label="Hapus komentar"
-                                onClick={() => void handleDeleteComment(activePost.id, c.id)}
-                                className="text-[#636A75] transition-colors hover:text-[#FF4655]"
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                              </button>
-                            ) : null}
-                          </div>
-                        </div>
-                        <p className="mt-1 text-[#9A9FA8]">{c.content}</p>
-                      </div>
-                    ))
-                  )}
-                </div>
-                {user ? (
-                  <form onSubmit={handleAddComment} className="flex gap-2 pt-1">
-                    <input
-                      type="text"
-                      required
-                      value={commentText}
-                      onChange={(e) => setCommentText(e.target.value)}
-                      placeholder="Tulis komentar..."
-                      className="input-field text-xs"
-                    />
-                    <button type="submit" className="btn-primary shrink-0 px-3 text-xs">
-                      Kirim
-                    </button>
-                  </form>
-                ) : null}
-              </>
-            ) : (
-              <p className="text-xs text-[#636A75]">
-                Pilih ikon komentar pada postingan untuk membuka diskusi.
-              </p>
-            )}
+      {/* Full-width Feed with Inline Comments */}
+      <div className="surface-panel divide-y divide-white/[0.08] overflow-hidden">
+        {filteredPosts.length === 0 ? (
+          <div className="p-8 text-center text-sm text-[#636A75]">
+            Belum ada postingan pada filter ini.
           </div>
-        </aside>
+        ) : (
+          filteredPosts.map((p) => {
+            const imgSrc = resolvePostImageUrl(p.image_url);
+            const isCommentsOpen = activePost?.id === p.id;
+            return (
+              <article
+                key={p.id}
+                id={`post-${p.id}`}
+                className={`space-y-3 p-5 transition-colors hover:bg-white/[0.015] ${
+                  highlightedPostId === p.id ? "bg-[#FBBF24]/[0.06] ring-1 ring-inset ring-[#FBBF24]/40" : ""
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5 text-sm">
+                    <Link
+                      href={`/profile/${p.author_id}`}
+                      className="font-semibold text-[#F4F6F8] hover:underline"
+                    >
+                      @{p.author_username}
+                    </Link>
+                    {p.game_name ? <span className="badge">{p.game_name}</span> : null}
+                    {formatPostTime(p.created_at) ? (
+                      <span
+                        title={
+                          p.created_at
+                            ? new Date(p.created_at).toLocaleString("id-ID", {
+                                weekday: "long",
+                                day: "2-digit",
+                                month: "long",
+                                year: "numeric",
+                                hour: "2-digit",
+                                minute: "2-digit",
+                              })
+                            : undefined
+                        }
+                        className="font-mono text-[11px] text-[#636A75]"
+                      >
+                        · {formatPostTime(p.created_at)}
+                      </span>
+                    ) : null}
+                  </div>
+                  <div className="relative">
+                    <button
+                      type="button"
+                      aria-label="Menu postingan"
+                      onClick={() =>
+                        setOpenMenuPostId((prev) => (prev === p.id ? null : p.id))
+                      }
+                      className="rounded-full p-1.5 text-[#9A9FA8] transition-colors hover:bg-white/[0.08] hover:text-white"
+                    >
+                      <MoreHorizontal className="h-4 w-4" />
+                    </button>
+                    {openMenuPostId === p.id ? (
+                      <>
+                        <div
+                          className="fixed inset-0 z-20"
+                          onClick={() => setOpenMenuPostId(null)}
+                        />
+                        <div className="absolute right-0 top-full z-30 mt-1 w-44 overflow-hidden rounded-xl border border-white/[0.12] bg-[#161922]/98 p-1 text-xs shadow-2xl backdrop-blur-xl">
+                          {user && (user.id === p.author_id || isAdmin) ? (
+                            <button
+                              type="button"
+                              onClick={() => openEditPost(p)}
+                              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[#E2E8F0] hover:bg-white/[0.08]"
+                            >
+                              <Pencil className="h-3.5 w-3.5 text-[#9A9FA8]" />
+                              Edit Postingan
+                            </button>
+                          ) : null}
+                          <button
+                            type="button"
+                            onClick={() => void handleSharePost(p.id)}
+                            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[#E2E8F0] hover:bg-white/[0.08]"
+                          >
+                            <Share2 className="h-3.5 w-3.5 text-[#9A9FA8]" />
+                            Bagikan Postingan
+                          </button>
+                          {user && (user.id === p.author_id || isAdmin) ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setOpenMenuPostId(null);
+                                setConfirm({
+                                  title: "Hapus postingan?",
+                                  body: "Postingan beserta komentarnya akan dihapus permanen.",
+                                  action: "Hapus",
+                                  run: () => void handleDeletePost(p.id),
+                                });
+                              }}
+                              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[#FF858F] hover:bg-[#FF4655]/15"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                              Hapus Postingan
+                            </button>
+                          ) : null}
+                        </div>
+                      </>
+                    ) : null}
+                  </div>
+                </div>
+
+                {(() => {
+                  const parsed = parsePostContent(p.content);
+                  return (
+                    <div className="space-y-2.5">
+                      {parsed.text ? (
+                        <p className="whitespace-pre-line text-sm leading-relaxed text-[#D4D8DF]">
+                          {parsed.text}
+                        </p>
+                      ) : null}
+                      {parsed.tags.length > 0 ? (
+                        <div className="flex flex-wrap gap-1.5">
+                          {parsed.tags.map((tag) => (
+                            <Link
+                              key={`${tag.kind}-${tag.id}`}
+                              href={tagHref(tag)}
+                              className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors hover:brightness-110 ${
+                                tag.kind === "user"
+                                  ? "border-[#60A5FA]/30 bg-[#60A5FA]/10 text-[#BFDBFE]"
+                                  : tag.kind === "team"
+                                    ? "border-[#34D399]/30 bg-[#34D399]/10 text-[#A7F3D0]"
+                                    : "border-[#FBBF24]/30 bg-[#FBBF24]/10 text-[#FDE68A]"
+                              }`}
+                            >
+                              {tag.kind === "user" ? (
+                                <User className="h-3 w-3" />
+                              ) : tag.kind === "team" ? (
+                                <Users className="h-3 w-3" />
+                              ) : (
+                                <Trophy className="h-3 w-3" />
+                              )}
+                              <span>{tag.kind === "user" ? `@${tag.label}` : tag.label}</span>
+                            </Link>
+                          ))}
+                        </div>
+                      ) : null}
+                    </div>
+                  );
+                })()}
+
+                {imgSrc ? (
+                  brokenImages[p.id] ? (
+                    <div className="rounded-md border border-white/[0.08] bg-[#07080A] px-3 py-4 text-center font-mono text-[11px] text-[#636A75]">
+                      Gambar tidak dapat dimuat
+                    </div>
+                  ) : (
+                    /* eslint-disable-next-line @next/next/no-img-element */
+                    <img
+                      src={imgSrc}
+                      alt={`Lampiran dari @${p.author_username}`}
+                      loading="lazy"
+                      onClick={() => setLightboxImage(imgSrc)}
+                      onError={() =>
+                        setBrokenImages((prev) => ({ ...prev, [p.id]: true }))
+                      }
+                      className="max-h-[380px] w-auto max-w-full cursor-zoom-in rounded-xl border border-white/[0.08] object-contain transition-opacity hover:opacity-95"
+                    />
+                  )
+                ) : null}
+
+                <div className="flex items-center gap-5 font-mono text-xs text-[#636A75]">
+                  <button
+                    type="button"
+                    onClick={() => void handleToggleLike(p)}
+                    className={`inline-flex items-center gap-1.5 transition-colors ${
+                      p.liked_by_me ? "text-[#FF4655]" : "hover:text-[#F4F6F8]"
+                    }`}
+                  >
+                    <Heart className="h-3.5 w-3.5" />
+                    <span className="tabular-nums">{p.likes_count}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void toggleComments(p.id)}
+                    className={`inline-flex items-center gap-1.5 transition-colors ${
+                      isCommentsOpen ? "text-[#F4F6F8]" : "hover:text-[#F4F6F8]"
+                    }`}
+                  >
+                    <MessageCircle className="h-3.5 w-3.5" />
+                    <span className="tabular-nums">{p.comments_count}</span>
+                  </button>
+                  {user && user.id !== p.author_id ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setReportTarget({ type: "post", id: p.id });
+                        setReportReason("");
+                      }}
+                      className="ml-auto inline-flex items-center gap-1 text-[11px] transition-colors hover:text-[#FF858F]"
+                    >
+                      <Flag className="h-3 w-3" />
+                      Laporkan
+                    </button>
+                  ) : null}
+                </div>
+
+                {/* Inline Comments Drawer Directly Below Post (Blended) */}
+                {isCommentsOpen && activePost ? (
+                  <div className="mt-3 space-y-3 rounded-xl border border-white/[0.08] bg-white/[0.03] p-3.5 backdrop-blur-sm">
+                    <div className="border-b border-white/[0.06] pb-2">
+                      <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-[#9A9FA8]">
+                        Komentar ({activePost.comments.length})
+                      </span>
+                    </div>
+
+                    <div className="max-h-72 space-y-2 overflow-y-auto">
+                      {activePost.comments.length === 0 ? (
+                        <p className="text-xs text-[#636A75]">Belum ada komentar.</p>
+                      ) : (
+                        activePost.comments.map((c) => (
+                          <div
+                            key={c.id}
+                            className="rounded-lg border border-white/[0.06] bg-white/[0.035] p-2.5 text-xs"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <Link
+                                href={`/profile/${c.author_id}`}
+                                className="font-semibold text-[#F4F6F8] hover:underline"
+                              >
+                                @{c.author_username}
+                              </Link>
+                              <div className="flex items-center gap-2">
+                                {user && user.id !== c.author_id ? (
+                                  <button
+                                    type="button"
+                                    aria-label="Laporkan komentar"
+                                    onClick={() => {
+                                      setReportTarget({ type: "comment", id: c.id });
+                                      setReportReason("");
+                                    }}
+                                    className="text-[#636A75] transition-colors hover:text-[#FF858F]"
+                                  >
+                                    <Flag className="h-3 w-3" />
+                                  </button>
+                                ) : null}
+                                {user && (user.id === c.author_id || isAdmin) ? (
+                                  <button
+                                    type="button"
+                                    aria-label="Hapus komentar"
+                                    onClick={() => void handleDeleteComment(activePost.id, c.id)}
+                                    className="text-[#636A75] transition-colors hover:text-[#FF4655]"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                  </button>
+                                ) : null}
+                              </div>
+                            </div>
+                            <p className="mt-1 text-[#CBD2DC]">{c.content}</p>
+                          </div>
+                        ))
+                      )}
+                    </div>
+
+                    {user ? (
+                      <form onSubmit={handleAddComment} className="flex gap-2 pt-1">
+                        <input
+                          type="text"
+                          required
+                          value={commentText}
+                          onChange={(e) => setCommentText(e.target.value)}
+                          placeholder="Tulis komentar..."
+                          className="flex-1 rounded-full border border-white/[0.1] bg-white/[0.04] px-3.5 py-1.5 text-xs text-[#F4F6F8] placeholder-[#636A75] focus:border-white/[0.22] focus:outline-none"
+                        />
+                        <button type="submit" className="btn-primary shrink-0 px-3 text-xs">
+                          Kirim
+                        </button>
+                      </form>
+                    ) : null}
+                  </div>
+                ) : null}
+              </article>
+            );
+          })
+        )}
       </div>
+
+      {hasMore && !searchQuery.trim() ? (
+        <div className="flex justify-center">
+          <button
+            type="button"
+            disabled={loadingMore}
+            onClick={() => void handleLoadMore()}
+            className="btn-secondary px-5 py-2 text-xs disabled:opacity-50"
+          >
+            {loadingMore ? "Memuat..." : "Muat lebih banyak"}
+          </button>
+        </div>
+      ) : null}
+
+      {/* Edit Post Modal */}
+      {editingPost ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Edit Postingan"
+          className="fixed inset-0 z-[90] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setEditingPost(null);
+          }}
+        >
+          <form
+            onSubmit={handleSaveEdit}
+            className="w-full max-w-xl space-y-4 rounded-2xl border border-white/[0.12] bg-[#12151C]/95 p-6 shadow-2xl backdrop-blur-xl"
+          >
+            <div className="relative flex items-center justify-center border-b border-white/[0.08] pb-3">
+              <h2 className="text-base font-semibold text-[#F4F6F8]">Edit Postingan</h2>
+              <button
+                type="button"
+                onClick={() => setEditingPost(null)}
+                aria-label="Tutup edit postingan"
+                className="absolute right-0 rounded-full bg-white/[0.06] p-1.5 text-[#9A9FA8] hover:bg-white/[0.12] hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <select
+              aria-label="Game postingan"
+              value={editingPost.gameId}
+              onChange={(e) =>
+                setEditingPost((prev) => (prev ? { ...prev, gameId: e.target.value } : null))
+              }
+              className="rounded-md border border-white/[0.1] bg-white/[0.05] px-2.5 py-1 text-xs text-[#CBD2DC] focus:border-white/[0.22] focus:outline-none"
+            >
+              <option value="" className="bg-[#12151C]">Umum</option>
+              {games.map((g) => (
+                <option key={g.id} value={String(g.id)} className="bg-[#12151C]">
+                  {g.name}
+                </option>
+              ))}
+            </select>
+            <textarea
+              required
+              autoFocus
+              rows={5}
+              value={editingPost.text}
+              onChange={(e) =>
+                setEditingPost((prev) => (prev ? { ...prev, text: e.target.value } : null))
+              }
+              className="w-full resize-none rounded-xl border border-white/[0.08] bg-white/[0.04] px-4 py-3 text-sm leading-relaxed text-[#F4F6F8] focus:border-white/[0.22] focus:outline-none"
+            />
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setEditingPost(null)}
+                className="btn-secondary text-xs"
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                disabled={savingEdit || !editingPost.text.trim()}
+                className="btn-primary text-xs disabled:opacity-50"
+              >
+                {savingEdit ? "Menyimpan..." : "Simpan Perubahan"}
+              </button>
+            </div>
+          </form>
+        </div>
+      ) : null}
+
+      <ConfirmDialog value={confirm} onClose={() => setConfirm(null)} />
+
+      {/* Image Lightbox Modal */}
+      {lightboxImage ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Pratinjau gambar penuh"
+          onClick={() => setLightboxImage(null)}
+          className="fixed inset-0 z-[100] flex items-center justify-center bg-black/85 p-4 backdrop-blur-sm"
+        >
+          <button
+            type="button"
+            onClick={() => setLightboxImage(null)}
+            aria-label="Tutup gambar"
+            className="absolute right-4 top-4 rounded-full bg-white/10 p-2 text-white transition-colors hover:bg-white/20"
+          >
+            <X className="h-5 w-5" />
+          </button>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={lightboxImage}
+            alt="Gambar penuh"
+            onClick={(e) => e.stopPropagation()}
+            className="max-h-[90vh] max-w-[92vw] rounded-xl object-contain shadow-2xl"
+          />
+        </div>
+      ) : null}
     </div>
   );
 }

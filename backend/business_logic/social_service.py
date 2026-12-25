@@ -1,3 +1,6 @@
+from pathlib import Path
+import re
+
 from business_logic.exceptions import (
     BusinessRuleError,
     InvalidInputError,
@@ -6,6 +9,21 @@ from business_logic.exceptions import (
 )
 from business_logic.notifier import INotifier
 from models import ContentReport, Follow, Post, PostComment, PostLike, UserGameAccount, UserProfile
+
+
+_TAGGED_USER_RE = re.compile(r"\[\[user:(\d+):[^\]]+\]\]")
+
+
+_POSTS_UPLOAD_DIR = Path(__file__).resolve().parent.parent / "uploads" / "posts"
+
+
+def _delete_local_post_image(image_url: str | None) -> None:
+    if not image_url or not image_url.startswith("/uploads/posts/") or ".." in image_url:
+        return
+    filename = image_url.removeprefix("/uploads/posts/")
+    if not filename or "/" in filename or "\\" in filename:
+        return
+    (_POSTS_UPLOAD_DIR / filename).unlink(missing_ok=True)
 
 
 class SocialService:
@@ -195,7 +213,7 @@ class SocialService:
         game_id: int | None = None,
         image_url: str | None = None,
     ) -> dict:
-        self._require_user(author_id)
+        author = self._require_user(author_id)
         content = (content or "").strip()
         if not content:
             raise InvalidInputError("Konten post tidak boleh kosong")
@@ -208,6 +226,10 @@ class SocialService:
             Post(author_id=author_id, game_id=game_id, content=content, image_url=image_url)
         )
         self.social_repo.commit()
+        tagged_ids = {int(uid) for uid in _TAGGED_USER_RE.findall(content)} - {author_id}
+        for uid in tagged_ids:
+            if self.user_repo.get_user(uid) is not None:
+                self.notifier.notify(uid, f"{author.username} menandai kamu di sebuah postingan")
         return self._post_to_dict(post, viewer_id=author_id)
 
     def list_posts(
@@ -240,6 +262,32 @@ class SocialService:
             for p in posts
         ]
 
+    def update_post(
+        self,
+        post_id: int,
+        actor_id: int,
+        content: str,
+        game_id: int | None = None,
+        image_url: str | None = None,
+    ) -> dict:
+        actor = self._require_user(actor_id)
+        post = self._require_post(post_id)
+        if post.author_id != actor_id and actor.role != "admin":
+            raise PermissionDeniedError("Hanya pemilik postingan atau admin yang boleh mengedit postingan")
+        content = (content or "").strip()
+        if not content:
+            raise InvalidInputError("Konten post tidak boleh kosong")
+        if len(content) > 1000:
+            raise InvalidInputError("Konten post maksimal 1000 karakter")
+        if game_id is not None and self.tournament_repo.get_game(game_id) is None:
+            raise NotFoundError(f"Game {game_id} tidak ditemukan")
+        post.content = content
+        post.game_id = game_id
+        if image_url is not None:
+            post.image_url = image_url or None
+        self.social_repo.commit()
+        return self._post_to_dict(post, viewer_id=actor_id)
+
     def get_post_detail(self, post_id: int, viewer_id: int | None = None) -> dict:
         post = self._require_post(post_id)
         data = self._post_to_dict(post, viewer_id=viewer_id)
@@ -254,8 +302,10 @@ class SocialService:
         is_admin = actor.role == "admin"
         if post.author_id != actor_id and not is_admin:
             raise PermissionDeniedError("Hanya pemilik post atau admin yang boleh menghapus post ini")
+        image_url = post.image_url
         self.social_repo.delete(post)
         self.social_repo.commit()
+        _delete_local_post_image(image_url)
         return is_admin and post.author_id != actor_id
 
     # ---------- comments ----------

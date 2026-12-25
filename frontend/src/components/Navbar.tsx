@@ -228,7 +228,7 @@ export function Navbar() {
 
       {/* Mobile Floating Dropdown */}
       {searchOpen ? (
-        <div className="pointer-events-auto mx-auto mt-2 max-w-[540px] rounded-2xl border border-white/[0.14] bg-[#0B0D14]/95 p-3 backdrop-blur-2xl">
+        <div className="pointer-events-auto absolute left-1/2 top-full z-50 mt-2 w-[min(540px,calc(100vw-2rem))] -translate-x-1/2 rounded-2xl border border-white/[0.14] bg-[#0B0D14]/95 p-3 shadow-2xl backdrop-blur-2xl">
           <div className="relative">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#636A75]" />
             <input
