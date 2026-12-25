@@ -593,18 +593,6 @@ export default function SocialFeedPage() {
 
   return (
     <div className="space-y-5">
-      <div className="border-b border-white/[0.07] pb-4">
-        <div className="font-mono text-[11px] uppercase tracking-[0.14em] text-[#636A75]">
-          Community Stream
-        </div>
-        <h1 className="mt-1 text-2xl font-semibold tracking-tight text-[#F4F6F8]">
-          Social Gaming Feed
-        </h1>
-        <p className="text-sm text-[#9A9FA8]">
-          Update komunitas, highlight pertandingan, komentar, dan like antar pemain.
-        </p>
-      </div>
-
       {/* Compact Single-Row Search & Game Dropdown */}
       <div className="space-y-2.5">
         <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">

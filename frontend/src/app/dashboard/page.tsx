@@ -157,20 +157,6 @@ export default function DashboardPage() {
 
   return (
     <div className="space-y-6">
-      <div className="border-b border-white/[0.07] pb-5">
-        <div className="font-mono text-[11px] uppercase tracking-[0.14em] text-[#636A75]">
-          {isAdmin ? "Admin Console" : "Dashboard Saya"}
-        </div>
-        <h1 className="mt-1 text-2xl font-semibold tracking-tight text-[#F4F6F8]">
-          Dashboard &amp; Audit Log
-        </h1>
-        <p className="text-sm text-[#9A9FA8]">
-          {isAdmin
-            ? "Ringkasan metrik platform, audit request API, dan jejak koreksi skor."
-            : "Ringkasan turnamen buatanmu dan riwayat aktivitasmu."}
-        </p>
-      </div>
-
       {notice ? (
         <div className="rounded-md border border-[#34D399]/30 bg-[#34D399]/[0.08] px-4 py-3 text-sm text-[#A7F3D0]">
           {notice}

@@ -148,18 +148,7 @@ export default function MonitoringPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-white/[0.07] pb-5">
-        <div className="space-y-1">
-          <div className="font-mono text-[11px] uppercase tracking-[0.14em] text-[#636A75]">
-            Socket.IO Telemetry Console
-          </div>
-          <h1 className="text-2xl font-semibold tracking-tight text-[#F4F6F8]">
-            Monitoring Real-Time WebSocket
-          </h1>
-          <p className="text-sm text-[#9A9FA8]">
-            Pantau koneksi aktif, unique users, stream event, dan payload server_push tiap 5 detik.
-          </p>
-        </div>
+      <div className="flex justify-end">
         <span
           className={`inline-flex items-center gap-2 rounded-full border px-3 py-1 font-mono text-xs font-medium ${
             connected

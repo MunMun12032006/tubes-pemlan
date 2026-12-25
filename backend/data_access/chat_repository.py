@@ -38,16 +38,29 @@ class ChatRepository:
     def commit(self) -> None:
         self.db.commit()
 
-    def list_for_room(self, room_id: int, limit: int) -> list[ChatMessage]:
+    def list_for_room(self, room_id: int, limit: int, offset: int = 0) -> list[ChatMessage]:
         stmt = (
             select(ChatMessage)
             .where(ChatMessage.room_id == room_id)
             .order_by(ChatMessage.id.desc())
+            .offset(offset)
             .limit(limit)
         )
         rows = list(self.db.scalars(stmt).all())
         rows.reverse()  # urut lama ke baru
         return rows
+
+    def search_in_rooms(self, room_ids: list[int], query: str, limit: int = 20) -> list[ChatMessage]:
+        if not room_ids:
+            return []
+        pattern = f"%{query}%"
+        stmt = (
+            select(ChatMessage)
+            .where(ChatMessage.room_id.in_(room_ids), ChatMessage.content.ilike(pattern))
+            .order_by(ChatMessage.id.desc())
+            .limit(limit)
+        )
+        return list(self.db.scalars(stmt).all())
 
     def count_recent_by_sender(self, sender_id: int, seconds: int) -> int:
         cutoff = datetime.now(timezone.utc) - timedelta(seconds=seconds)

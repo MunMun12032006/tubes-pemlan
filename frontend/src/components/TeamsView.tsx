@@ -86,10 +86,11 @@ export function TeamsView({ initialTeamId }: { initialTeamId?: number }) {
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-semibold text-[#F4F6F8]">Tim</h1>
-        {user ? <button type="button" onClick={() => setCreating(true)} className="btn-primary text-xs">Buat tim</button> : null}
-      </div>
+      {user ? (
+        <div className="flex justify-end">
+          <button type="button" onClick={() => setCreating(true)} className="btn-primary text-xs">Buat tim</button>
+        </div>
+      ) : null}
       <div className="pointer-events-none fixed right-4 top-20 z-[100] w-[min(22rem,calc(100vw-2rem))]">
         <Toast type="error" message={error} onClose={setError} />
       </div>

@@ -244,31 +244,45 @@ class ChatService:
             for tid in sorted(t_ids):
                 collect(*self._ensure_tournament_room(tid))
 
-        if room_type in (None, "match"):
-            m_ids: set[int] = set()
-            for m in self.repo.list_user_individual_matches(user_id):
-                m_ids.add(m.id)
-            for m in self.repo.list_matches_for_teams(team_ids):
-                m_ids.add(m.id)
-            for t in self.repo.list_tournaments_by_organizer(user_id):
-                for m in self.repo.list_matches(t.id):
-                    m_ids.add(m.id)
-            for t in self.repo.list_tournaments_by_staff(user_id):
-                for m in self.repo.list_matches(t.id):
-                    m_ids.add(m.id)
-            for mid in sorted(m_ids):
-                collect(*self._ensure_match_room(mid))
-
         if created_any:
             self.chat_repo.commit()
         return [self._room_to_dict(r) for r in rooms]
 
-    def list_room_messages(self, room_id: int, user_id: int, limit: int = 50) -> list[dict]:
+    def search_messages(self, user_id: int, query: str, limit: int = 20) -> list[dict]:
+        q = (query or "").strip()
+        if not q:
+            return []
+        rooms = self.list_rooms(user_id)
+        room_map = {r["id"]: r for r in rooms}
+        if not room_map:
+            return []
+        rows = self.chat_repo.search_in_rooms(list(room_map.keys()), q, limit)
+        results: list[dict] = []
+        for m in rows:
+            room_info = room_map.get(m.room_id)
+            if room_info is None:
+                continue
+            results.append({
+                "id": m.id,
+                "room_id": m.room_id,
+                "room_label": room_info["label"],
+                "room_type": room_info["room_type"],
+                "sender_id": m.sender_id,
+                "sender_username": m.sender.username,
+                "content": m.content,
+                "created_at": m.created_at,
+            })
+        return results
+
+    def list_room_messages(self, room_id: int, user_id: int, limit: int = 50, offset: int = 0) -> list[dict]:
         room = self.chat_repo.get_room(room_id)
         if room is None:
             raise NotFoundError(f"Chat room {room_id} tidak ditemukan")
         self._check_room_access(room, user_id)
-        return [self._message_to_dict(m, room) for m in self.chat_repo.list_for_room(room.id, limit)]
+        return [
+            self._message_to_dict(m, room)
+            for m in self.chat_repo.list_for_room(room.id, limit, offset)
+        ]
 
     def send_room_message(self, room_id: int, user_id: int, content: str) -> dict:
         room = self.chat_repo.get_room(room_id)
