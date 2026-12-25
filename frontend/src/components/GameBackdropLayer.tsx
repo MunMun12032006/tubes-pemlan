@@ -69,25 +69,25 @@ export function GameBackdropLayer() {
 
       {/* Ambient luminous atmospheric light fields */}
       <div
-        className="absolute -left-32 top-1/4 h-[520px] w-[520px] rounded-full blur-[140px]"
-        style={{ background: "rgba(255, 70, 85, 0.11)" }}
+        className="absolute -left-32 top-1/4 h-[520px] w-[520px] rounded-full blur-[150px]"
+        style={{ background: "rgba(255, 70, 85, 0.08)" }}
       />
       <div
-        className="absolute -right-28 top-1/4 h-[500px] w-[540px] rounded-full blur-[150px]"
-        style={{ background: "rgba(168, 85, 247, 0.1)" }}
+        className="absolute -right-28 top-1/4 h-[500px] w-[540px] rounded-full blur-[160px]"
+        style={{ background: "rgba(168, 85, 247, 0.075)" }}
       />
       <div
-        className="absolute bottom-[-160px] left-1/2 h-[520px] w-[820px] -translate-x-1/2 rounded-full blur-[160px]"
-        style={{ background: "rgba(6, 182, 212, 0.085)" }}
+        className="absolute bottom-[-160px] left-1/2 h-[520px] w-[820px] -translate-x-1/2 rounded-full blur-[170px]"
+        style={{ background: "rgba(6, 182, 212, 0.06)" }}
       />
 
       {/* Floating frosted-glass tournament game logo tiles along outer flanks */}
       {FLOATING_GAMES.map((g) => (
         <div
           key={g.alt}
-          className={`absolute items-center justify-center rounded-2xl border border-white/[0.14] bg-white/[0.04] p-3 opacity-55 backdrop-blur-md ${g.className}`}
+          className={`absolute items-center justify-center rounded-2xl border border-white/[0.1] bg-white/[0.025] p-3 opacity-25 blur-[0.5px] backdrop-blur-md ${g.className}`}
           style={{
-            boxShadow: `inset 0 1px 0 rgba(255,255,255,0.22), 0 0 42px -6px ${g.glow}, 0 20px 40px -16px rgba(0,0,0,0.8)`,
+            boxShadow: `inset 0 1px 0 rgba(255,255,255,0.14), 0 0 36px -8px ${g.glow}, 0 20px 40px -16px rgba(0,0,0,0.8)`,
           }}
         >
           <img

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { ArrowRight, Plus, Search } from "lucide-react";
 import { apiFetch, ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import type { GameOut, TeamOut } from "@/lib/types";
@@ -85,12 +86,7 @@ export function TeamsView({ initialTeamId }: { initialTeamId?: number }) {
   const gameName = (id: number) => games.find((g) => g.id === id)?.name ?? "";
 
   return (
-    <div className="space-y-5">
-      {user ? (
-        <div className="flex justify-end">
-          <button type="button" onClick={() => setCreating(true)} className="btn-primary text-xs">Buat tim</button>
-        </div>
-      ) : null}
+    <div className="space-y-4">
       <div className="pointer-events-none fixed right-4 top-20 z-[100] w-[min(22rem,calc(100vw-2rem))]">
         <Toast type="error" message={error} onClose={setError} />
       </div>
@@ -110,17 +106,60 @@ export function TeamsView({ initialTeamId }: { initialTeamId?: number }) {
         </section>
       ) : null}
 
-      <div className="flex flex-wrap items-center gap-2">
-        {user ? (["mine", "others"] as const).map((key) => (
-          <button key={key} type="button" aria-pressed={tab === key} onClick={() => { setTeams([]); setTab(key); }} className={tab === key ? "btn-primary text-xs" : "btn-secondary text-xs"}>
-            {key === "mine" ? "Tim saya" : "Cari tim"}
-          </button>
-        )) : null}
-        <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Cari nama atau tag" aria-label="Cari tim" className="input-field min-w-0 flex-1 text-xs" />
-        <select value={gameFilter} onChange={(e) => setGameFilter(e.target.value)} aria-label="Filter game" className="input-field w-auto text-xs">
-          <option value="all">Semua game</option>
-          {teamGames.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
-        </select>
+      <div className="space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {user ? (["mine", "others"] as const).map((key) => {
+              const active = tab === key;
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => { setTeams([]); setTab(key); }}
+                  className={`rounded-full border px-3 py-1 text-xs font-medium transition-colors ${active
+                    ? "border-white/[0.2] bg-white/[0.1] text-[#F4F6F8]"
+                    : "border-white/[0.07] bg-white/[0.02] text-[#9A9FA8] hover:border-white/[0.14] hover:text-[#F4F6F8]"
+                    }`}
+                >
+                  {key === "mine" ? "Tim saya" : "Cari tim"}
+                </button>
+              );
+            }) : null}
+          </div>
+          {user ? (
+            <button
+              type="button"
+              onClick={() => setCreating(true)}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-white/[0.28] bg-white/[0.13] px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm transition-colors hover:border-white/[0.4] hover:bg-white/[0.2]"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Buat Tim
+            </button>
+          ) : null}
+        </div>
+
+        <div className="grid gap-2.5 sm:grid-cols-3">
+          <div className="relative sm:col-span-2">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#636A75]" />
+            <input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Cari nama atau tag tim..."
+              aria-label="Cari tim"
+              className="input-field pl-9 text-xs"
+            />
+          </div>
+          <select
+            value={gameFilter}
+            onChange={(e) => setGameFilter(e.target.value)}
+            aria-label="Filter game"
+            className="input-field text-xs"
+          >
+            <option value="all">Semua Game</option>
+            {teamGames.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
+          </select>
+        </div>
       </div>
 
       {user && view === "others" ? (
@@ -139,16 +178,24 @@ export function TeamsView({ initialTeamId }: { initialTeamId?: number }) {
           {teams.map((t) => {
             const full = t.member_count >= t.max_roster;
             return (
-              <button type="button" key={t.id} onClick={() => setOpen({ id: t.id })} className="card flex items-center gap-3 text-left hover:border-white/[0.25]">
-                <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg border border-white/[0.14] font-mono text-[11px] font-bold uppercase">{t.tag}</span>
+              <button
+                type="button"
+                key={t.id}
+                onClick={() => setOpen({ id: t.id })}
+                className="group flex items-center gap-3.5 rounded-xl border border-white/[0.08] bg-white/[0.025] p-3.5 text-left transition-colors hover:border-white/[0.18] hover:bg-white/[0.045]"
+              >
+                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-white/[0.07] font-mono text-[11px] font-bold uppercase text-[#F4F6F8] transition-colors group-hover:bg-white/[0.11]">
+                  {t.tag}
+                </span>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm font-semibold text-[#F4F6F8]">{t.name}</span>
                   <span className="block truncate text-xs text-[#9A9FA8]">{gameName(t.game_id)}</span>
-                  <span className={`text-xs ${full ? "text-[#9A9FA8]" : "text-[#34D399]"}`}>
-                    {t.member_count}/{t.max_roster}, {full ? "penuh" : "membuka rekrutmen"}
+                  <span className={`text-[11px] ${full ? "text-[#9A9FA8]" : "text-[#34D399]"}`}>
+                    {t.member_count}/{t.max_roster} · {full ? "Penuh" : "Buka rekrutmen"}
                   </span>
                 </span>
                 {t.pending_count > 0 ? <span className="badge" aria-label={`${t.pending_count} permintaan gabung`}>{t.pending_count}</span> : null}
+                <ArrowRight className="h-4 w-4 shrink-0 text-[#636A75] transition-transform group-hover:translate-x-0.5 group-hover:text-[#F4F6F8]" />
               </button>
             );
           })}

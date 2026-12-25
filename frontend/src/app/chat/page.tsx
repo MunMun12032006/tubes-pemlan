@@ -33,6 +33,10 @@ function roomTargetId(room: ChatRoomOut): number | null {
   return null;
 }
 
+function cleanRoomLabel(label: string): string {
+  return label.replace(/^(Tim|Lobby|Turnamen):\s*/i, "").trim();
+}
+
 function parseChatMessage(raw: string): { imageUrl: string | null; text: string } {
   const m = raw.match(IMG_TOKEN_RE);
   if (!m) return { imageUrl: null, text: raw };
@@ -391,20 +395,12 @@ export default function ChatPage() {
   }
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       <div className="pointer-events-none fixed right-4 top-20 z-[100] flex w-[min(22rem,calc(100vw-2rem))] flex-col gap-2">
         <Toast type="error" message={error} onClose={setError} />
       </div>
 
-      <div className="flex justify-end">
-        <div className="inline-flex items-center gap-1.5 rounded-full border border-[#34D399]/25 bg-[#34D399]/10 px-3 py-1 font-mono text-xs text-[#A7F3D0]">
-          <span className="h-2 w-2 rounded-full bg-[#34D399]" />
-          <Users className="h-3.5 w-3.5" />
-          <span className="tabular-nums">{onlineUsers} online</span>
-        </div>
-      </div>
-
-      <div className="surface-panel grid h-[620px] overflow-hidden lg:grid-cols-12">
+      <div className="surface-panel grid h-[calc(100vh-120px)] min-h-[540px] max-h-[680px] overflow-hidden lg:grid-cols-12">
         {/* Room Sidebar */}
         <div className="flex min-h-0 flex-col border-b border-white/[0.08] bg-white/[0.015] lg:col-span-4 lg:border-b-0 lg:border-r">
           <div className="space-y-2.5 border-b border-white/[0.07] p-3">
@@ -451,6 +447,14 @@ export default function ChatPage() {
                         {label}
                       </button>
                     ))}
+                    <span
+                      title={`${onlineUsers} pengguna online`}
+                      className="ml-auto inline-flex items-center gap-1 rounded-full border border-[#34D399]/25 bg-[#34D399]/10 px-2 py-0.5 font-mono text-[10px] text-[#A7F3D0]"
+                    >
+                      <span className="h-1.5 w-1.5 rounded-full bg-[#34D399]" />
+                      <Users className="h-3 w-3" />
+                      <span className="tabular-nums">{onlineUsers} online</span>
+                    </span>
                   </div>
                 ) : null}
               </>
@@ -483,7 +487,7 @@ export default function ChatPage() {
                               >
                                 <div className="flex items-center justify-between gap-2">
                                   <span className="truncate text-sm font-medium text-[#F4F6F8]">
-                                    {r.label}
+                                    {cleanRoomLabel(r.label)}
                                   </span>
                                   {r.is_read_only ? (
                                     <Lock className="h-3.5 w-3.5 shrink-0 text-[#FBBF24]" />
@@ -594,7 +598,7 @@ export default function ChatPage() {
                       >
                         <div className="flex items-center justify-between gap-2">
                           <span className="truncate text-sm font-medium text-[#F4F6F8]">
-                            {r.label}
+                            {cleanRoomLabel(r.label)}
                           </span>
                           <div className="flex shrink-0 items-center gap-1.5">
                             {unread > 0 ? (
@@ -627,7 +631,7 @@ export default function ChatPage() {
               <div className="flex shrink-0 items-center justify-between border-b border-white/[0.07] bg-white/[0.02] px-5 py-3">
                 <div className="min-w-0">
                   <h2 className="truncate text-sm font-semibold text-[#F4F6F8]">
-                    {activeRoom.label}
+                    {cleanRoomLabel(activeRoom.label)}
                   </h2>
                   <span className="font-mono text-[10px] uppercase tracking-wider text-[#636A75]">
                     {activeRoom.room_type === "team" ? "Channel Tim" : "Lobby Turnamen"}

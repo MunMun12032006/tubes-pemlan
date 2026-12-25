@@ -592,7 +592,7 @@ export default function SocialFeedPage() {
   });
 
   return (
-    <div className="space-y-5">
+    <div className="mx-auto max-w-3xl space-y-5">
       {/* Compact Single-Row Search & Game Dropdown */}
       <div className="space-y-2.5">
         <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
@@ -1181,7 +1181,7 @@ export default function SocialFeedPage() {
                       onError={() =>
                         setBrokenImages((prev) => ({ ...prev, [p.id]: true }))
                       }
-                      className="max-h-[380px] w-auto max-w-full cursor-zoom-in rounded-xl border border-white/[0.08] object-contain transition-opacity hover:opacity-95"
+                      className="mx-auto max-h-[420px] w-auto max-w-full cursor-zoom-in rounded-xl border border-white/[0.08] object-contain transition-opacity hover:opacity-95"
                     />
                   )
                 ) : null}

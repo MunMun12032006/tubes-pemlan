@@ -35,7 +35,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         />
         <AuthProvider>
           <Navbar />
-          <main className="relative z-10 mx-auto w-full max-w-[1360px] flex-1 px-4 pb-8 pt-6 sm:px-6 lg:px-8">
+          <main className="relative z-10 mx-auto w-full max-w-[1360px] flex-1 px-4 pb-8 pt-10 sm:px-6 lg:px-8">
             {children}
           </main>
           <footer className="relative z-10 mt-12 border-t border-white/[0.1] bg-white/[0.02] backdrop-blur-xl">

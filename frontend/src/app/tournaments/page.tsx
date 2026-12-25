@@ -231,39 +231,38 @@ export default function TournamentsPage() {
   const gameMap = new Map(games.map((g) => [g.id, g.name]));
 
   return (
-    <div className="space-y-6">
-      {canCreate ? (
-        <div className="flex justify-end">
-          <button
-            type="button"
-            onClick={() => setShowCreate(true)}
-            className="btn-primary text-xs"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            Buat Turnamen
-          </button>
-        </div>
-      ) : null}
-
+    <div className="space-y-4">
       {/* Filter & Search Bar */}
-      <div className="space-y-3">
-        <div className="flex flex-wrap items-center gap-1.5">
-          {STATUS_FILTERS.map((f) => {
-            const active = statusFilter === f.value;
-            return (
-              <button
-                key={f.value}
-                type="button"
-                onClick={() => setStatusFilter(f.value)}
-                className={`rounded-full border px-3 py-1 text-xs font-medium transition-colors ${active
-                  ? "border-white/[0.2] bg-white/[0.1] text-[#F4F6F8]"
-                  : "border-white/[0.07] bg-white/[0.02] text-[#9A9FA8] hover:border-white/[0.14] hover:text-[#F4F6F8]"
-                  }`}
-              >
-                {f.label}
-              </button>
-            );
-          })}
+      <div className="space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {STATUS_FILTERS.map((f) => {
+              const active = statusFilter === f.value;
+              return (
+                <button
+                  key={f.value}
+                  type="button"
+                  onClick={() => setStatusFilter(f.value)}
+                  className={`rounded-full border px-3 py-1 text-xs font-medium transition-colors ${active
+                    ? "border-white/[0.2] bg-white/[0.1] text-[#F4F6F8]"
+                    : "border-white/[0.07] bg-white/[0.02] text-[#9A9FA8] hover:border-white/[0.14] hover:text-[#F4F6F8]"
+                    }`}
+                >
+                  {f.label}
+                </button>
+              );
+            })}
+          </div>
+          {canCreate ? (
+            <button
+              type="button"
+              onClick={() => setShowCreate(true)}
+              className="inline-flex items-center gap-1.5 rounded-full border border-white/[0.28] bg-white/[0.13] px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm transition-colors hover:border-white/[0.4] hover:bg-white/[0.2]"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Buat Turnamen
+            </button>
+          ) : null}
         </div>
 
         <div className="grid gap-2.5 sm:grid-cols-3">

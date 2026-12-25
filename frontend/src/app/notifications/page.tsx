@@ -69,12 +69,14 @@ export default function NotificationsPage() {
   }
 
   return (
-    <div className="space-y-5">
-      <div className="flex justify-end">
-        <button type="button" onClick={markAllRead} className="btn-secondary text-xs">
-          Tandai Semua Dibaca
-        </button>
-      </div>
+    <div className="space-y-3">
+      {items.some((n) => !n.is_read) ? (
+        <div className="flex justify-end">
+          <button type="button" onClick={markAllRead} className="btn-secondary text-xs">
+            Tandai Semua Dibaca
+          </button>
+        </div>
+      ) : null}
 
       {error ? (
         <div
