@@ -353,7 +353,7 @@ describe("Komponen & Formatter Obsidian Precision", () => {
     expect(screen.getByText("player5")).toBeInTheDocument();
     expect(screen.getByText("EA FC 26 Weekend Open")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Battle Royale" }));
+    fireEvent.click(screen.getByRole("button", { name: "Berlangsung" }));
     expect(screen.queryByText("EA FC 26 Weekend Open")).not.toBeInTheDocument();
     expect(screen.getAllByText("PUBG Mobile Solo Showdown").length).toBeGreaterThanOrEqual(1);
   });
