@@ -256,14 +256,19 @@ def test_multi_room_chat_tournament_team_and_match(env):
     client.post(f"/api/tournaments/{tid}/start", headers=org["headers"])
     match = client.get(f"/api/tournaments/{tid}/matches").json()[0]
 
-    # List rooms for p1 (should include team A, tournament, and match)
+    # List rooms for p1 (should include team A and tournament; match rooms are excluded from listing)
     rooms = client.get("/api/chat/rooms", headers=p1["headers"]).json()
     types = {r["room_type"] for r in rooms}
-    assert {"team", "tournament", "match"} <= types
+    assert {"team", "tournament"} <= types
+    assert "match" not in types
 
     team_room = [r for r in rooms if r["room_type"] == "team" and r["team_id"] == t1["id"]][0]
     tourn_room = [r for r in rooms if r["room_type"] == "tournament" and r["tournament_id"] == tid][0]
-    match_room = [r for r in rooms if r["room_type"] == "match" and r["match_id"] == match["id"]][0]
+    match_room = client.post(
+        "/api/chat/rooms",
+        json={"room_type": "match", "match_id": match["id"]},
+        headers=p1["headers"],
+    ).json()
 
     # Filter by room_type
     assert all(
