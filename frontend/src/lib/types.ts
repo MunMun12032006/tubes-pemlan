@@ -305,6 +305,7 @@ export interface ChatRoomOut {
   tournament_id?: number | null;
   team_id?: number | null;
   label: string;
+  avatar_url?: string | null;
   is_read_only: boolean;
   created_at?: string | null;
 }

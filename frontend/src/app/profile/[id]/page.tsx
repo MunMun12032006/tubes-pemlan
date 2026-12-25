@@ -10,6 +10,7 @@ import { formatShortDate, formatTournamentFormat } from "@/lib/format";
 import type { GameOut, UserGameAccountOut, UserHistoryOut, UserProfileOut } from "@/lib/types";
 import { StatusBadge } from "@/components/StatusBadge";
 import { Toast } from "@/components/Toast";
+import { UserAvatar } from "@/components/UserAvatar";
 
 type ProfileTab = "overview" | "matches" | "settings";
 
@@ -140,6 +141,22 @@ export default function UserProfilePage() {
       await Promise.all([loadProfile(), refreshUser()]);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Gagal mengunggah foto profil.");
+    } finally {
+      setUploadingAvatar(false);
+    }
+  }
+
+  async function handleRemoveAvatar() {
+    if (uploadingAvatar) return;
+    setUploadingAvatar(true);
+    setError(null);
+    setMessage(null);
+    try {
+      await apiFetch("/api/users/me/avatar", { method: "DELETE" });
+      setMessage("Foto profil dihapus.");
+      await Promise.all([loadProfile(), refreshUser()]);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Gagal menghapus foto profil.");
     } finally {
       setUploadingAvatar(false);
     }
@@ -644,9 +661,21 @@ export default function UserProfilePage() {
             onSubmit={handleUpdateProfile}
             className="space-y-4 rounded-2xl border border-white/[0.08] bg-white/[0.025] p-5"
           >
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-[#9A9FA8]">
-              Informasi Profil
-            </h2>
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-xs font-semibold uppercase tracking-wider text-[#9A9FA8]">
+                Informasi Profil
+              </h2>
+              {profile.avatar_url ? (
+                <button
+                  type="button"
+                  disabled={uploadingAvatar}
+                  onClick={() => void handleRemoveAvatar()}
+                  className="text-[11px] text-[#FF858F] transition-colors hover:text-[#FFB3BA] disabled:opacity-50"
+                >
+                  Hapus foto profil
+                </button>
+              ) : null}
+            </div>
             <div className="grid gap-4 sm:grid-cols-2">
               <label className="block space-y-1.5">
                 <span className="text-[11px] font-medium text-[#9A9FA8]">Nama Tampilan</span>

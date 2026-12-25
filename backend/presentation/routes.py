@@ -486,6 +486,22 @@ _TEAM_LOGOS_UPLOAD_DIR = Path(__file__).resolve().parent.parent / "uploads" / "t
 _CHAT_UPLOAD_DIR = Path(__file__).resolve().parent.parent / "uploads" / "chat"
 
 
+def _has_valid_magic_bytes(content: bytes, content_type: str) -> bool:
+    if content_type == "image/png":
+        return content.startswith(b"\x89PNG\r\n\x1a\n")
+    if content_type in ("image/jpeg", "image/jpg"):
+        return content.startswith(b"\xff\xd8\xff")
+    if content_type == "image/gif":
+        return content.startswith((b"GIF87a", b"GIF89a"))
+    if content_type == "image/webp":
+        return len(content) >= 12 and content[:4] == b"RIFF" and content[8:12] == b"WEBP"
+    if content_type == "video/webm":
+        return content.startswith(b"\x1a\x45\xdf\xa3")
+    if content_type in ("video/mp4", "video/quicktime"):
+        return len(content) >= 12 and content[4:8] == b"ftyp"
+    return False
+
+
 @router.post("/matches/{match_id}/evidence", response_model=MatchEvidenceUploadOut, status_code=201, tags=["Matches"])
 def upload_match_evidence(
     match_id: int,
@@ -979,6 +995,7 @@ async def upload_team_logo(
     user: User = Depends(get_current_user),
     svc: TeamService = Depends(get_team_service),
 ):
+    svc.assert_can_manage_logo(team_id, user.id)
     content_type = (request.headers.get("content-type") or "").split(";", 1)[0].strip().lower()
     ext = _ALLOWED_IMAGE_EXT.get(content_type)
     if not ext:
@@ -988,6 +1005,8 @@ async def upload_team_logo(
         raise InvalidInputError("File gambar kosong")
     if len(content) > _MAX_EVIDENCE_BYTES:
         raise InvalidInputError("Ukuran logo maksimal 5 MB")
+    if not _has_valid_magic_bytes(content, content_type):
+        raise InvalidInputError("Isi file gambar tidak valid")
     _TEAM_LOGOS_UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
     filename = f"t{team_id}_{uuid.uuid4().hex}{ext}"
     (_TEAM_LOGOS_UPLOAD_DIR / filename).write_bytes(content)
@@ -1104,6 +1123,8 @@ async def upload_my_avatar(
         raise InvalidInputError("File gambar kosong")
     if len(content) > _MAX_EVIDENCE_BYTES:
         raise InvalidInputError("Ukuran foto maksimal 5 MB")
+    if not _has_valid_magic_bytes(content, content_type):
+        raise InvalidInputError("Isi file gambar tidak valid")
     _AVATARS_UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
     filename = f"a{user.id}_{uuid.uuid4().hex}{ext}"
     (_AVATARS_UPLOAD_DIR / filename).write_bytes(content)
@@ -1111,6 +1132,17 @@ async def upload_my_avatar(
     svc.update_my_profile(user.id, {"avatar_url": avatar_url})
     _label(request, f"UPLOAD_AVATAR user={user.id}")
     return {"avatar_url": avatar_url}
+
+
+@router.delete("/users/me/avatar", status_code=204, tags=["Social"])
+def delete_my_avatar(
+    request: Request,
+    user: User = Depends(get_current_user),
+    svc: SocialService = Depends(get_social_service),
+):
+    svc.update_my_profile(user.id, {"avatar_url": None})
+    _label(request, f"DELETE_AVATAR user={user.id}")
+    return Response(status_code=204)
 
 
 @router.get("/users/{user_id}/game-accounts", response_model=list[UserGameAccountOut],
@@ -1209,6 +1241,8 @@ def upload_post_image(
         raise InvalidInputError("File gambar kosong")
     if len(content) > _MAX_EVIDENCE_BYTES:
         raise InvalidInputError("Ukuran gambar maksimal 5 MB")
+    if not _has_valid_magic_bytes(content, content_type):
+        raise InvalidInputError("Isi file gambar tidak valid")
     _POSTS_UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
     filename = f"p{user.id}_{uuid.uuid4().hex}{ext}"
     (_POSTS_UPLOAD_DIR / filename).write_bytes(content)
@@ -1238,6 +1272,8 @@ async def upload_post_video(
         raise InvalidInputError("File video kosong")
     if len(content) > _MAX_VIDEO_BYTES:
         raise InvalidInputError("Ukuran video maksimal 30 MB")
+    if not _has_valid_magic_bytes(content, content_type):
+        raise InvalidInputError("Isi file video tidak valid")
     _POSTS_UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
     filename = f"v{user.id}_{uuid.uuid4().hex}{ext}"
     (_POSTS_UPLOAD_DIR / filename).write_bytes(content)

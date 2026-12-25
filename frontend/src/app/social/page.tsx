@@ -1117,7 +1117,7 @@ export default function SocialFeedPage() {
                 disabled={publishing || !content.trim()}
                 className="btn-primary h-8 px-5 text-xs disabled:opacity-50"
               >
-                {publishing ? "Memposting..." : "Publikasikan"}
+                {publishing ? (selectedVideo ? "Mengunggah video..." : "Memposting...") : "Publikasikan"}
               </button>
             </div>
           </form>

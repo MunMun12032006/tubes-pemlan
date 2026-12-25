@@ -139,6 +139,7 @@ class ChatService:
 
     def _room_to_dict(self, room: ChatRoom) -> dict:
         label = ""
+        avatar_url = None
         is_read_only = False
         if room.room_type == "match":
             match = self.repo.get_match(room.match_id)
@@ -155,6 +156,7 @@ class ChatService:
         elif room.room_type == "team":
             team = self.repo.get_team(room.team_id)
             label = f"Tim: {team.name}" if team is not None else f"Tim #{room.team_id}"
+            avatar_url = team.logo_url if team is not None else None
         return {
             "id": room.id,
             "room_type": room.room_type,
@@ -162,6 +164,7 @@ class ChatService:
             "tournament_id": room.tournament_id,
             "team_id": room.team_id,
             "label": label,
+            "avatar_url": avatar_url,
             "is_read_only": is_read_only,
             "created_at": room.created_at,
         }

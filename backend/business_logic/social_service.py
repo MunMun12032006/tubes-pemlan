@@ -8,6 +8,7 @@ from business_logic.exceptions import (
     PermissionDeniedError,
 )
 from business_logic.notifier import INotifier
+from sqlalchemy import select
 from models import ContentReport, Follow, Post, PostComment, PostLike, UserGameAccount, UserProfile
 
 
@@ -15,16 +16,25 @@ _TAGGED_USER_RE = re.compile(r"\[\[user:(\d+):[^\]]+\]\]")
 
 
 _POSTS_UPLOAD_DIR = Path(__file__).resolve().parent.parent / "uploads" / "posts"
+_AVATARS_UPLOAD_DIR = Path(__file__).resolve().parent.parent / "uploads" / "avatars"
+
+
+def _delete_local_file(url: str | None, prefix: str, folder: Path) -> None:
+    if not url or not url.startswith(prefix) or ".." in url:
+        return
+    clean_url = url.split("#", 1)[0].split("?", 1)[0]
+    filename = clean_url.removeprefix(prefix)
+    if not filename or "/" in filename or "\\" in filename:
+        return
+    (folder / filename).unlink(missing_ok=True)
 
 
 def _delete_local_post_image(image_url: str | None) -> None:
-    if not image_url or not image_url.startswith("/uploads/posts/") or ".." in image_url:
-        return
-    clean_url = image_url.split("#", 1)[0].split("?", 1)[0]
-    filename = clean_url.removeprefix("/uploads/posts/")
-    if not filename or "/" in filename or "\\" in filename:
-        return
-    (_POSTS_UPLOAD_DIR / filename).unlink(missing_ok=True)
+    _delete_local_file(image_url, "/uploads/posts/", _POSTS_UPLOAD_DIR)
+
+
+def _delete_local_avatar(avatar_url: str | None) -> None:
+    _delete_local_file(avatar_url, "/uploads/avatars/", _AVATARS_UPLOAD_DIR)
 
 
 class SocialService:
@@ -49,6 +59,18 @@ class SocialService:
             raise NotFoundError(f"Post {post_id} tidak ditemukan")
         return post
 
+    def _avatar_map(self, user_ids: set[int]) -> dict[int, str | None]:
+        if not user_ids:
+            return {}
+        return {
+            uid: url
+            for uid, url in self.social_repo.db.execute(
+                select(UserProfile.user_id, UserProfile.avatar_url).where(
+                    UserProfile.user_id.in_(user_ids)
+                )
+            ).all()
+        }
+
     def _post_to_dict(
         self,
         post: Post,
@@ -57,6 +79,8 @@ class SocialService:
         likes_count: int | None = None,
         comments_count: int | None = None,
         liked_by_me: bool | None = None,
+        author_avatar_url: str | None = None,
+        _avatar_fetched: bool = False,
     ) -> dict:
         if liked_by_me is None:
             liked_by_me = (
@@ -68,12 +92,14 @@ class SocialService:
             likes_count = self.social_repo.count_likes(post.id)
         if comments_count is None:
             comments_count = self.social_repo.count_comments(post.id)
-        author_prof = self.social_repo.get_profile(post.author_id)
+        if not _avatar_fetched:
+            author_prof = self.social_repo.get_profile(post.author_id)
+            author_avatar_url = author_prof.avatar_url if author_prof is not None else None
         return {
             "id": post.id,
             "author_id": post.author_id,
             "author_username": post.author.username,
-            "author_avatar_url": author_prof.avatar_url if author_prof is not None else None,
+            "author_avatar_url": author_avatar_url,
             "game_id": post.game_id,
             "game_name": post.game.name if post.game is not None else None,
             "content": post.content,
@@ -84,14 +110,22 @@ class SocialService:
             "created_at": post.created_at,
         }
 
-    def _comment_to_dict(self, comment: PostComment) -> dict:
-        author_prof = self.social_repo.get_profile(comment.author_id)
+    def _comment_to_dict(
+        self,
+        comment: PostComment,
+        *,
+        author_avatar_url: str | None = None,
+        _avatar_fetched: bool = False,
+    ) -> dict:
+        if not _avatar_fetched:
+            author_prof = self.social_repo.get_profile(comment.author_id)
+            author_avatar_url = author_prof.avatar_url if author_prof is not None else None
         return {
             "id": comment.id,
             "post_id": comment.post_id,
             "author_id": comment.author_id,
             "author_username": comment.author.username,
-            "author_avatar_url": author_prof.avatar_url if author_prof is not None else None,
+            "author_avatar_url": author_avatar_url,
             "content": comment.content,
             "created_at": comment.created_at,
         }
@@ -141,10 +175,13 @@ class SocialService:
         profile = self.social_repo.get_profile(user_id)
         if profile is None:
             profile = self.social_repo.add(UserProfile(user_id=user_id))
+        old_avatar_url = profile.avatar_url if "avatar_url" in changes else None
         for field in ("display_name", "bio", "avatar_url", "favorite_game_id"):
             if field in changes:
                 setattr(profile, field, changes[field])
         self.social_repo.commit()
+        if "avatar_url" in changes and old_avatar_url and old_avatar_url != profile.avatar_url:
+            _delete_local_avatar(old_avatar_url)
         return self.get_profile(user_id)
 
     # ---------- follow ----------
@@ -255,6 +292,7 @@ class SocialService:
             if viewer_id is not None
             else set()
         )
+        avatar_map = self._avatar_map({p.author_id for p in posts})
         return [
             self._post_to_dict(
                 p,
@@ -262,6 +300,8 @@ class SocialService:
                 likes_count=likes_map.get(p.id, 0),
                 comments_count=comments_map.get(p.id, 0),
                 liked_by_me=p.id in liked_ids,
+                author_avatar_url=avatar_map.get(p.author_id),
+                _avatar_fetched=True,
             )
             for p in posts
         ]
@@ -294,9 +334,21 @@ class SocialService:
 
     def get_post_detail(self, post_id: int, viewer_id: int | None = None) -> dict:
         post = self._require_post(post_id)
-        data = self._post_to_dict(post, viewer_id=viewer_id)
+        comments = self.social_repo.list_comments(post.id)
+        avatar_map = self._avatar_map({post.author_id} | {c.author_id for c in comments})
+        data = self._post_to_dict(
+            post,
+            viewer_id=viewer_id,
+            author_avatar_url=avatar_map.get(post.author_id),
+            _avatar_fetched=True,
+        )
         data["comments"] = [
-            self._comment_to_dict(c) for c in self.social_repo.list_comments(post.id)
+            self._comment_to_dict(
+                c,
+                author_avatar_url=avatar_map.get(c.author_id),
+                _avatar_fetched=True,
+            )
+            for c in comments
         ]
         return data
 

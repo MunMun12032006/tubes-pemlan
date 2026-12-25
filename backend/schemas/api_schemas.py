@@ -698,6 +698,7 @@ class ChatRoomOut(BaseModel):
     tournament_id: int | None = None
     team_id: int | None = None
     label: str
+    avatar_url: str | None = None
     is_read_only: bool = False
     created_at: datetime | None = None
 

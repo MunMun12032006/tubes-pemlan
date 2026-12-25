@@ -1,5 +1,6 @@
 import secrets
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 from business_logic.exceptions import (
     BusinessRuleError,
@@ -14,6 +15,17 @@ from models import Team, TeamGuestMember, TeamInvitation, TeamJoinRequest, TeamM
 ACTIVE_TOURNAMENT_STATUSES = ("open", "ongoing")
 REJECT_COOLDOWN = timedelta(hours=24)
 _INVITE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+_TEAM_LOGOS_UPLOAD_DIR = Path(__file__).resolve().parent.parent / "uploads" / "teams"
+
+
+def _delete_local_team_logo(logo_url: str | None) -> None:
+    if not logo_url or not logo_url.startswith("/uploads/teams/") or ".." in logo_url:
+        return
+    clean = logo_url.split("#", 1)[0].split("?", 1)[0]
+    filename = clean.removeprefix("/uploads/teams/")
+    if not filename or "/" in filename or "\\" in filename:
+        return
+    (_TEAM_LOGOS_UPLOAD_DIR / filename).unlink(missing_ok=True)
 
 
 class TeamService:
@@ -236,14 +248,21 @@ class TeamService:
             "joined_at": guest.joined_at,
         }
 
-    def update_logo(self, team_id: int, actor_id: int, logo_url: str | None) -> dict:
+    def assert_can_manage_logo(self, team_id: int, actor_id: int) -> Team:
         team = self._get_team(team_id)
         actor = self.user_repo.get_by_id(actor_id)
         is_admin = actor is not None and actor.role == "admin"
         if team.leader_id != actor_id and not is_admin:
             raise PermissionDeniedError("Hanya kapten tim atau admin yang boleh mengganti logo tim")
+        return team
+
+    def update_logo(self, team_id: int, actor_id: int, logo_url: str | None) -> dict:
+        team = self.assert_can_manage_logo(team_id, actor_id)
+        old_logo_url = team.logo_url
         team.logo_url = logo_url
         self.team_repo.commit()
+        if old_logo_url and old_logo_url != logo_url:
+            _delete_local_team_logo(old_logo_url)
         return self.get_team_detail(team.id, viewer_id=actor_id)
 
     def _check_active_roster_limit(self, team: Team) -> None:

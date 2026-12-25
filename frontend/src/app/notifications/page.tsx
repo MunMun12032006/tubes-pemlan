@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { apiFetch, ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { Toast } from "@/components/Toast";
 import { createBattleHubSocket } from "@/lib/ws";
 import type { NotificationOut } from "@/lib/types";
 
@@ -69,21 +70,16 @@ export default function NotificationsPage() {
   }
 
   return (
-    <div className="space-y-3">
+    <div className="mx-auto max-w-3xl space-y-3">
+      <div className="pointer-events-none fixed right-4 top-20 z-[100] w-[min(22rem,calc(100vw-2rem))]">
+        <Toast type="error" message={error} onClose={setError} />
+      </div>
+
       {items.some((n) => !n.is_read) ? (
         <div className="flex justify-end">
           <button type="button" onClick={markAllRead} className="btn-secondary text-xs">
             Tandai Semua Dibaca
           </button>
-        </div>
-      ) : null}
-
-      {error ? (
-        <div
-          role="alert"
-          className="rounded-md border border-[#FF4655]/40 bg-[#FF4655]/10 px-4 py-3 text-sm text-[#FF858F]"
-        >
-          {error}
         </div>
       ) : null}
 

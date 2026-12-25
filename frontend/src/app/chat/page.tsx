@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
-import { Archive, ArrowLeft, ImagePlus, Lock, Search, Send, X } from "lucide-react";
+import { Archive, ArrowLeft, ImagePlus, Lock, Search, Send, Trophy, X } from "lucide-react";
 import type { Socket } from "socket.io-client";
 import { apiFetch, ApiError, getPublicApiUrl } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
@@ -682,27 +682,40 @@ export default function ChatPage() {
                         key={r.id}
                         type="button"
                         onClick={() => setActiveRoom(r)}
-                        className={`w-full px-4 py-3 text-left transition-colors ${active ? "bg-white/[0.08]" : "hover:bg-white/[0.035]"
+                        className={`flex w-full items-center gap-3 px-4 py-3 text-left transition-colors ${active ? "bg-white/[0.08]" : "hover:bg-white/[0.035]"
                           }`}
                       >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="truncate text-sm font-medium text-[#F4F6F8]">
-                            {cleanRoomLabel(r.label)}
+                        {r.room_type === "team" ? (
+                          <UserAvatar
+                            username={cleanRoomLabel(r.label)}
+                            avatarUrl={r.avatar_url}
+                            size="md"
+                          />
+                        ) : (
+                          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#FBBF24]/15 text-[#FDE68A]">
+                            <Trophy className="h-4 w-4" />
                           </span>
-                          <div className="flex shrink-0 items-center gap-1.5">
-                            {unread > 0 ? (
-                              <span className="inline-flex min-w-[18px] items-center justify-center rounded-full bg-[#FF4655] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-white">
-                                {unread > 99 ? "99+" : unread}
-                              </span>
-                            ) : null}
-                            {r.is_read_only ? (
-                              <Lock className="h-3.5 w-3.5 text-[#FBBF24]" />
-                            ) : null}
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="truncate text-sm font-medium text-[#F4F6F8]">
+                              {cleanRoomLabel(r.label)}
+                            </span>
+                            <div className="flex shrink-0 items-center gap-1.5">
+                              {unread > 0 ? (
+                                <span className="inline-flex min-w-[18px] items-center justify-center rounded-full bg-[#FF4655] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-white">
+                                  {unread > 99 ? "99+" : unread}
+                                </span>
+                              ) : null}
+                              {r.is_read_only ? (
+                                <Lock className="h-3.5 w-3.5 text-[#FBBF24]" />
+                              ) : null}
+                            </div>
                           </div>
-                        </div>
-                        <div className="mt-1 font-mono text-[10px] uppercase tracking-wider text-[#636A75]">
-                          {r.room_type === "team" ? "Tim" : "Turnamen"}
-                          {r.is_read_only ? " · Arsip" : ""}
+                          <div className="mt-0.5 font-mono text-[10px] uppercase tracking-wider text-[#636A75]">
+                            {r.room_type === "team" ? "Tim" : "Turnamen"}
+                            {r.is_read_only ? " · Arsip" : ""}
+                          </div>
                         </div>
                       </button>
                     );
