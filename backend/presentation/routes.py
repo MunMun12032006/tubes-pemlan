@@ -472,6 +472,7 @@ _ALLOWED_IMAGE_EXT = {
 _MAX_EVIDENCE_BYTES = 5 * 1024 * 1024
 _EVIDENCE_DIR = Path(__file__).resolve().parent.parent / "uploads" / "evidence"
 _POSTS_UPLOAD_DIR = Path(__file__).resolve().parent.parent / "uploads" / "posts"
+_CHAT_UPLOAD_DIR = Path(__file__).resolve().parent.parent / "uploads" / "chat"
 
 
 @router.post("/matches/{match_id}/evidence", response_model=MatchEvidenceUploadOut, status_code=201, tags=["Matches"])
@@ -743,11 +744,49 @@ def get_or_create_chat_room(body: ChatRoomCreate,
     )
 
 
+@router.post("/chat/image", status_code=201, tags=["Chat"])
+def upload_chat_image(
+    body: PostImageUploadRequest,
+    request: Request,
+    user: User = Depends(get_current_user),
+):
+    content_type = body.content_type.strip().lower()
+    raw_b64 = body.data_base64.strip()
+    ext = _ALLOWED_IMAGE_EXT.get(content_type)
+    if not ext:
+        raise InvalidInputError("Format file harus berupa gambar (PNG, JPG, WEBP, atau GIF)")
+    if "," in raw_b64 and raw_b64.startswith("data:"):
+        raw_b64 = raw_b64.split(",", 1)[1]
+    try:
+        content = base64.b64decode(raw_b64, validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise InvalidInputError("Data gambar tidak valid") from exc
+    if not content:
+        raise InvalidInputError("File gambar kosong")
+    if len(content) > _MAX_EVIDENCE_BYTES:
+        raise InvalidInputError("Ukuran gambar maksimal 5 MB")
+    _CHAT_UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+    filename = f"c{user.id}_{uuid.uuid4().hex}{ext}"
+    (_CHAT_UPLOAD_DIR / filename).write_bytes(content)
+    _label(request, f"UPLOAD_CHAT_IMAGE user={user.id}")
+    return {"image_url": f"/uploads/chat/{filename}"}
+
+
+@router.get("/chat/search", tags=["Chat"])
+def search_chat_messages(q: str = Query("", max_length=100),
+                         limit: int = Query(20, ge=1, le=50),
+                         user: User = Depends(get_current_user),
+                         svc: ChatService = Depends(get_chat_service)):
+    return svc.search_messages(user.id, q, limit)
+
+
 @router.get("/chat/rooms/{room_id}/messages", response_model=list[ChatMessageOut], tags=["Chat"])
-def get_room_messages(room_id: int, limit: int = Query(50, ge=1, le=200),
+def get_room_messages(room_id: int,
+                      limit: int = Query(50, ge=1, le=200),
+                      offset: int = Query(0, ge=0),
                       user: User = Depends(get_current_user),
                       svc: ChatService = Depends(get_chat_service)):
-    return svc.list_room_messages(room_id, user.id, limit)
+    return svc.list_room_messages(room_id, user.id, limit, offset)
 
 
 @router.post("/chat/rooms/{room_id}/messages", response_model=ChatMessageOut, status_code=201, tags=["Chat"])

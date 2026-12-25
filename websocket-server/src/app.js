@@ -233,6 +233,20 @@ function createRealtimeServer(options = {}) {
       return reply(ack, { ok: false, error: "Room tidak valid" });
     });
 
+    socket.on("chat_typing", (data) => {
+      const wsRoom = data && data.wsRoom;
+      const roomId = validId(data && data.roomId);
+      if (!socket.data.user || !roomId || typeof wsRoom !== "string" || !ROOM_PATTERN.test(wsRoom)) {
+        return;
+      }
+      if (!socket.rooms.has(wsRoom)) return;
+      socket.to(wsRoom).emit("chat_typing", {
+        room_id: roomId,
+        user_id: socket.data.user.id,
+        username: socket.data.user.username,
+      });
+    });
+
     socket.on("room_chat_send", async (data, ack) => {
       const roomId = validId(data && data.roomId);
       const wsRoom = data && data.wsRoom;

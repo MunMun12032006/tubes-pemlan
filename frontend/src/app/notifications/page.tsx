@@ -70,16 +70,7 @@ export default function NotificationsPage() {
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-white/[0.07] pb-5">
-        <div className="space-y-1">
-          <div className="font-mono text-[11px] uppercase tracking-[0.14em] text-[#636A75]">
-            Activity Inbox
-          </div>
-          <h1 className="text-2xl font-semibold tracking-tight text-[#F4F6F8]">Notifikasi</h1>
-          <p className="text-sm text-[#9A9FA8]">
-            Update turnamen, tim, verifikasi match, dan interaksi sosial.
-          </p>
-        </div>
+      <div className="flex justify-end">
         <button type="button" onClick={markAllRead} className="btn-secondary text-xs">
           Tandai Semua Dibaca
         </button>

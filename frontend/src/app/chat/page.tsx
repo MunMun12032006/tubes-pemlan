@@ -1,36 +1,112 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
-import { Lock, Send } from "lucide-react";
+import { Archive, ArrowLeft, ImagePlus, Lock, Search, Send, Users, X } from "lucide-react";
 import type { Socket } from "socket.io-client";
-import { apiFetch, ApiError } from "@/lib/api";
+import { apiFetch, ApiError, getPublicApiUrl } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { createBattleHubSocket } from "@/lib/ws";
+import { Toast } from "@/components/Toast";
 import type { ChatMessageOut, ChatRoomOut } from "@/lib/types";
 
+const MAX_LENGTH = 500;
+const PAGE_SIZE = 50;
+const IMG_TOKEN_RE = /^\[\[img:(\/uploads\/chat\/[A-Za-z0-9_.-]+)\]\]\n?/;
+
+type RoomFilter = "all" | "team" | "tournament";
+
+interface ChatSearchHit {
+  id: number;
+  room_id: number;
+  room_label: string;
+  room_type: string;
+  sender_id: number;
+  sender_username: string;
+  content: string;
+  created_at?: string | null;
+}
+
 function roomTargetId(room: ChatRoomOut): number | null {
-  if (room.room_type === "match") return room.match_id ?? null;
   if (room.room_type === "tournament") return room.tournament_id ?? null;
   if (room.room_type === "team") return room.team_id ?? null;
   return null;
 }
 
+function parseChatMessage(raw: string): { imageUrl: string | null; text: string } {
+  const m = raw.match(IMG_TOKEN_RE);
+  if (!m) return { imageUrl: null, text: raw };
+  return {
+    imageUrl: `${getPublicApiUrl()}${m[1]}`,
+    text: raw.slice(m[0].length).trim(),
+  };
+}
+
 export default function ChatPage() {
   const { user, token } = useAuth();
   const socketRef = useRef<Socket | null>(null);
+  const joinedWsRoomRef = useRef<string | null>(null);
+  const activeRoomIdRef = useRef<number | null>(null);
+  const messagesEndRef = useRef<HTMLDivElement | null>(null);
+  const typingTimerRef = useRef<Record<number, number>>({});
+  const lastTypingEmitRef = useRef<number>(0);
+
   const [rooms, setRooms] = useState<ChatRoomOut[]>([]);
   const [activeRoom, setActiveRoom] = useState<ChatRoomOut | null>(null);
   const [messages, setMessages] = useState<ChatMessageOut[]>([]);
+  const [hasMoreMessages, setHasMoreMessages] = useState(false);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const [unreadMap, setUnreadMap] = useState<Record<number, number>>({});
+  const [onlineUsers, setOnlineUsers] = useState<number>(0);
+  const [typingUsers, setTypingUsers] = useState<Record<number, string>>({});
+
+  const [roomFilter, setRoomFilter] = useState<RoomFilter>("all");
+  const [roomSearch, setRoomSearch] = useState("");
+  const [messageHits, setMessageHits] = useState<ChatSearchHit[]>([]);
+  const [searchingMessages, setSearchingMessages] = useState(false);
+  const [showArchived, setShowArchived] = useState(false);
+  const [highlightedMsgId, setHighlightedMsgId] = useState<number | null>(null);
+
   const [content, setContent] = useState("");
+  const [selectedImage, setSelectedImage] = useState<{
+    content_type: string;
+    data_base64: string;
+  } | null>(null);
+  const [sending, setSending] = useState(false);
+  const [lightboxImage, setLightboxImage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    activeRoomIdRef.current = activeRoom?.id ?? null;
+  }, [activeRoom?.id]);
+
+  const scrollToBottom = useCallback((behavior: ScrollBehavior = "smooth") => {
+    window.requestAnimationFrame(() => {
+      messagesEndRef.current?.scrollIntoView({ behavior, block: "end" });
+    });
+  }, []);
+
+  const bumpRoomToTop = useCallback((roomId: number) => {
+    setRooms((prev) => {
+      const idx = prev.findIndex((r) => r.id === roomId);
+      if (idx <= 0) return prev;
+      const next = [...prev];
+      const [item] = next.splice(idx, 1);
+      next.unshift(item);
+      return next;
+    });
+  }, []);
 
   const loadRooms = useCallback(async () => {
     if (!user) return;
     try {
       const list = await apiFetch<ChatRoomOut[]>("/api/chat/rooms");
-      setRooms(list);
-      setActiveRoom((prev) => prev ?? list[0] ?? null);
+      const filtered = list.filter((r) => r.room_type !== "match");
+      setRooms(filtered);
+      setActiveRoom((prev) => {
+        if (prev && filtered.some((r) => r.id === prev.id)) return prev;
+        return filtered.find((r) => !r.is_read_only) ?? filtered[0] ?? null;
+      });
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Gagal memuat daftar chat room.");
     }
@@ -41,23 +117,130 @@ export default function ChatPage() {
   }, [loadRooms]);
 
   useEffect(() => {
-    if (!activeRoom || !user) return;
-    let mounted = true;
-    apiFetch<ChatMessageOut[]>(`/api/chat/rooms/${activeRoom.id}/messages?limit=50`)
-      .then((msgs) => {
-        if (mounted) setMessages(msgs);
-      })
-      .catch((err) => {
-        if (mounted) setError(err instanceof ApiError ? err.message : "Gagal memuat pesan.");
-      });
+    const q = roomSearch.trim();
+    if (!q || !user) {
+      setMessageHits([]);
+      setSearchingMessages(false);
+      return;
+    }
+    let stale = false;
+    setSearchingMessages(true);
+    const timer = window.setTimeout(async () => {
+      try {
+        const res = await apiFetch<ChatSearchHit[]>(
+          `/api/chat/search?q=${encodeURIComponent(q)}&limit=20`
+        );
+        if (!stale) setMessageHits(res);
+      } catch {
+        if (!stale) setMessageHits([]);
+      } finally {
+        if (!stale) setSearchingMessages(false);
+      }
+    }, 250);
+    return () => {
+      stale = true;
+      window.clearTimeout(timer);
+    };
+  }, [roomSearch, user]);
 
+  // Satu koneksi Socket.IO persisten untuk seluruh sesi halaman Chat.
+  useEffect(() => {
+    if (!user) return;
     const socket = createBattleHubSocket(token);
     socketRef.current = socket;
+
+    const handleInit = (data?: { unique_users?: number; online?: number }) => {
+      setOnlineUsers(data?.unique_users ?? data?.online ?? 0);
+    };
+    const handleOnline = (data?: { unique_users?: number; count?: number }) => {
+      setOnlineUsers(data?.unique_users ?? data?.count ?? 0);
+    };
+    const handleChatMessage = (msg: ChatMessageOut) => {
+      bumpRoomToTop(msg.room_id);
+      if (msg.room_id === activeRoomIdRef.current) {
+        setMessages((prev) => {
+          if (prev.some((m) => m.id === msg.id)) return prev;
+          return [...prev, msg];
+        });
+        scrollToBottom("smooth");
+      } else {
+        setUnreadMap((prev) => ({
+          ...prev,
+          [msg.room_id]: (prev[msg.room_id] ?? 0) + 1,
+        }));
+      }
+    };
+    const handleTyping = (data?: { room_id?: number; user_id?: number; username?: string }) => {
+      if (!data?.room_id || !data.user_id || !data.username) return;
+      if (data.user_id === user.id || data.room_id !== activeRoomIdRef.current) return;
+      const uid = data.user_id;
+      setTypingUsers((prev) => ({ ...prev, [uid]: data.username! }));
+      if (typingTimerRef.current[uid]) {
+        window.clearTimeout(typingTimerRef.current[uid]);
+      }
+      typingTimerRef.current[uid] = window.setTimeout(() => {
+        setTypingUsers((prev) => {
+          const next = { ...prev };
+          delete next[uid];
+          return next;
+        });
+      }, 2500);
+    };
+
+    socket.on("init", handleInit);
+    socket.on("online_count", handleOnline);
+    socket.on("chat_message", handleChatMessage);
+    socket.on("chat_typing", handleTyping);
+
+    const timers = typingTimerRef.current;
+    return () => {
+      Object.values(timers).forEach((t) => window.clearTimeout(t));
+      socket.off("init", handleInit);
+      socket.off("online_count", handleOnline);
+      socket.off("chat_message", handleChatMessage);
+      socket.off("chat_typing", handleTyping);
+      socket.disconnect();
+      socketRef.current = null;
+      joinedWsRoomRef.current = null;
+    };
+  }, [user, token, bumpRoomToTop, scrollToBottom]);
+
+  // Ganti channel cukup leave/join room pada socket yang sama.
+  useEffect(() => {
+    if (!activeRoom || !user) return;
+    let mounted = true;
+    setTypingUsers({});
+    setUnreadMap((prev) => {
+      if (!prev[activeRoom.id]) return prev;
+      const next = { ...prev };
+      delete next[activeRoom.id];
+      return next;
+    });
+
+    apiFetch<ChatMessageOut[]>(
+      `/api/chat/rooms/${activeRoom.id}/messages?limit=${PAGE_SIZE}&offset=0`
+    )
+      .then((msgs) => {
+        if (!mounted) return;
+        setMessages(msgs);
+        setHasMoreMessages(msgs.length === PAGE_SIZE);
+        scrollToBottom("auto");
+      })
+      .catch((err) => {
+        if (mounted) {
+          setError(err instanceof ApiError ? err.message : "Gagal memuat pesan.");
+        }
+      });
+
+    const socket = socketRef.current;
     const targetId = roomTargetId(activeRoom);
-    let joinedWsRoom: string | null = null;
 
     const joinActive = () => {
-      if (!targetId) return;
+      if (!socket || !targetId) return;
+      if (joinedWsRoomRef.current) {
+        socket.emit("leave_chat_room", joinedWsRoomRef.current);
+        joinedWsRoomRef.current = null;
+      }
       socket.emit(
         "join_chat_room",
         { roomType: activeRoom.room_type, targetId },
@@ -67,55 +250,138 @@ export default function ChatPage() {
             setError(ack?.error || "Gagal bergabung ke chat room.");
             return;
           }
-          joinedWsRoom = ack.wsRoom ?? null;
+          joinedWsRoomRef.current = ack.wsRoom ?? null;
         }
       );
     };
 
-    if (targetId) {
+    if (socket && targetId) {
       socket.on("connect", joinActive);
       if (socket.connected) joinActive();
     }
-    socket.on("chat_message", (msg: ChatMessageOut) => {
-      if (msg.room_id === activeRoom.id) {
-        setMessages((prev) =>
-          prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]
-        );
-      }
-    });
 
     return () => {
       mounted = false;
-      if (joinedWsRoom) {
-        socket.emit("leave_chat_room", joinedWsRoom);
+      if (socket && targetId) {
+        socket.off("connect", joinActive);
       }
-      socket.disconnect();
-      socketRef.current = null;
+      if (socket && joinedWsRoomRef.current) {
+        socket.emit("leave_chat_room", joinedWsRoomRef.current);
+        joinedWsRoomRef.current = null;
+      }
     };
-  }, [activeRoom, user, token]);
+  }, [activeRoom, user, scrollToBottom]);
+
+  async function handleLoadOlder() {
+    if (!activeRoom || loadingOlder || !hasMoreMessages) return;
+    setLoadingOlder(true);
+    try {
+      const older = await apiFetch<ChatMessageOut[]>(
+        `/api/chat/rooms/${activeRoom.id}/messages?limit=${PAGE_SIZE}&offset=${messages.length}`
+      );
+      setMessages((prev) => {
+        const seen = new Set(prev.map((m) => m.id));
+        return [...older.filter((m) => !seen.has(m.id)), ...prev];
+      });
+      setHasMoreMessages(older.length === PAGE_SIZE);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Gagal memuat pesan lama.");
+    } finally {
+      setLoadingOlder(false);
+    }
+  }
+
+  function handleSelectImage(file: File | null) {
+    if (!file) return;
+    if (!file.type.startsWith("image/")) {
+      setError("File harus berupa gambar (PNG, JPG, WEBP, atau GIF).");
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setError("Ukuran gambar maksimal 5 MB.");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") {
+        setSelectedImage({
+          content_type: file.type,
+          data_base64: reader.result,
+        });
+      }
+    };
+    reader.onerror = () => setError("Gagal membaca file gambar.");
+    reader.readAsDataURL(file);
+  }
+
+  function emitTyping() {
+    const socket = socketRef.current;
+    const wsRoom = joinedWsRoomRef.current;
+    if (!socket || !wsRoom || !activeRoom) return;
+    const now = Date.now();
+    if (now - lastTypingEmitRef.current < 1200) return;
+    lastTypingEmitRef.current = now;
+    socket.emit("chat_typing", { wsRoom, roomId: activeRoom.id });
+  }
 
   async function handleSend(e: FormEvent) {
     e.preventDefault();
-    if (!activeRoom || !content.trim()) return;
+    if (!activeRoom || sending || activeRoom.is_read_only) return;
+    if (!content.trim() && !selectedImage) return;
     setError(null);
+    setSending(true);
     try {
-      const sent = await apiFetch<ChatMessageOut>(`/api/chat/rooms/${activeRoom.id}/messages`, {
-        method: "POST",
-        body: JSON.stringify({ content: content.trim() }),
-      });
+      let payload = content.trim();
+      if (selectedImage) {
+        const up = await apiFetch<{ image_url: string }>("/api/chat/image", {
+          method: "POST",
+          body: JSON.stringify(selectedImage),
+        });
+        const prefix = `[[img:${up.image_url}]]`;
+        payload = payload ? `${prefix}\n${payload}` : prefix;
+      }
+      const sent = await apiFetch<ChatMessageOut>(
+        `/api/chat/rooms/${activeRoom.id}/messages`,
+        {
+          method: "POST",
+          body: JSON.stringify({ content: payload.slice(0, MAX_LENGTH) }),
+        }
+      );
       setContent("");
+      setSelectedImage(null);
+      bumpRoomToTop(activeRoom.id);
       setMessages((prev) => (prev.some((m) => m.id === sent.id) ? prev : [...prev, sent]));
+      scrollToBottom("smooth");
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Gagal mengirim pesan.");
+    } finally {
+      setSending(false);
     }
   }
+
+  const visibleRooms = useMemo(() => {
+    const q = roomSearch.trim().toLowerCase();
+    return rooms.filter((r) => {
+      if (!showArchived && r.is_read_only) return false;
+      if (roomFilter !== "all" && r.room_type !== roomFilter) return false;
+      if (q && !r.label.toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }, [rooms, showArchived, roomFilter, roomSearch]);
+
+  const archivedCount = useMemo(
+    () => rooms.filter((r) => r.is_read_only).length,
+    [rooms]
+  );
+
+  const typingList = Object.values(typingUsers);
 
   if (!user) {
     return (
       <div className="surface-panel mx-auto max-w-md space-y-3 p-8 text-center">
-        <h1 className="text-lg font-semibold text-[#F4F6F8]">Multi-Room Chat</h1>
+        <h1 className="text-lg font-semibold text-[#F4F6F8]">Chat</h1>
         <p className="text-sm text-[#9A9FA8]">
-          Masuk terlebih dahulu untuk mengakses ruang obrolan match, turnamen, dan tim.
+          Masuk untuk mulai mengobrol dengan tim dan peserta turnamen.
         </p>
         <Link href="/auth/login" className="btn-primary text-xs">
           Masuk Akun
@@ -126,92 +392,275 @@ export default function ChatPage() {
 
   return (
     <div className="space-y-5">
-      <div className="border-b border-white/[0.07] pb-4">
-        <div className="font-mono text-[11px] uppercase tracking-[0.14em] text-[#636A75]">
-          Socket.IO Channels
-        </div>
-        <h1 className="mt-1 text-2xl font-semibold tracking-tight text-[#F4F6F8]">
-          Chat Multi-Room
-        </h1>
-        <p className="text-sm text-[#9A9FA8]">
-          Rate limit 5 pesan / 10 detik. Ruang match terkunci otomatis setelah hasil diverifikasi.
-        </p>
+      <div className="pointer-events-none fixed right-4 top-20 z-[100] flex w-[min(22rem,calc(100vw-2rem))] flex-col gap-2">
+        <Toast type="error" message={error} onClose={setError} />
       </div>
 
-      {error ? (
-        <div
-          role="alert"
-          className="rounded-md border border-[#FF4655]/40 bg-[#FF4655]/10 px-4 py-3 text-sm text-[#FF858F]"
-        >
-          {error}
+      <div className="flex justify-end">
+        <div className="inline-flex items-center gap-1.5 rounded-full border border-[#34D399]/25 bg-[#34D399]/10 px-3 py-1 font-mono text-xs text-[#A7F3D0]">
+          <span className="h-2 w-2 rounded-full bg-[#34D399]" />
+          <Users className="h-3.5 w-3.5" />
+          <span className="tabular-nums">{onlineUsers} online</span>
         </div>
-      ) : null}
+      </div>
 
-      <div className="surface-panel grid min-h-[520px] overflow-hidden lg:grid-cols-12">
+      <div className="surface-panel grid h-[620px] overflow-hidden lg:grid-cols-12">
         {/* Room Sidebar */}
-        <div className="border-b border-white/[0.08] bg-white/[0.02] lg:col-span-4 lg:border-b-0 lg:border-r">
-          <div className="border-b border-white/[0.06] px-4 py-3 font-mono text-[11px] uppercase tracking-wider text-[#636A75]">
-            Channels ({rooms.length})
-          </div>
-          <div className="max-h-[460px] divide-y divide-white/[0.05] overflow-auto">
-            {rooms.length === 0 ? (
-              <p className="p-4 text-xs text-[#636A75]">Belum ada room yang bisa diakses.</p>
+        <div className="flex min-h-0 flex-col border-b border-white/[0.08] bg-white/[0.015] lg:col-span-4 lg:border-b-0 lg:border-r">
+          <div className="space-y-2.5 border-b border-white/[0.07] p-3">
+            {showArchived && !roomSearch.trim() ? (
+              <button
+                type="button"
+                onClick={() => setShowArchived(false)}
+                className="flex w-full items-center gap-2 rounded-lg px-1 py-1 text-sm font-semibold text-[#F4F6F8] hover:bg-white/[0.05]"
+              >
+                <ArrowLeft className="h-4 w-4 text-[#9A9FA8]" />
+                <span>Diarsipkan</span>
+                <span className="ml-auto font-mono text-xs text-[#636A75]">{archivedCount}</span>
+              </button>
             ) : (
-              rooms.map((r) => {
-                const active = activeRoom?.id === r.id;
-                return (
-                  <button
-                    key={r.id}
-                    type="button"
-                    onClick={() => setActiveRoom(r)}
-                    className={`w-full px-4 py-3 text-left transition-colors ${
-                      active ? "bg-white/[0.06]" : "hover:bg-white/[0.03]"
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="truncate text-sm font-medium text-[#F4F6F8]">
-                        {r.label}
-                      </span>
-                      {r.is_read_only ? (
-                        <Lock className="h-3.5 w-3.5 shrink-0 text-[#FBBF24]" />
+              <>
+                <div className="relative">
+                  <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#636A75]" />
+                  <input
+                    type="text"
+                    value={roomSearch}
+                    onChange={(e) => setRoomSearch(e.target.value)}
+                    placeholder="Cari chat atau channel..."
+                    className="w-full rounded-lg border border-white/[0.09] bg-white/[0.04] py-1.5 pl-9 pr-3 text-xs text-[#F4F6F8] placeholder-[#636A75] focus:border-white/[0.2] focus:outline-none"
+                  />
+                </div>
+                {!roomSearch.trim() ? (
+                  <div className="flex flex-wrap items-center gap-1">
+                    {(
+                      [
+                        ["all", "Semua"],
+                        ["team", "Tim"],
+                        ["tournament", "Turnamen"],
+                      ] as const
+                    ).map(([key, label]) => (
+                      <button
+                        key={key}
+                        type="button"
+                        onClick={() => setRoomFilter(key)}
+                        className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors ${roomFilter === key
+                          ? "border-white/[0.22] bg-white/[0.1] text-[#F4F6F8]"
+                          : "border-white/[0.07] bg-white/[0.02] text-[#9A9FA8] hover:text-[#F4F6F8]"
+                          }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
+              </>
+            )}
+          </div>
+
+          <div className="min-h-0 flex-1 overflow-y-auto">
+            {roomSearch.trim() ? (
+              <div className="divide-y divide-white/[0.05]">
+                {(() => {
+                  const q = roomSearch.trim().toLowerCase();
+                  const matchedChannels = rooms.filter((r) =>
+                    r.label.toLowerCase().includes(q)
+                  );
+                  return (
+                    <>
+                      {matchedChannels.length > 0 ? (
+                        <div>
+                          <div className="px-4 py-2 font-mono text-[10px] font-semibold uppercase tracking-wider text-[#636A75]">
+                            Channel ({matchedChannels.length})
+                          </div>
+                          <div className="divide-y divide-white/[0.04]">
+                            {matchedChannels.map((r) => (
+                              <button
+                                key={r.id}
+                                type="button"
+                                onClick={() => setActiveRoom(r)}
+                                className={`w-full px-4 py-2.5 text-left transition-colors ${activeRoom?.id === r.id ? "bg-white/[0.08]" : "hover:bg-white/[0.035]"
+                                  }`}
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="truncate text-sm font-medium text-[#F4F6F8]">
+                                    {r.label}
+                                  </span>
+                                  {r.is_read_only ? (
+                                    <Lock className="h-3.5 w-3.5 shrink-0 text-[#FBBF24]" />
+                                  ) : null}
+                                </div>
+                                <div className="mt-0.5 font-mono text-[10px] uppercase text-[#636A75]">
+                                  {r.room_type === "team" ? "Tim" : "Turnamen"}
+                                  {r.is_read_only ? " · Arsip" : ""}
+                                </div>
+                              </button>
+                            ))}
+                          </div>
+                        </div>
                       ) : null}
-                    </div>
-                    <div className="mt-1 font-mono text-[10px] uppercase tracking-wider text-[#636A75]">
-                      {r.room_type}
-                      {r.is_read_only ? " · Read-Only" : ""}
-                    </div>
+
+                      <div>
+                        <div className="px-4 py-2 font-mono text-[10px] font-semibold uppercase tracking-wider text-[#636A75]">
+                          Pesan {searchingMessages ? "..." : `(${messageHits.length})`}
+                        </div>
+                        {!searchingMessages && messageHits.length === 0 ? (
+                          <p className="px-4 pb-3 text-xs text-[#636A75]">
+                            Tidak ada riwayat chat yang cocok.
+                          </p>
+                        ) : (
+                          <div className="divide-y divide-white/[0.04]">
+                            {messageHits.map((hit) => {
+                              const parsed = parseChatMessage(hit.content);
+                              return (
+                                <button
+                                  key={`hit-${hit.id}`}
+                                  type="button"
+                                  onClick={() => {
+                                    const target = rooms.find((r) => r.id === hit.room_id);
+                                    if (target) {
+                                      setActiveRoom(target);
+                                      setHighlightedMsgId(hit.id);
+                                      window.setTimeout(() => setHighlightedMsgId(null), 2200);
+                                    }
+                                  }}
+                                  className="w-full px-4 py-2.5 text-left transition-colors hover:bg-white/[0.04]"
+                                >
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="truncate text-xs font-semibold text-[#CBD2DC]">
+                                      {hit.room_label}
+                                    </span>
+                                    {hit.created_at ? (
+                                      <span className="shrink-0 font-mono text-[10px] text-[#636A75]">
+                                        {new Date(hit.created_at).toLocaleDateString("id-ID", {
+                                          day: "2-digit",
+                                          month: "short",
+                                        })}
+                                      </span>
+                                    ) : null}
+                                  </div>
+                                  <p className="mt-0.5 truncate text-xs text-[#9A9FA8]">
+                                    <span className="text-[#CBD2DC]">{hit.sender_username}:</span>{" "}
+                                    {parsed.text || (parsed.imageUrl ? "[Gambar]" : hit.content)}
+                                  </p>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    </>
+                  );
+                })()}
+              </div>
+            ) : (
+              <div className="divide-y divide-white/[0.05]">
+                {!showArchived && archivedCount > 0 ? (
+                  <button
+                    type="button"
+                    onClick={() => setShowArchived(true)}
+                    className="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-white/[0.04]"
+                  >
+                    <Archive className="h-4 w-4 shrink-0 text-[#CBD2DC]" />
+                    <span className="text-[14px] font-small text-[#CBD2DC]">Diarsipkan</span>
+                    <span className="ml-auto font-mono text-xs text-[#CBD2DC]">
+                      {archivedCount}
+                    </span>
                   </button>
-                );
-              })
+                ) : null}
+
+                {(() => {
+                  const list = showArchived
+                    ? rooms.filter((r) => r.is_read_only)
+                    : visibleRooms.filter((r) => !r.is_read_only);
+                  if (list.length === 0) {
+                    return (
+                      <p className="p-4 text-xs text-[#636A75]">
+                        {showArchived
+                          ? "Belum ada channel yang diarsipkan."
+                          : "Tidak ada channel aktif."}
+                      </p>
+                    );
+                  }
+                  return list.map((r) => {
+                    const active = activeRoom?.id === r.id;
+                    const unread = unreadMap[r.id] ?? 0;
+                    return (
+                      <button
+                        key={r.id}
+                        type="button"
+                        onClick={() => setActiveRoom(r)}
+                        className={`w-full px-4 py-3 text-left transition-colors ${active ? "bg-white/[0.08]" : "hover:bg-white/[0.035]"
+                          }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="truncate text-sm font-medium text-[#F4F6F8]">
+                            {r.label}
+                          </span>
+                          <div className="flex shrink-0 items-center gap-1.5">
+                            {unread > 0 ? (
+                              <span className="inline-flex min-w-[18px] items-center justify-center rounded-full bg-[#FF4655] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-white">
+                                {unread > 99 ? "99+" : unread}
+                              </span>
+                            ) : null}
+                            {r.is_read_only ? (
+                              <Lock className="h-3.5 w-3.5 text-[#FBBF24]" />
+                            ) : null}
+                          </div>
+                        </div>
+                        <div className="mt-1 font-mono text-[10px] uppercase tracking-wider text-[#636A75]">
+                          {r.room_type === "team" ? "Tim" : "Turnamen"}
+                          {r.is_read_only ? " · Arsip" : ""}
+                        </div>
+                      </button>
+                    );
+                  });
+                })()}
+              </div>
             )}
           </div>
         </div>
 
         {/* Message Pane */}
-        <div className="flex flex-col lg:col-span-8">
+        <div className="flex min-h-0 flex-col lg:col-span-8">
           {activeRoom ? (
             <>
-              <div className="flex items-center justify-between border-b border-white/[0.07] px-5 py-3">
-                <div>
-                  <h2 className="text-sm font-semibold text-[#F4F6F8]">{activeRoom.label}</h2>
+              <div className="flex shrink-0 items-center justify-between border-b border-white/[0.07] bg-white/[0.02] px-5 py-3">
+                <div className="min-w-0">
+                  <h2 className="truncate text-sm font-semibold text-[#F4F6F8]">
+                    {activeRoom.label}
+                  </h2>
                   <span className="font-mono text-[10px] uppercase tracking-wider text-[#636A75]">
-                    {activeRoom.room_type} channel
+                    {activeRoom.room_type === "team" ? "Channel Tim" : "Lobby Turnamen"}
                   </span>
                 </div>
                 {activeRoom.is_read_only ? (
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-[#FBBF24]/30 bg-[#FBBF24]/10 px-2.5 py-0.5 font-mono text-[11px] text-[#FDE68A]">
+                  <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-[#FBBF24]/30 bg-[#FBBF24]/10 px-2.5 py-0.5 font-mono text-[11px] text-[#FDE68A]">
                     <Lock className="h-3 w-3" />
                     Read-Only
                   </span>
                 ) : null}
               </div>
 
-              <div className="flex-1 space-y-2.5 overflow-auto p-5">
+              <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-5">
+                {hasMoreMessages ? (
+                  <div className="flex justify-center pb-1">
+                    <button
+                      type="button"
+                      disabled={loadingOlder}
+                      onClick={() => void handleLoadOlder()}
+                      className="rounded-full border border-white/[0.1] bg-white/[0.04] px-3 py-1 text-[11px] text-[#CBD2DC] hover:bg-white/[0.08] disabled:opacity-50"
+                    >
+                      {loadingOlder ? "Memuat..." : "Muat pesan lama"}
+                    </button>
+                  </div>
+                ) : null}
+
                 {messages.length === 0 ? (
                   <p className="text-sm text-[#636A75]">Belum ada pesan di channel ini.</p>
                 ) : (
                   messages.map((m) => {
                     const isMe = m.sender_id === user.id;
+                    const parsed = parseChatMessage(m.content);
                     return (
                       <div
                         key={m.id}
@@ -221,49 +670,133 @@ export default function ChatPage() {
                           <span>{m.sender_username}</span>
                           <span>
                             {m.created_at
-                              ? new Date(m.created_at).toLocaleTimeString("id-ID")
+                              ? new Date(m.created_at).toLocaleTimeString("id-ID", {
+                                hour: "2-digit",
+                                minute: "2-digit",
+                              })
                               : ""}
                           </span>
                         </div>
                         <div
-                          className={`max-w-[80%] rounded-md border px-3.5 py-2 text-sm ${
-                            isMe
-                              ? "border-white/[0.14] bg-white/[0.08] text-[#F4F6F8]"
-                              : "border-white/[0.07] bg-[#11141A] text-[#D4D8DF]"
-                          }`}
+                          className={`max-w-[78%] space-y-2 rounded-2xl border px-3.5 py-2 text-sm ${isMe
+                            ? "border-white/[0.15] bg-white/[0.1] text-[#F4F6F8]"
+                            : "border-white/[0.08] bg-white/[0.04] text-[#D4D8DF]"
+                            }`}
                         >
-                          {m.content}
+                          {parsed.imageUrl ? (
+                            /* eslint-disable-next-line @next/next/no-img-element */
+                            <img
+                              src={parsed.imageUrl}
+                              alt="Gambar chat"
+                              onClick={() => setLightboxImage(parsed.imageUrl)}
+                              className="max-h-64 w-auto max-w-full cursor-zoom-in rounded-lg object-contain"
+                            />
+                          ) : null}
+                          {parsed.text ? (
+                            <p className="whitespace-pre-line break-words">{parsed.text}</p>
+                          ) : null}
                         </div>
                       </div>
                     );
                   })
                 )}
+                <div ref={messagesEndRef} />
               </div>
+
+              {typingList.length > 0 ? (
+                <div className="px-5 pb-1 text-[11px] italic text-[#9A9FA8]">
+                  {typingList.join(", ")} sedang mengetik...
+                </div>
+              ) : null}
 
               <form
                 onSubmit={handleSend}
-                className="flex gap-2 border-t border-white/[0.07] bg-[#090B0E] p-3"
+                className="shrink-0 space-y-2 border-t border-white/[0.07] bg-white/[0.02] p-3"
               >
-                <input
-                  type="text"
-                  disabled={activeRoom.is_read_only}
-                  value={content}
-                  onChange={(e) => setContent(e.target.value)}
-                  placeholder={
-                    activeRoom.is_read_only
-                      ? "Channel berstatus read-only"
-                      : "Tulis pesan (maks 500 karakter)..."
-                  }
-                  className="input-field"
-                />
-                <button
-                  type="submit"
-                  disabled={activeRoom.is_read_only}
-                  className="btn-primary shrink-0 px-3.5 text-xs"
-                >
-                  <Send className="h-3.5 w-3.5" />
-                  Kirim
-                </button>
+                {selectedImage ? (
+                  <div className="relative inline-block overflow-hidden rounded-lg border border-white/[0.12] bg-white/[0.04]">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={selectedImage.data_base64}
+                      alt="Pratinjau gambar"
+                      className="max-h-28 w-auto object-contain"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setSelectedImage(null)}
+                      aria-label="Hapus gambar"
+                      className="absolute right-1 top-1 rounded-full bg-black/75 p-1 text-white hover:bg-black"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </div>
+                ) : null}
+
+                <div className="flex items-center gap-2">
+                  <label
+                    title="Kirim Gambar"
+                    aria-label="Kirim Gambar"
+                    className={`inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full border border-white/[0.1] bg-white/[0.04] text-[#34D399] transition-colors hover:bg-white/[0.08] ${activeRoom.is_read_only ? "pointer-events-none opacity-40" : ""
+                      }`}
+                  >
+                    <ImagePlus className="h-4 w-4" />
+                    <input
+                      type="file"
+                      accept="image/*"
+                      disabled={activeRoom.is_read_only}
+                      className="sr-only"
+                      onChange={(e) => {
+                        handleSelectImage(e.target.files?.[0] ?? null);
+                        e.target.value = "";
+                      }}
+                    />
+                  </label>
+                  <div className="relative flex-1">
+                    <input
+                      type="text"
+                      maxLength={MAX_LENGTH}
+                      disabled={activeRoom.is_read_only}
+                      value={content}
+                      onChange={(e) => {
+                        setContent(e.target.value);
+                        emitTyping();
+                      }}
+                      onPaste={(e) => {
+                        if (activeRoom.is_read_only) return;
+                        const items = Array.from(e.clipboardData?.items ?? []);
+                        const imgItem = items.find((it) => it.type.startsWith("image/"));
+                        const file = imgItem?.getAsFile() ?? null;
+                        if (file) {
+                          e.preventDefault();
+                          handleSelectImage(file);
+                        }
+                      }}
+                      placeholder={
+                        activeRoom.is_read_only
+                          ? "Channel berstatus arsip (read-only)"
+                          : "Tulis pesan..."
+                      }
+                      className="w-full rounded-full border border-white/[0.1] bg-white/[0.04] px-4 py-2 pr-14 text-sm text-[#F4F6F8] placeholder-[#636A75] focus:border-white/[0.22] focus:outline-none disabled:opacity-50"
+                    />
+                    {content.length > 400 ? (
+                      <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 font-mono text-[10px] text-[#9A9FA8]">
+                        {content.length}/{MAX_LENGTH}
+                      </span>
+                    ) : null}
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={
+                      activeRoom.is_read_only ||
+                      sending ||
+                      (!content.trim() && !selectedImage)
+                    }
+                    className="btn-primary h-9 shrink-0 rounded-full px-4 text-xs disabled:opacity-50"
+                  >
+                    <Send className="h-3.5 w-3.5" />
+                    Kirim
+                  </button>
+                </div>
               </form>
             </>
           ) : (
@@ -273,6 +806,33 @@ export default function ChatPage() {
           )}
         </div>
       </div>
+
+      {/* Image Lightbox Modal */}
+      {lightboxImage ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Pratinjau gambar chat"
+          onClick={() => setLightboxImage(null)}
+          className="fixed inset-0 z-[100] flex items-center justify-center bg-black/85 p-4 backdrop-blur-sm"
+        >
+          <button
+            type="button"
+            onClick={() => setLightboxImage(null)}
+            aria-label="Tutup gambar"
+            className="absolute right-4 top-4 rounded-full bg-white/10 p-2 text-white hover:bg-white/20"
+          >
+            <X className="h-5 w-5" />
+          </button>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={lightboxImage}
+            alt="Gambar penuh"
+            onClick={(e) => e.stopPropagation()}
+            className="max-h-[90vh] max-w-[92vw] rounded-xl object-contain shadow-2xl"
+          />
+        </div>
+      ) : null}
     </div>
   );
 }
