@@ -80,6 +80,25 @@ function getCaretCoords(el: HTMLTextAreaElement, position: number): { top: numbe
   return { top, left };
 }
 
+function formatPostTime(iso?: string | null): string | null {
+  if (!iso) return null;
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return null;
+  const diffSec = Math.floor((Date.now() - date.getTime()) / 1000);
+  if (diffSec < 60) return "Baru saja";
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin} mnt lalu`;
+  const diffHour = Math.floor(diffMin / 60);
+  if (diffHour < 24) return `${diffHour} jam lalu`;
+  const diffDay = Math.floor(diffHour / 24);
+  if (diffDay < 7) return `${diffDay} hari lalu`;
+  return date.toLocaleDateString("id-ID", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  });
+}
+
 function resolvePostImageUrl(url?: string | null): string | null {
   if (!url) return null;
   const cleaned = url.trim();
@@ -684,6 +703,7 @@ export default function SocialFeedPage() {
               className="inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-full text-[#34D399] transition-colors hover:bg-white/[0.07]"
             >
               <ImagePlus className="h-5 w-5" />
+
               <input
                 type="file"
                 accept="image/*"
@@ -1039,6 +1059,25 @@ export default function SocialFeedPage() {
                       @{p.author_username}
                     </Link>
                     {p.game_name ? <span className="badge">{p.game_name}</span> : null}
+                    {formatPostTime(p.created_at) ? (
+                      <span
+                        title={
+                          p.created_at
+                            ? new Date(p.created_at).toLocaleString("id-ID", {
+                                weekday: "long",
+                                day: "2-digit",
+                                month: "long",
+                                year: "numeric",
+                                hour: "2-digit",
+                                minute: "2-digit",
+                              })
+                            : undefined
+                        }
+                        className="font-mono text-[11px] text-[#636A75]"
+                      >
+                        · {formatPostTime(p.created_at)}
+                      </span>
+                    ) : null}
                   </div>
                   <div className="relative">
                     <button
