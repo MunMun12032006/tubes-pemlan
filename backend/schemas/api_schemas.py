@@ -4,7 +4,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 
-from schemas.validators import validate_evidence_url, validate_safe_url
+from schemas.validators import validate_evidence_url, validate_post_image_url, validate_safe_url
 
 
 class ORMModel(BaseModel):
@@ -841,6 +841,11 @@ class FollowUserOut(BaseModel):
     followed_at: datetime | None = None
 
 
+class PostImageUploadRequest(BaseModel):
+    content_type: str = Field(min_length=1, max_length=60)
+    data_base64: str = Field(min_length=1)
+
+
 class PostCreate(BaseModel):
     content: str = Field(min_length=1, max_length=1000)
     game_id: int | None = Field(default=None, gt=0)
@@ -849,7 +854,7 @@ class PostCreate(BaseModel):
     @field_validator("image_url")
     @classmethod
     def check_image_url(cls, v: str | None) -> str | None:
-        return validate_safe_url(v)
+        return validate_post_image_url(v)
 
 
 class CommentCreate(BaseModel):
